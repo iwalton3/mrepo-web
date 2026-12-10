@@ -9,6 +9,7 @@
  * - Keyboard navigation: Arrow keys, Enter, Escape
  * - Proper label association
  */
+import { linked, resetLinked, isWritten } from '../../lib/utils.js';
 import { defineComponent, html, when, each, boolProp, Component } from '../../lib/framework.js';
 import { createAnchoredOverlay } from '../../lib/overlay.js';
 
@@ -29,15 +30,28 @@ export class ClAutocomplete extends Component {
         delay: 300
     }
 
+    // value is a linked() field. The field shows the last pick's label while the
+    // value equals that pick, else the label of the suggestion with that value,
+    // else the value itself. Typed text is the field's own until
+    // the debounce writes it as the value.
+
     constructor(props) {
         super(props);
 
         this.state = {
+            // The user's value, until the page changes the prop
+            value: linked(() => this.props.value),
+            // The field's text: the value's label, until the user types. Typed text
+            // stands while it is the value itself or its label
+            inputValue: linked(() => this.labelFor(this.state.value), {
+                deps: () => [this.state.value],
+                keep: (t) => { const v = this.state.value; return t === (v == null ? '' : String(v)) || t === this.labelFor(v); }
+            }),
             showSuggestions: false,
             filteredSuggestions: [],
-            inputValue: '',
             timeout: null,
             activeIndex: -1,
+            lastPick: null,     // { value, label } of the last suggestion picked
             autocompleteId: `cl-autocomplete-${++autocompleteIdCounter}`
         };
 
@@ -53,14 +67,48 @@ export class ClAutocomplete extends Component {
         });
     }
 
+    labelFor(value) {
+        const pick = this.state.lastPick;
+        if (pick && pick.value === value) return pick.label;
+        const match = (this.props.suggestions || []).find(s => typeof s === 'object' && s && s.value === value);
+        if (match) return match.label;
+        // A string: the field shows it and filters by it (a number threw)
+        return value == null ? '' : String(value);
+    }
+
+    // Derived: the label the value shows as
+    get valueLabel() {
+        return this.labelFor(this.state.value);
+    }
+
+    // Drop the user's value and typed text: follow the page's props again
+    // A reset ends the typing too: a pending debounce must not commit after it
+    reset(name) {
+        if (this.state.timeout) { clearTimeout(this.state.timeout); this.state.timeout = null; }
+        this._pending = null;
+        resetLinked(this.state, name);
+        // The typed text is a draft of the value: dropping the value drops it
+        if (name === 'value') resetLinked(this.state, 'inputValue');
+    }
+
+    propsChanged(prop) {
+        // New suggestions show at once in an open list
+        if (prop === 'suggestions' && this.state.showSuggestions) {
+            this.filterSuggestions(this.state.inputValue);
+        }
+    }
+
+    // Typed text that a move interrupted before its debounce ran is committed
+    // after the move, not dropped
     mounted() {
-        this.state.inputValue = this.props.value;
+        if (this._pending != null) this._commitLater(this._pending);
     }
 
     unmounted() {
         this._overlay.destroy();
         if (this.state.timeout) {
             clearTimeout(this.state.timeout);
+            this.state.timeout = null;
         }
     }
 
@@ -84,15 +132,23 @@ export class ClAutocomplete extends Component {
         const value = e.target.value;
         this.state.inputValue = value;
 
-        // Clear existing timeout
-        if (this.state.timeout) {
-            clearTimeout(this.state.timeout);
-        }
+        this._commitLater(value);
+    }
 
-        // Delay filtering
+    // Filter and commit typed text after the debounce; a newer keystroke, a pick
+    // or an unmount cancels it (an unmount keeps it in _pending for mounted())
+    _commitLater(value) {
+        if (this.state.timeout) clearTimeout(this.state.timeout);
+        this._pending = value;
         this.state.timeout = setTimeout(() => {
+            this.state.timeout = null;
+            this._pending = null;
+            // Only while the typed text stands: a page write (connected, or while
+            // detached before mounted() re-commits) ended it
+            if (!isWritten(this.state, 'inputValue') || this.state.inputValue !== value) return;
             this.filterSuggestions(value);
-            this.emitChange(e, value);
+            this.state.value = value;
+            this.emitChange(null, value);
         }, this.props.delay);
     }
 
@@ -123,8 +179,13 @@ export class ClAutocomplete extends Component {
         const value = typeof suggestion === 'object' ? suggestion.value : suggestion;
         const displayValue = typeof suggestion === 'object' ? suggestion.label : suggestion;
 
-        this.state.inputValue = displayValue;
+        // A pick ends the typing: the debounce must not write the typed text over it
+        if (this.state.timeout) { clearTimeout(this.state.timeout); this.state.timeout = null; }
+        this._pending = null;
+        this.state.lastPick = { value, label: displayValue };
+        resetLinked(this.state, 'inputValue');
         this._hideSuggestions();
+        this.state.value = value;
         this.emitChange(null, value);
     }
 
@@ -179,13 +240,13 @@ export class ClAutocomplete extends Component {
         }
     }
 
-    _scrollActiveIntoView() {
-        requestAnimationFrame(() => {
-            const activeOption = this.querySelector('.suggestion.active');
-            if (activeOption) {
-                activeOption.scrollIntoView({ block: 'nearest' });
-            }
-        });
+    // After the render that moved .active
+    async _scrollActiveIntoView() {
+        await this.nextRender();
+        const activeOption = this.querySelector('.suggestion.active');
+        if (activeOption) {
+            activeOption.scrollIntoView({ block: 'nearest' });
+        }
     }
 
     handleSuggestionMouseEnter(index) {

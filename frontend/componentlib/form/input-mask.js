@@ -7,7 +7,8 @@
  *   a = letter (a-z, A-Z)
  *   * = alphanumeric
  */
-import { defineComponent, html, when, boolProp, Component } from '../../lib/framework.js';
+import { linked, resetLinked } from '../../lib/utils.js';
+import { defineComponent, html, when, boolProp, Component, watch } from '../../lib/framework.js';
 
 /**
  * @fires input - detail: { value }
@@ -29,41 +30,80 @@ export class ClInputMask extends Component {
         hideError: false    // If true, don't show internal validation errors (for parent-controlled validation)
     }
 
+    // The buffer is the editing draft. The value is written when a complete
+    // (or empty) value is emitted as change - when x-model writes - and the
+    // buffer is rebuilt whenever the value changes (a watcher while mounted).
     constructor(props) {
         super(props);
 
         this.state = {
+            // The user's value, until the page changes the prop
+            value: linked(() => this.props.value),
             internalError: '',
             buffer: [],         // Array of entered characters (only user input, no literals)
             focused: false
         };
+        this._seededFrom = null;
+        // state.value is not installed until the constructor returns: seed from the prop
+        this.reconcileDraft(props.value);
+    }
+
+    // The buffer is the draft: it depends on value, mask and unmask, and is
+    // re-seeded only when one of them changed AND it no longer stands for the
+    // value; mounted() covers a change made while detached.
+
+    propsChanged(prop) {
+        if (prop === 'mask' || prop === 'unmask') this.reconcileDraft();
     }
 
     mounted() {
-        this.initBuffer();
-        if (this.props.value) {
-            this.setValueFromProp(this.props.value);
-        }
+        this.reconcileDraft();
+        this._stopValue = watch(() => this.state.value, () => this.reconcileDraft());
     }
 
-    propsChanged(prop, newValue, oldValue) {
-        if (prop === 'value' && newValue !== oldValue) {
-            this.setValueFromProp(newValue);
-            // Clear internal error if receiving a complete value from parent
-            // (e.g., calendar selection after incomplete manual entry)
-            const filledCount = this.state.buffer.filter(c => c).length;
-            const totalCount = this.state.buffer.length;
-            if (filledCount === totalCount || filledCount === 0) {
-                this.state.internalError = '';
-            }
-        }
-        if (prop === 'mask' && newValue !== oldValue) {
-            this.initBuffer();
-            // Re-parse current value with new mask
-            if (this.props.value) {
-                this.setValueFromProp(this.props.value);
-            }
-        }
+    unmounted() {
+        this._stopValue();
+    }
+
+    // Drop the user's value: follow the page's prop again
+    reset(name) {
+        resetLinked(this.state, name);
+        // A complete draft that no longer stands for the value (a change listener that
+        // rejected it) is re-seeded at the next render even when the value did not
+        // change; a partial one stays, as documented
+        this.nextRender().then(() => {
+            const filled = this.state.buffer.filter(c => c).length;
+            if (filled === this.state.buffer.length && !this.draftStandsForValue()) this.reseedDraft();
+        });
+    }
+
+    _inputs(v = this.state.value) {
+        return [v, this.props.mask, boolProp(this.props.unmask)];
+    }
+
+    // `value`: the constructor passes the prop (state.value is not installed yet)
+    reconcileDraft(value = this.state.value) {
+        const now = this._inputs(value);
+        const was = this._seededFrom;
+        if (was && now.every((v, i) => v === was[i])) return;
+        this._seededFrom = now;
+        if (!was || !this.draftStandsForValue(value)) this.reseedDraft(value);
+    }
+
+    draftStandsForValue(v = this.state.value) {
+        if (this.state.buffer.length !== this.getPlaceholderPositions().length) return false;
+        const emitted = boolProp(this.props.unmask) ? this.getRawValue() : this.getMaskedValue();
+        return emitted === ((!v && v !== 0) ? '' : String(v));
+    }
+
+    reseedDraft(v = this.state.value) {
+        this._seededFrom = this._inputs(v);
+        this.initBuffer();
+        if (v || v === 0) this.setValueFromProp(v);
+        // A value from outside replaces whatever the user left (e.g. a calendar
+        // pick after incomplete manual entry)
+        const filled = this.state.buffer.filter(c => c).length;
+        if (filled === this.state.buffer.length || filled === 0) this.state.internalError = '';
     }
 
     // Mask character definitions
@@ -209,8 +249,33 @@ export class ClInputMask extends Component {
     }
 
     handleInput(e) {
-        // We handle everything through keydown, prevent default input behavior
-        e.preventDefault();
+        // Typing is handled in keydown. What reaches here bypassed it (paste,
+        // drop, IME): take the text through the mask and show the result. The
+        // field is written here because an unchanged buffer re-renders nothing.
+        const before = this.getRawValue();
+        this.bufferFromText(e.target.value);
+        e.target.value = this.displayValue;
+        if (this.getRawValue() !== before) this.emitInput();
+    }
+
+    // Walk free text against the mask by position: a literal consumes the next
+    // char only if it is that literal (a "1" typed under a "+1" mask is a digit),
+    // a placeholder skips chars it does not accept. Unlike setValueFromProp,
+    // a rejected char is skipped, not left as a gap.
+    bufferFromText(text) {
+        const mask = this.props.mask || '';
+        const chars = [...String(text)].filter(c => c !== this.props.slotChar);
+        const buffer = [];
+        for (const m of mask) {
+            if (!this.isMaskChar(m)) {
+                if (chars[0] === m) chars.shift();
+                continue;
+            }
+            const def = this.getMaskDef(m);
+            while (chars.length && !(def && def.test(chars[0]))) chars.shift();
+            buffer.push(chars.length ? chars.shift() : '');
+        }
+        this.state.buffer = buffer;
     }
 
     handleKeyDown(e) {
@@ -367,6 +432,7 @@ export class ClInputMask extends Component {
         // Only emit change for complete values (all filled or all empty)
         if (filledCount === totalCount || filledCount === 0) {
             const value = boolProp(this.props.unmask) ? this.getRawValue() : this.getMaskedValue();
+            this.state.value = value;   // the buffer already stands for it
 
             this.dispatchEvent(new CustomEvent('change', {
                 bubbles: true,

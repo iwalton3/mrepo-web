@@ -11,6 +11,13 @@
  *   T3  ref="x"         declared refs vs this.refs.x reads           (v1)
  *   T4  modifier sanity (-passive with -prevent)                     (v1)
  *   T5  cross-component props against the child's static props       (v1)
+ *   T6  custom-event usage vs @fires / @prop doc drift               (v1)
+ *   T7  Lit/Vue binding sigils (?attr .prop @evt :attr) not in VDX   (v1)
+ *   T8  raw .map()/ternary returning html`` in a slot (use each/when)(v1)
+ *   T9  contain()/memoEach() as a whole each() item template        (v1)
+ *   T10 inline DOM handlers (onclick=...) instead of on-*           (v1)
+ *   T11 JSON.stringify() into a prop - pass the object              (v1)
+ *   T12 manual .bind(this) - methods are auto-bound                 (v1)
  *
  * Design spec: docs/proposals/template-lint-spec.md. Guiding rule: silence
  * over false positives - every check bails out rather than guessing.
@@ -28,6 +35,7 @@ import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { htmlParse } from './html-parser.js';
+import { startsRegexLiteral, skipRegex } from './js-scan.js';
 
 // =============================================================================
 // Source scanning utilities
@@ -44,8 +52,13 @@ import { htmlParse } from './html-parser.js';
  * it spliced in a recursive mask of the remainder computed from the wrong
  * starting state, silently blanking real code downstream (e.g. the class
  * declarations after the first such template in a file).
+ *
+ * `keepStringContents` blanks comments and regex bodies only. The bundler
+ * needs it: it scans for imports, and the module specifier it is looking for
+ * IS a string, so blanking string text would erase the thing being read.
+ * Default off - every other caller wants the full mask.
  */
-export function maskStringsAndComments(source) {
+export function maskStringsAndComments(source, { keepStringContents = false } = {}) {
     const chars = source.split('');
 
     const blank = (from, to) => {
@@ -82,21 +95,21 @@ export function maskStringsAndComments(source) {
                     if (source[i] === c) { i++; break; }
                     i++;
                 }
-                blank(start + 1, i - 1);
+                if (!keepStringContents) blank(start + 1, i - 1);
                 lastSig = c; lastWord = '';
                 continue;
             }
             if (c === '`') {
                 const t = scanTemplateLiteral(source, i);
                 if (!t) { blank(i + 1, to); return; } // unterminated
-                for (const p of t.parts) blank(p.start, p.end);
+                if (!keepStringContents) for (const p of t.parts) blank(p.start, p.end);
                 for (const ex of t.exprs) walkCode(ex.start + 2, ex.end - 1);
                 i = t.end + 1;
                 lastSig = '`'; lastWord = '';
                 continue;
             }
             if (c === '/') {
-                if (REGEX_PREV_CHARS.has(lastSig) || KEYWORDS_BEFORE_REGEX.has(lastWord)) {
+                if (startsRegexLiteral(source, i, lastSig, lastWord)) {
                     const end = skipRegex(source, i);
                     blank(i + 1, end - 1);
                     i = end;
@@ -140,6 +153,34 @@ function matchBracket(masked, openIdx) {
         }
     }
     return masked.length - 1;
+}
+
+/**
+ * Every `class ... extends X { }` in a source - declarations, named class
+ * expressions, and anonymous ones such as `defineComponent('tag', class extends
+ * Component {...})`. The one class recogniser: buildRegistry here and the
+ * optimizer's lints all read classes through it (review r6, C10).
+ * Returns Map key -> { key, name, tag, at, label, superName, bodyStart, bodyEnd }:
+ * key is the class name, or `<tag>` for an anonymous class handed to
+ * defineComponent, or `<anonymous@pos>`; tag is that defineComponent tag (null
+ * otherwise); at is the index of `class`; label names it in a message (name, else tag); bodyStart is just
+ * past `{`, bodyEnd the index of the matching `}`.
+ */
+export function findComponentClasses(source, masked) {
+    const out = new Map();
+    const re = /(?:^|[^\w$.])class(?:\s+([A-Za-z_$][\w$]*))?\s+extends\s+([A-Za-z_$][\w$.]*)\s*\{/g;
+    let m;
+    while ((m = re.exec(masked)) !== null) {
+        const bodyOpen = m.index + m[0].length - 1;
+        const classAt = m.index + m[0].indexOf('class');
+        // `defineComponent('tag', class ...`: masked keeps the quotes, source has the text
+        const before = /\bdefineComponent\s*\(\s*(['"`])([^'"`\n]+)\1\s*,\s*$/.exec(source.slice(Math.max(0, classAt - 200), classAt));
+        const tag = before ? before[2] : null;
+        const name = m[1] || null;
+        const key = name || (tag ? `<${tag}>` : `<anonymous@${classAt}>`);
+        out.set(key, { key, name, tag, at: classAt, label: name || tag || 'anonymous class', superName: m[2], bodyStart: bodyOpen + 1, bodyEnd: matchBracket(masked, bodyOpen) });
+    }
+    return out;
 }
 
 /** Top-level comma-separated member spans of a bracketed region (masked). */
@@ -186,28 +227,6 @@ function makeLineLookup(source) {
 // that understands strings, comments, regex literals, and nested templates
 // (same approach as scripts/convert-to-class.mjs scan()).
 
-const KEYWORDS_BEFORE_REGEX = new Set([
-    'return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void',
-    'do', 'else', 'case', 'yield', 'await', 'throw'
-]);
-const REGEX_PREV_CHARS = new Set(['(', '[', '{', ',', ';', ':', '=', '!', '&', '|', '?', '+', '-', '*', '/', '%', '^', '~', '<', '>']);
-
-/** Skip a regex literal body + flags; returns index after it. */
-function skipRegex(source, i) {
-    i++;
-    let inClass = false;
-    while (i < source.length) {
-        const d = source[i];
-        if (d === '\\') { i += 2; continue; }
-        if (d === '[') inClass = true;
-        else if (d === ']') inClass = false;
-        else if (d === '/' && !inClass) { i++; break; }
-        else if (d === '\n') break;
-        i++;
-    }
-    while (i < source.length && /[a-z]/i.test(source[i])) i++;
-    return i;
-}
 
 /**
  * Scan a template literal starting at its backtick. Returns
@@ -277,7 +296,7 @@ function scanExprBrace(source, openIdx) {
             continue;
         }
         if (c === '/') {
-            if (REGEX_PREV_CHARS.has(lastSig) || KEYWORDS_BEFORE_REGEX.has(lastWord)) {
+            if (startsRegexLiteral(source, i, lastSig, lastWord)) {
                 i = skipRegex(source, i);
             } else {
                 i++;
@@ -359,7 +378,7 @@ function collectTemplates(source, from, to, out) {
             continue;
         }
         if (c === '/') {
-            if (REGEX_PREV_CHARS.has(lastSig) || KEYWORDS_BEFORE_REGEX.has(lastWord)) {
+            if (startsRegexLiteral(source, i, lastSig, lastWord)) {
                 i = skipRegex(source, i);
             } else {
                 i++;
@@ -420,6 +439,8 @@ export const BUILTIN_TAGS = new Set(['router-outlet', 'router-link', 'x-await-th
 function newHarvest() {
     return {
         props: new Set(),        // static props / options.props keys
+        boolProps: new Set(),    // subset of props declared with a literal true/false default
+        valueProps: new Set(),   // props declared with a non-boolean LITERAL default (e.g. text: '')
         methods: new Set(),      // callable string-handler targets
         getters: new Set(),      // computed properties (NOT callable)
         fields: new Set(),       // class fields + this.X= assignments (may hold functions)
@@ -478,7 +499,7 @@ function harvestCustomEvents(source, bodyStart, bodyEnd, into) {
 }
 
 /** Harvest keys of an object literal (masked structure, identifier keys). */
-function harvestObjectKeys(masked, openIdx, closeIdx, into) {
+function harvestObjectKeys(masked, openIdx, closeIdx, into, intoBool, intoValue) {
     for (const span of splitTopLevel(masked, openIdx, closeIdx)) {
         const text = masked.slice(span.start, span.end);
         if (/^\s*\.\.\./.test(text)) return false; // spread - not statically known
@@ -487,6 +508,17 @@ function harvestObjectKeys(masked, openIdx, closeIdx, into) {
         if (shorthand) { into.add(shorthand[1]); continue; }
         if (!m) return false; // quoted/computed key (blanked in mask) - bail
         into.add(m[1]);
+        // A literal true/false default is the only declaration of a prop's type
+        // this codebase has. T13 uses it to tell a flag from a string prop -
+        // `text: false` on cl-button and `text: ''` on cl-tooltip are the same
+        // name with different types, so nothing but the default can decide.
+        if (intoBool && /^\s*[A-Za-z_$][\w$]*\s*:\s*(?:true|false)\s*$/.test(text)) {
+            intoBool.add(m[1]);
+        } else if (intoValue && /^\s*[A-Za-z_$][\w$]*\s*:\s*(?:'[^']*'|"[^"]*"|`[^`]*`|-?\d)/.test(text)) {
+            // A declared string/number default is a real type statement; a `null`
+            // default states nothing, so those fall through to the HTML names.
+            intoValue.add(m[1]);
+        }
     }
     return true;
 }
@@ -588,7 +620,7 @@ function harvestClassBody(source, masked, bodyStart, bodyEnd) {
                     if (name === 'props') {
                         const open = masked.indexOf('{', valStart);
                         if (open !== -1 && open < valEnd) {
-                            if (!harvestObjectKeys(masked, open, matchBracket(masked, open), h.props)) h.opaque = true;
+                            if (!harvestObjectKeys(masked, open, matchBracket(masked, open), h.props, h.boolProps, h.valueProps)) h.opaque = true;
                         }
                     }
                 } else {
@@ -678,7 +710,9 @@ function harvestOptionsObject(source, masked, openIdx) {
             while (vi < span.end && /\s/.test(masked[vi])) vi++;
             if (masked[vi] !== '{') { h.opaque = true; continue; }
             const target = key === 'methods' ? h.methods : key === 'computed' ? h.getters : h.props;
-            if (!harvestObjectKeys(masked, vi, matchBracket(masked, vi), target)) h.opaque = true;
+            if (!harvestObjectKeys(masked, vi, matchBracket(masked, vi), target,
+                key === 'props' ? h.boolProps : null,
+                key === 'props' ? h.valueProps : null)) h.opaque = true;
         }
         // stores/styles/other keys: irrelevant to current checks
     }
@@ -750,20 +784,17 @@ export function buildRegistry(fileEntries) {
             continue;
         }
 
-        const classes = new Map(); // name -> {superName, bodyStart, bodyEnd, harvest, jsdoc}
-        const classRe = /(?:^|[^\w$.])class\s+([A-Za-z_$][\w$]*)\s+extends\s+([A-Za-z_$][\w$.]*)\s*\{/g;
-        let cm;
-        while ((cm = classRe.exec(masked)) !== null) {
-            const bodyOpen = cm.index + cm[0].length - 1;
-            const bodyEnd = matchBracket(masked, bodyOpen);
-            const harvest = harvestClassBody(source, masked, bodyOpen + 1, bodyEnd);
-            const jsdoc = parseJsDocBefore(source, cm.index + cm[0].indexOf('class'));
+        const classes = new Map(); // key -> {superName, tag, bodyStart, bodyEnd, harvest, jsdoc}
+        for (const [key, c] of findComponentClasses(source, masked)) {
+            const harvest = harvestClassBody(source, masked, c.bodyStart, c.bodyEnd);
+            const jsdoc = parseJsDocBefore(source, c.at);
             if (jsdoc && jsdoc.fires) harvest.fires = jsdoc.fires;
-            harvestCustomEvents(source, bodyOpen + 1, bodyEnd, harvest.customEvents);
-            classes.set(cm[1], {
-                superName: cm[2],
-                bodyStart: bodyOpen + 1,
-                bodyEnd,
+            harvestCustomEvents(source, c.bodyStart, c.bodyEnd, harvest.customEvents);
+            classes.set(key, {
+                superName: c.superName,
+                tag: c.tag,
+                bodyStart: c.bodyStart,
+                bodyEnd: c.bodyEnd,
                 harvest,
                 jsdoc,
             });
@@ -816,7 +847,7 @@ export function buildRegistry(fileEntries) {
         } // dotted superclass (ns.Base): unresolvable
 
         if (parent) {
-            for (const s of ['props', 'methods', 'getters', 'fields', 'lifecycle', 'customEvents']) {
+            for (const s of ['props', 'boolProps', 'valueProps', 'methods', 'getters', 'fields', 'lifecycle', 'customEvents']) {
                 for (const v of parent[s]) h[s].add(v);
             }
             h.stateKeys = parent.stateKeys === null ? null : new Set(parent.stateKeys);
@@ -824,7 +855,11 @@ export function buildRegistry(fileEntries) {
             h.opaque = parent.opaque;
         }
         const own = decl.harvest;
-        for (const v of own.props) h.props.add(v);
+        // An own key replaces the parent's classification, as the runtime's
+        // Object.assign does for props (component-class.js)
+        for (const v of own.props) { h.props.add(v); h.boolProps.delete(v); h.valueProps.delete(v); }
+        for (const v of own.boolProps) h.boolProps.add(v);
+        for (const v of own.valueProps) h.valueProps.add(v);
         for (const v of own.methods) { h.methods.add(v); h.getters.delete(v); }
         for (const v of own.getters) { h.getters.add(v); h.methods.delete(v); }
         for (const v of own.fields) h.fields.add(v);
@@ -851,7 +886,7 @@ export function buildRegistry(fileEntries) {
 
         for (const [name, decl] of info.classes) {
             components.push({
-                kind: 'class', name, tag: null,
+                kind: 'class', name, tag: decl.tag || null,
                 bodyStart: decl.bodyStart, bodyEnd: decl.bodyEnd,
                 harvest: resolveMerged(filePath, name),
                 ownPropDocs: decl.jsdoc ? decl.jsdoc.propDocs : null,
@@ -905,6 +940,11 @@ export function buildRegistry(fileEntries) {
                         components.push(entry);
                     }
                 }
+            } else if (/^class\b/.test(arg2)) {
+                // An anonymous (or named) class expression: found by findComponentClasses
+                const cls = components.find(c => c.kind === 'class' &&
+                    c.bodyStart > argSpans[1].start && c.bodyStart <= argSpans[1].end);
+                if (cls) { cls.tag = cls.tag || tag; entry = { ...cls, tag }; }
             } else if (arg2.startsWith('{')) {
                 const openIdx = masked.indexOf('{', argSpans[1].start);
                 const bodyEnd = matchBracket(masked, openIdx);
@@ -944,8 +984,25 @@ export function buildRegistry(fileEntries) {
 const IDENT_RE = /^[A-Za-z_$][\w$]*$/;
 export const ALL_CHECKS = new Set([
     't1-handler', 't2-xmodel', 't3-refs', 't4-modifiers', 't5-props',
-    't6-events', 't6-prop-docs', 't7-binding',
+    't6-events', 't6-prop-docs', 't7-binding', 't8-list-control',
+    't9-list-item', 't10-inline-events', 't11-attr-stringify', 't12-manual-bind',
+    't13-bool-false', 't14-bool-string',
 ]);
+
+// HTML boolean attributes. A literal ="false" on one of these names is wrong
+// under both halves of the template contract - see the T13 check.
+const BOOL_ATTRS = new Set([
+    'disabled', 'checked', 'selected', 'readonly', 'required',
+    'multiple', 'autofocus', 'autoplay', 'controls', 'loop',
+    'muted', 'open', 'reversed', 'hidden', 'async', 'defer',
+    'ismap', 'declare', 'noresize', 'nowrap', 'noshade', 'compact',
+    'default', 'scoped', 'seamless', 'sortable', 'novalidate',
+    'formnovalidate', 'itemscope', 'inert',
+]);
+
+// The UA acts on these for any element, so a component declaring one as a
+// string prop does not make ="false" safe - the host still reacts to presence.
+const GLOBAL_BOOL_ATTRS = new Set(['hidden', 'itemscope', 'autofocus', 'inert']);
 
 // Native DOM events bubble through components without documentation - only
 // custom event names participate in the T6 @fires check.
@@ -986,6 +1043,36 @@ const CUSTOM_TAG_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/;
 
 function escapeRegex(s) {
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Top-level argument ranges of the call whose '(' is at `open`.
+ * Expects text with strings/comments already masked (maskStringsAndComments),
+ * so only structural brackets remain. Returns null if the call is unbalanced.
+ *
+ * @param {string} text - masked source
+ * @param {number} open - index of the call's '('
+ * @returns {Array<[number, number]>|null}
+ */
+function callArgRanges(text, open) {
+    const args = [];
+    let depth = 0;
+    let start = open + 1;
+    for (let i = open; i < text.length; i++) {
+        const c = text[i];
+        if (c === '(' || c === '[' || c === '{') depth++;
+        else if (c === ')' || c === ']' || c === '}') {
+            depth--;
+            if (depth === 0) {
+                args.push([start, i]);
+                return args;
+            }
+        } else if (c === ',' && depth === 1) {
+            args.push([start, i]);
+            start = i + 1;
+        }
+    }
+    return null;
 }
 
 function kebabToCamel(s) {
@@ -1035,6 +1122,17 @@ export function lintTemplates(source, filePath, registry, options = {}) {
     const sourceLines = source.split('\n');
     const issues = [];
 
+    // Strings/comments blanked, ${} expression code kept - safe for structural
+    // scanning (bracket matching, identifier lookups). Computed once per file;
+    // null means the file could not be masked and those checks stay silent.
+    let maskedSource;
+    const masked = () => {
+        if (maskedSource === undefined) {
+            try { maskedSource = maskStringsAndComments(source); } catch { maskedSource = null; }
+        }
+        return maskedSource;
+    };
+
     const report = (line, checkId, severity, message) => {
         if (isSuppressed(sourceLines, line, checkId)) return;
         issues.push({ line, checkId, severity, message, fixable: false, path: '' });
@@ -1070,6 +1168,12 @@ export function lintTemplates(source, filePath, registry, options = {}) {
     // templates (including detached factories - refs land somewhere)
     const refsDeclared = new Map(); // comp -> Map(refName -> line)
 
+    // T9 scans a template's whole source range, and findTemplates yields nested
+    // html`` literals as templates of their own - so an each() inside a nested
+    // template is seen once by it and once by every template enclosing it.
+    // Report each call site once, by absolute position.
+    const listItemSeen = new Set();
+
     for (const tpl of templates) {
         const comp = enclosing(tpl.start);
         const h = comp ? comp.harvest : null;
@@ -1082,21 +1186,53 @@ export function lintTemplates(source, filePath, registry, options = {}) {
             source.slice(p.start, p.end).replace(/\\([`$\\])/g, '$1'));
         let tree;
         try {
-            tree = htmlParse(parts);
+            // Tolerant: the runtime parser throws on Lit-style sigil attributes
+            // (?attr/.prop/@evt/:attr); here we want to parse through them so the
+            // T7-binding rule can report them with a helpful message.
+            tree = htmlParse(parts, { tolerant: true });
         } catch {
             continue; // malformed template HTML - never guess
         }
 
         const templateSrc = source.slice(tpl.start, tpl.end);
+        // The static text only: ${...} blanked, so a nested template's tags and
+        // attributes cannot be matched as this one's (newlines kept for lineOf)
+        const staticSrc = (() => {
+            const keep = new Uint8Array(templateSrc.length);
+            for (const p of tpl.parts) keep.fill(1, p.start - tpl.start, p.end - tpl.start);
+            let s = '';
+            for (let i = 0; i < templateSrc.length; i++) {
+                s += keep[i] || templateSrc[i] === '\n' ? templateSrc[i] : ' ';
+            }
+            // ...and HTML comments, so a commented-out element cannot take a report's line
+            return s.replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, ' '));
+        })();
         const occurrence = new Map();
+        // The walk is in document order: elementStart is the current element's
+        // `<tag` in staticSrc, so a report lands on that element's line, not on the
+        // Nth textual match of its pattern - a skipped (e.g. mapped) element before
+        // it would otherwise shift every later report (review r3, C25b)
+        let cursor = 0, elementStart = -1;
+        const enterElement = (tag) => {
+            const re = new RegExp('<' + escapeRegex(tag) + '(?=[\\s/>])', 'gi');
+            re.lastIndex = cursor;
+            const m = re.exec(staticSrc);
+            elementStart = m ? m.index : -1;
+            if (m) cursor = m.index + 1;
+        };
 
-        // Locate the Nth occurrence of a pattern inside this template
-        // (N tracked per key, so repeated identical bindings map to
-        // successive lines). Falls back to the template start line.
+        // Locate a pattern on the current element; outside an element (or when the
+        // element was not found) the Nth occurrence per key, else the template start.
         const locate = (key, regexSource) => {
+            const re = new RegExp(regexSource, 'g');
+            if (elementStart >= 0) {
+                re.lastIndex = elementStart;
+                const m = re.exec(staticSrc);
+                if (m) return lineOf(tpl.start + m.index);
+            }
             const n = occurrence.get(key) || 0;
             occurrence.set(key, n + 1);
-            const re = new RegExp(regexSource, 'g');
+            re.lastIndex = 0;
             let m, hit = null, count = 0;
             while ((m = re.exec(templateSrc)) !== null) {
                 hit = m.index;
@@ -1186,6 +1322,7 @@ export function lintTemplates(source, filePath, registry, options = {}) {
 
             for (const [attrName, def] of Object.entries(node.attrs || {})) {
                 if (attrName === '__ref__') continue;
+                if (attrName === 'children' || attrName === 'slots') continue;   // reserved, never declared
                 if (def && def.xModel !== undefined) continue;      // injected by x-model
                 if (!/^[A-Za-z][\w-]*$/.test(attrName)) continue;   // marker/dynamic name
                 const lower = attrName.toLowerCase();
@@ -1201,16 +1338,17 @@ export function lintTemplates(source, filePath, registry, options = {}) {
             }
         };
 
-        // ---- T7: Lit-style binding syntax (?attr / .prop / @event) ----
-        // VDX has no such sugar. The parser keeps the prefix in the attribute
-        // name, so `?disabled="${x}"` reaches setAttribute('?disabled', …) and
-        // the DOM throws InvalidCharacterError at render; `.foo`/`@evt` silently
-        // become dead attributes. Applies to any element (native or component).
+        // ---- T7: Lit-style binding syntax (?attr / .prop / @event / :attr) ----
+        // VDX has no such sugar. The runtime parser throws on these sigils, but
+        // it does so lazily (at first render of that template); this static check
+        // surfaces them at lint time with the VDX equivalent. We parse in
+        // tolerant mode above so the sigil attribute survives to here.
+        // Applies to any element (native or component).
         const checkBindingSyntax = (node) => {
             for (const attrName of Object.keys(node.attrs || {})) {
                 if (attrName === '__ref__') continue;
                 const prefix = attrName[0];
-                if (prefix !== '?' && prefix !== '.' && prefix !== '@') continue;
+                if (prefix !== '?' && prefix !== '.' && prefix !== '@' && prefix !== ':') continue;
                 const bare = attrName.slice(1);
                 if (!/^[A-Za-z][\w-]*$/.test(bare)) continue; // not a plain binding name
                 let hint;
@@ -1219,6 +1357,7 @@ export function lintTemplates(source, filePath, registry, options = {}) {
                 } else if (prefix === '@') {
                     hint = `use \`on-${bare}="handler"\``;
                 } else {
+                    // '.' (Lit property) and ':' (Vue bind) both map to a plain attribute
                     hint = `bind it as an attribute: \`${bare}="\${value}"\``;
                 }
                 const line = locate('t7:' + attrName, escapeRegex(attrName) + '\\s*=');
@@ -1227,9 +1366,117 @@ export function lintTemplates(source, filePath, registry, options = {}) {
             }
         };
 
+        // ---- T11: JSON.stringify() into a component PROP ----
+        // VDX passes objects and arrays through as real values; stringifying
+        // gives the child a string it then has to parse back, and breaks
+        // identity-based change detection. Only props are flagged: the parser
+        // marks those 'custom-element-attr', and on a native element an
+        // attribute IS a string, so JSON.stringify there is correct.
+        // data-*/json-* stay string payloads even on a component.
+        const checkStringify = (node) => {
+            for (const [attrName, def] of Object.entries(node.attrs || {})) {
+                if (!def || def.context !== 'custom-element-attr') continue;
+                if (typeof def.slot !== 'number') continue;
+                if (/^(data-|json-)/.test(attrName)) continue;
+                const expr = tpl.exprs[def.slot];
+                if (!expr) continue;
+                const text = source.slice(expr.start + 2, expr.end - 1);
+                if (!/\bJSON\.stringify\s*\(/.test(text)) continue;
+                report(lineOf(expr.start), 't11-attr-stringify', 'warn',
+                    `${attrName}="\${JSON.stringify(…)}" on <${node.tag}> - VDX passes objects `
+                    + 'through as values, so stringifying forces the receiver to parse it back '
+                    + 'and defeats reference-based updates');
+            }
+        };
+
+        // ---- T10: inline DOM event attributes (onclick=, oninput=, ...) ----
+        // VDX routes every handler through on-*. Both forms are refused at
+        // render by isRefusedAttr (shared by the compiler's static path and the
+        // renderer); the lint is what reports it at the source line, before
+        // anything renders.
+        const checkInlineEvents = (node) => {
+            for (const attrName of Object.keys(node.attrs || {})) {
+                if (attrName === '__ref__' || attrName.includes('-')) continue;
+                if (!attrName.startsWith('on')) continue;
+                const event = attrName.slice(2);
+                if (!NATIVE_EVENTS.has(event)) continue;   // not a DOM handler name
+                const line = locate('t10:' + attrName, escapeRegex(attrName) + '\\s*=');
+                report(line, 't10-inline-events', 'error',
+                    `${attrName}="…" is an inline DOM handler - VDX binds events with `
+                    + `on-${event}="handler". Both the static ${attrName}="fn()" and the `
+                    + `dynamic ${attrName}="\${fn}" form are refused at render with a `
+                    + `console warning; this is the report at the source line`);
+            }
+        };
+
+        // ---- T13: literal boolattr="false" ----
+        // Wrong under both halves of the contract, in opposite ways. Literal
+        // template text is HTML source, so on a native element the attribute's
+        // presence is what counts and disabled="false" DISABLES. On a component
+        // the name is an ordinary prop, so it arrives as the string "false" -
+        // truthy in any plain check. Neither is what the author meant, and
+        // nothing re-coerces the string back to a boolean.
+        const checkBoolFalse = (node) => {
+            // A component's own declaration is the only type information there
+            // is: cl-button declares `text: false` (a flag) and cl-tooltip
+            // declares `text: ''` (a string), so text="false" is a mistake on
+            // one and legitimate content on the other. Fall back to the HTML
+            // boolean-attribute names for native elements and for components
+            // whose props could not be harvested.
+            const tag = node.tag;
+            const target = tag && CUSTOM_TAG_RE.test(tag) && registry.byTag.has(tag)
+                ? registry.byTag.get(tag).harvest
+                : null;
+            const isFlag = (attrName) => {
+                if (GLOBAL_BOOL_ATTRS.has(attrName)) return true;   // host wins
+                if (target && !target.opaque && target.props.size > 0) {
+                    if (attrMatchesProp(attrName, target.boolProps)) return true;
+                    // Declared with a string/number literal - a real type statement,
+                    // so leave it alone (cl-tooltip's `text: ''`).
+                    if (attrMatchesProp(attrName, target.valueProps)) return false;
+                    // Declared `null`, or not declared at all: the declaration says
+                    // nothing, so fall back to the HTML names. This is what catches
+                    // `hidden="false"`, which the UA acts on whatever the tag - the
+                    // element disappears and nothing else would tell you.
+                }
+                return BOOL_ATTRS.has(attrName);
+            };
+
+            // ="true" is correct but not the idiom: boolProp() reads it as true,
+            // yet the value is a string and the reader has to know that. ${true}
+            // says what it means. Warn, don't error - nothing is broken.
+            // A literal ="" is left alone entirely: it is the standard HTML way
+            // to write a bare boolean attribute, means ON, and boolProp agrees.
+            if (on('t14-bool-string')) {
+                for (const [attrName, def] of Object.entries(node.attrs || {})) {
+                    if (!def || def.value !== 'true') continue;
+                    if (attrName.startsWith('aria-')) continue;   // ARIA wants the string
+                    if (!isFlag(attrName)) continue;
+                    const line = locate('t14:' + attrName, escapeRegex(attrName) + '\\s*=\\s*["\']true["\']');
+                    report(line, 't14-bool-string', 'warn',
+                        `${attrName}="true" works but passes the STRING "true" - write `
+                        + `${attrName}="\${true}" (or a bare ${attrName}) so the value is `
+                        + `an actual boolean`);
+                }
+            }
+
+            for (const [attrName, def] of Object.entries(node.attrs || {})) {
+                if (!def || def.value !== 'false') continue;   // literal text only
+                if (!isFlag(attrName)) continue;
+                const line = locate('t13:' + attrName, escapeRegex(attrName) + '\\s*=\\s*["\']false["\']');
+                report(line, 't13-bool-false', 'error',
+                    `${attrName}="false" does not mean false. Literal text is HTML, so on a `
+                    + `native element the attribute is present and ${attrName} is ON; on a `
+                    + `component it arrives as the string "false", which nothing re-coerces. `
+                    + `Write ${attrName}="\${false}", omit the attribute, or read it through `
+                    + `boolProp()`);
+            }
+        };
+
         const walk = (node) => {
             if (!node) return;
             if (node.type === 'element') {
+                if (node.tag) enterElement(node.tag);
                 if (node.events) {
                     for (const [eventName, defChain] of Object.entries(node.events)) {
                         let def = defChain;
@@ -1240,6 +1487,16 @@ export function lintTemplates(source, filePath, registry, options = {}) {
                                 checkHandler(eventName, def);
                             }
                             def = def._chainWith;
+                        }
+                    }
+                }
+                // Any context: an x-model path with ${} in it is wrong whatever the state is
+                if (on('t2-xmodel')) {
+                    for (const def of [...Object.values(node.attrs || {}), ...Object.values(node.events || {})]) {
+                        if (def && typeof def.xModel === 'string' && def.xModel.includes('\x00')) {
+                            report(locate('x-model-slot', 'x-model\\s*=\\s*["\'][^"\']*\\$\\{'), 't2-xmodel', 'error',
+                                'x-model takes a literal state path, not ${...} - it throws at runtime. Bind a row with value="${...}" and on-input/on-change');
+                            break;
                         }
                     }
                 }
@@ -1256,6 +1513,9 @@ export function lintTemplates(source, filePath, registry, options = {}) {
                 if (on('t5-props')) checkProps(node);
                 if (on('t6-events')) checkEvents(node);
                 if (on('t7-binding')) checkBindingSyntax(node);
+                if (on('t10-inline-events')) checkInlineEvents(node);
+                if (on('t11-attr-stringify')) checkStringify(node);
+                if (on('t13-bool-false') || on('t14-bool-string')) checkBoolFalse(node);
                 const refDef = node.attrs && node.attrs.__ref__;
                 if (refDef && comp && typeof refDef.refName === 'string' && IDENT_RE.test(refDef.refName)) {
                     if (!refsDeclared.has(comp)) refsDeclared.set(comp, new Map());
@@ -1269,6 +1529,74 @@ export function lintTemplates(source, filePath, registry, options = {}) {
             if (node.children) for (const child of node.children) walk(child);
         };
         walk(tree);
+
+        // ---- T8: raw .map()/conditional returning html`` in a content slot ----
+        // each()/when() build the keyed placeholder nodes the renderer needs; a
+        // bare `.map()` or `cond ? html`…` : …` in a ${} slot builds none, so the
+        // DOM desyncs when the list/branch changes (the runtime now throws for a
+        // template array). Only content-position ${} whose expression contains a
+        // nested html`` literal is flagged - `${this.renderRow()}` has no inline
+        // template and is fine. `.map().join('…')` produces a string (no html``)
+        // and is likewise ignored.
+        if (on('t8-list-control')) {
+            const WRAPPERS = /^(when|each|memoEach|contain|raw|awaitThen)\s*\(/;
+            for (const expr of tpl.exprs) {
+                if (expr.inTag) continue;                       // attribute position
+                const text = source.slice(expr.start + 2, expr.end - 1);
+                if (!/html`/.test(text)) continue;              // no inline template
+                if (WRAPPERS.test(text.trim())) continue;       // already an each/when/contain/…
+                const hasMap = /\.map\s*\(/.test(text);
+                // A real ternary `a ? b : c`, excluding `?.` (optional chain) and
+                // `??` (nullish); paired with a following `:`.
+                const hasTernary = /[^?.]\?[^?.]/.test(text) && text.includes(':');
+                const hasLogical = /&&|\|\|/.test(text);
+                if (!hasMap && !hasTernary && !hasLogical) continue;
+                const line = lineOf(expr.start);
+                if (hasMap) {
+                    report(line, 't8-list-control', 'error',
+                        'raw .map() returning html`` in a slot renders no keyed placeholders and '
+                        + 'desyncs the DOM on updates - use each(items, item => html`…`)');
+                } else {
+                    report(line, 't8-list-control', 'warn',
+                        'a ternary/&&/|| returning html`` in a slot bypasses when()\'s stable '
+                        + 'placeholder - VDX convention is when(cond, html`…`[, html`…`])');
+                }
+            }
+        }
+
+        // ---- T9: contain()/memoEach() returned as a whole list item ----
+        // Their state (the isolated effect, the memo cache) belongs to the slot
+        // they sit in, and a list item root is not a slot - toKeyedChild throws.
+        // A string/untagged-template item is the same class of mistake: it has
+        // no compiled template, so it would render nothing.
+        if (on('t9-list-item') && masked()) {
+            const maskedTpl = masked().slice(tpl.start, tpl.end);
+            for (const call of maskedTpl.matchAll(/(?:^|[^.\w$])(each|memoEach)\s*\(/g)) {
+                const open = call.index + call[0].length - 1;
+                const args = callArgRanges(maskedTpl, open);
+                if (!args || args.length < 2) continue;
+                const mapFn = maskedTpl.slice(args[1][0], args[1][1]);
+                const arrow = /=>\s*/.exec(mapFn);
+                if (!arrow) continue;                       // not an inline arrow - can't tell
+                const body = mapFn.slice(arrow.index + arrow[0].length);
+                const badDirective = /^(contain|memoEach)\s*\(/.exec(body);
+                const at = tpl.start + call.index;
+                if (listItemSeen.has(at)) continue;
+                listItemSeen.add(at);
+                const line = lineOf(at);
+                if (badDirective) {
+                    report(line, 't9-list-item', 'error',
+                        `${call[1]}() item template returns ${badDirective[1]}() directly - it needs a `
+                        + 'slot to own its state, which a list item root is not. Wrap it: '
+                        + 'item => html`<li>${' + badDirective[1] + '(...)}</li>`');
+                } else if (/^['"`]/.test(body.trim())) {
+                    report(line, 't9-list-item', 'error',
+                        `${call[1]}() item template returns a string, not an html\`\` template - `
+                        + 'it has no keyed placeholder and renders nothing. Wrap it: item => html`${value}`');
+                }
+            }
+        }
+
     }
 
     // ---- T6: @prop doc drift against declared props ----
@@ -1285,18 +1613,36 @@ export function lintTemplates(source, filePath, registry, options = {}) {
         }
     }
 
+    // ---- T12: manual .bind(this) on a component member ----
+    // defineComponent binds every method onto the element (class prototype
+    // methods included), so `this.x.bind(this)` is redundant - and the copy is
+    // a DIFFERENT function from `this.x`, so anything matching on identity
+    // (removeEventListener, a handler-equality check) needs the copy kept.
+    if (on('t12-manual-bind') && components.length > 0 && masked()) {
+        const maskedSrc = masked();
+        for (const comp of components) {
+            if (comp.bodyStart < 0 || !comp.harvest || comp.harvest.opaque) continue;
+            const body = maskedSrc.slice(comp.bodyStart, comp.bodyEnd);
+            for (const m of body.matchAll(/\bthis\.([A-Za-z_$][\w$]*)\s*\.bind\s*\(\s*this\s*\)/g)) {
+                // Only METHODS are auto-bound. A function-valued class field
+                // lands on the element unbound, so binding it is necessary -
+                // and a name we cannot resolve gets the benefit of the doubt.
+                if (!comp.harvest.methods.has(m[1])) continue;
+                report(lineOf(comp.bodyStart + m.index), 't12-manual-bind', 'warn',
+                    `this.${m[1]}.bind(this) is redundant - component methods are already bound to `
+                    + `the element, and the copy is a different function from this.${m[1]}, so anything `
+                    + `matching on identity has to hold on to it. Pass this.${m[1]} directly`);
+            }
+        }
+    }
+
     // ---- T3: this.refs reads vs ref="..." declarations (per component) ----
     if (on('t3-refs') && components.length > 0) {
-        let masked;
-        try {
-            masked = maskStringsAndComments(source);
-        } catch {
-            masked = null;
-        }
-        if (masked) {
+        const maskedSrc = masked();
+        if (maskedSrc) {
             for (const comp of components) {
                 if (!comp.harvest || comp.bodyStart < 0) continue;
-                let body = masked.slice(comp.bodyStart, comp.bodyEnd);
+                let body = maskedSrc.slice(comp.bodyStart, comp.bodyEnd);
 
                 // Destructuring reads: const { a, b: c } = this.refs
                 const reads = new Map(); // name -> absolute source index
@@ -1385,6 +1731,11 @@ export function isDefaultExcluded(relativePath) {
 /**
  * Run the template lint over directories. Registry is built over ALL files
  * (so cross-file tags resolve); template checks skip excluded paths.
+ *
+ * The returned array carries `filesScanned` and `filesChecked` as properties.
+ * An array keeps every existing consumer working - length, iteration and
+ * JSON.stringify all ignore them - and the counts are what let a caller tell
+ * "nothing is wrong" from "nothing was looked at".
  */
 export function runTemplateLint(dirs, options = {}) {
     const files = [];
@@ -1398,12 +1749,16 @@ export function runTemplateLint(dirs, options = {}) {
         fs.writeFileSync(options.emitRegistry, JSON.stringify(serializeRegistry(registry), null, 2) + '\n');
     }
     const results = [];
+    let checked = 0;
     for (const f of files) {
         const rel = path.relative(f.root, f.path);
         if (!options.includeTests && isDefaultExcluded(rel)) continue;
+        checked++;
         const issues = lintTemplates(f.content, f.path, registry, options);
         if (issues.length > 0) results.push({ file: f.path, relative: rel, issues });
     }
+    results.filesScanned = files.length;
+    results.filesChecked = checked;
     return results;
 }
 
@@ -1456,8 +1811,29 @@ function cliMain() {
             console.log('');
         }
         const total = results.reduce((n, r) => n + r.issues.length, 0);
-        if (total === 0) console.log('\x1b[32m✓ No template binding issues found\x1b[0m\n');
-        else console.log(`\x1b[31m✗ Found ${total} template issue(s) in ${results.length} file(s)\x1b[0m\n`);
+        // Always say how many files were looked at. A clean report over zero
+        // files reads exactly like a clean report over a thousand, and a
+        // downstream consumer lost time to precisely that - see the empty-scan
+        // guard below.
+        if (total === 0) {
+            console.log(`\x1b[32m✓ No template binding issues found\x1b[0m ` +
+                        `(${results.filesChecked} file(s) checked)\n`);
+        } else {
+            console.log(`\x1b[31m✗ Found ${total} template issue(s) in ${results.length} ` +
+                        `of ${results.filesChecked} file(s)\x1b[0m\n`);
+        }
+    }
+
+    // A run that checked nothing is not a pass. The directories exist (checked
+    // above), so this means they hold no .js/.mjs outside the test tree - a
+    // wrong path, or a vendor layout that moved. Reporting it clean is how a
+    // checker silently stops checking.
+    if (results.filesChecked === 0) {
+        console.error(
+            `Error: no lintable files found in ${dirs.join(', ')} - ` +
+            'nothing was checked, so "clean" would mean nothing. ' +
+            '(Test trees are excluded by default; pass --include-tests to lint them.)');
+        process.exit(1);
     }
 
     const hasErrors = results.some(r => r.issues.some(i => i.severity === 'error'));

@@ -1,6 +1,7 @@
 /**
  * InputSearch - Search input with clear button and optional suggestions
  */
+import { linked, resetLinked } from '../../lib/utils.js';
 import { defineComponent, html, when, each, boolProp, Component } from '../../lib/framework.js';
 
 /**
@@ -28,15 +29,14 @@ export class ClInputSearch extends Component {
         super(props);
 
         this.state = {
-            internalValue: '',
+            // The user's value, until the page changes the prop
+            value: linked(() => this.props.value || '', { deps: () => [this.props.value] }),
             showSuggestions: false,
             highlightedIndex: -1
         };
     }
 
     mounted() {
-        this.state.internalValue = this.props.value || '';
-
         this._clickOutside = (e) => {
             if (!this.contains(e.target)) {
                 this.state.showSuggestions = false;
@@ -54,16 +54,10 @@ export class ClInputSearch extends Component {
         }
     }
 
-    propsChanged(prop, newValue, oldValue) {
-        if (prop === 'value' && newValue !== this.state.internalValue) {
-            this.state.internalValue = newValue || '';
-        }
-    }
-
     handleInput(e) {
         if (!e.target) return;
         const value = e.target.value;
-        this.state.internalValue = value;
+        this.state.value = value;
         this.state.highlightedIndex = -1;
 
         // Show suggestions if we have enough characters
@@ -123,7 +117,7 @@ export class ClInputSearch extends Component {
                 this.dispatchEvent(new CustomEvent('submit', {
                     bubbles: true,
                     composed: true,
-                    detail: { value: this.state.internalValue }
+                    detail: { value: this.state.value }
                 }));
             }
         } else if (e.key === 'Escape') {
@@ -133,14 +127,14 @@ export class ClInputSearch extends Component {
     }
 
     handleFocus() {
-        if (this.state.internalValue.length >= this.props.minChars &&
+        if (this.state.value.length >= this.props.minChars &&
             this.filteredSuggestions.length > 0) {
             this.state.showSuggestions = true;
         }
     }
 
     clearSearch() {
-        this.state.internalValue = '';
+        this.state.value = '';
         this.state.showSuggestions = false;
         this.state.highlightedIndex = -1;
 
@@ -162,7 +156,7 @@ export class ClInputSearch extends Component {
 
     selectSuggestion(suggestion) {
         const value = typeof suggestion === 'object' ? suggestion.label || suggestion.value : suggestion;
-        this.state.internalValue = value;
+        this.state.value = value;
         this.state.showSuggestions = false;
         this.state.highlightedIndex = -1;
 
@@ -184,20 +178,31 @@ export class ClInputSearch extends Component {
     }
 
     get filteredSuggestions() {
-        if (!this.props.suggestions || !this.state.internalValue) {
+        if (!this.props.suggestions || !this.state.value) {
             return this.props.suggestions || [];
         }
 
-        const query = this.state.internalValue.toLowerCase();
+        const query = this.state.value.toLowerCase();
         return this.props.suggestions.filter(s => {
             const text = typeof s === 'object' ? (s.label || s.value || '') : s;
             return text.toLowerCase().includes(query);
         });
     }
 
+    // Drop the user's value(s): follow the page's props again
+    reset(name) {
+        resetLinked(this.state, name);
+        // The field is written at the next render even when the value it follows
+        // did not change - a reset in a change listener
+        this.nextRender().then(() => {
+            const field = this.querySelector('input');
+            if (field && field.value !== String(this.state.value ?? '')) field.value = this.state.value ?? '';
+        });
+    }
+
     template() {
         const suggestions = this.filteredSuggestions;
-        const hasValue = this.state.internalValue && this.state.internalValue.length > 0;
+        const hasValue = this.state.value && this.state.value.length > 0;
 
         return html`
             <div class="cl-search-wrapper">
@@ -209,7 +214,7 @@ export class ClInputSearch extends Component {
                     <input
                         type="text"
                         class="search-input"
-                        value="${this.state.internalValue}"
+                        value="${this.state.value}"
                         placeholder="${this.props.placeholder}"
                         disabled="${boolProp(this.props.disabled)}"
                         on-input="handleInput"

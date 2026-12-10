@@ -71,7 +71,7 @@ export interface WindowingController {
   attach(): void;
   /** Remove listeners/observers but keep state (host may reconnect) */
   detach(): void;
-  /** Full teardown: detach and dispose effects */
+  /** Release until next use: detach and dispose the count effect; attach() re-arms. */
   destroy(): void;
 }
 

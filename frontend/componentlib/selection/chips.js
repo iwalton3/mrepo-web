@@ -1,6 +1,7 @@
 /**
  * Chips - Tag input component
  */
+import { linked, resetLinked } from '../../lib/utils.js';
 import { defineComponent, html, when, each, boolProp, Component } from '../../lib/framework.js';
 
 /**
@@ -21,23 +22,9 @@ export class ClChips extends Component {
         super(props);
 
         this.state = {
-            inputValue: '',
-            internalValue: [] // Will be synced in mounted()
+            value: linked(() => Array.isArray(this.props.value) ? this.props.value : [], { deps: () => [this.props.value] }),
+            inputValue: ''
         };
-    }
-
-    mounted() {
-        // Initialize internal value from props
-        this.state.internalValue = Array.isArray(this.props.value) ? this.props.value : [];
-    }
-
-    propsChanged(prop, newValue, oldValue) {
-        // Sync internal value when prop changes (controlled mode)
-        if (prop === 'value' && Array.isArray(newValue)) {
-            this.state.internalValue = newValue;
-        } else if (prop === 'value' && !newValue) {
-            this.state.internalValue = [];
-        }
     }
 
     handleKeyDown(e) {
@@ -48,6 +35,9 @@ export class ClChips extends Component {
             this.removeLastChip();
         }
     }
+
+    // Drop the user's value: follow the page's prop again
+    reset(name) { resetLinked(this.state, name); }
 
     handleInput(e) {
         let value = e.target.value;
@@ -67,6 +57,9 @@ export class ClChips extends Component {
         }
 
         this.state.inputValue = value;
+        // inputValue may already equal value ('' after pasting "a,b,"), and then the
+        // value= binding does not re-run (rule 1): clear the separators ourselves.
+        if (e.target.value !== value) e.target.value = value;
     }
 
     handleBlur() {
@@ -82,7 +75,7 @@ export class ClChips extends Component {
             e.stopPropagation();
         }
         // Emit proper change event with current chips value
-        this.emitChange(e, this.state.internalValue);
+        this.emitChange(e, this.state.value);
     }
 
     addChip() {
@@ -94,7 +87,7 @@ export class ClChips extends Component {
     }
 
     addChipValue(value) {
-        const currentValue = this.state.internalValue;
+        const currentValue = this.state.value;
 
         // Check duplicates
         if (!boolProp(this.props.allowduplicates) && currentValue.includes(value)) {
@@ -107,28 +100,28 @@ export class ClChips extends Component {
         }
 
         const newValue = [...currentValue, value];
-        this.state.internalValue = newValue;
+        this.state.value = newValue;
         this.emitChange(null, newValue);
     }
 
     removeChip(index) {
-        const currentValue = this.state.internalValue;
+        const currentValue = this.state.value;
         const newValue = currentValue.filter((_, i) => i !== index);
-        this.state.internalValue = newValue;
+        this.state.value = newValue;
         this.emitChange(null, newValue);
     }
 
     removeLastChip() {
-        const currentValue = this.state.internalValue;
+        const currentValue = this.state.value;
         if (currentValue.length > 0) {
             const newValue = currentValue.slice(0, -1);
-            this.state.internalValue = newValue;
+            this.state.value = newValue;
             this.emitChange(null, newValue);
         }
     }
 
     template() {
-        const chips = this.state.internalValue;
+        const chips = this.state.value;
 
         return html`
             <div class="cl-chips-wrapper">

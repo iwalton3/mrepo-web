@@ -7,6 +7,7 @@
  * - Parent scrolling - tracks a parent scrollable container
  * - Window scrolling - tracks the window/document scroll
  */
+import { linked, resetLinked } from '../../lib/utils.js';
 import { defineComponent, html, memoEach, when, Component, boolProp } from '../../lib/framework.js';
 import { createWindowing } from '../../lib/windowing.js';
 import { createRowGestures, gapToRemoveInsertIndex } from '../../lib/gestures.js';
@@ -33,6 +34,9 @@ export class ClVirtualList extends Component {
         reorderable: false      // Enable drag-to-reorder (desktop DnD + touch drag handle)
     }
 
+    // selectedKey is the user's pick. The deprecated selectedIndex converts to
+    // a key and writes the pick (-1 is ignored, so it cannot clear it).
+
     constructor(props) {
         super(props);
 
@@ -56,7 +60,7 @@ export class ClVirtualList extends Component {
         // a few closures, and there is no attach() to call in mounted().
         //
         // Single-item drags only: the component's selection is single-key
-        // (internalSelectedKey), so there is no multi-select set to move as a
+        // (the selectedKey linked field), so there is no multi-select set to move as a
         // group - we deliberately omit the `selection` adapter. Consumers who need
         // group drag should compose createWindowing + createRowGestures directly.
         this._gestures = createRowGestures(this, {
@@ -79,14 +83,23 @@ export class ClVirtualList extends Component {
         });
 
         this.state = {
-            internalSelectedKey: null  // Track selection by key for memoization compatibility
+            // The user's pick, until the page changes the prop
+            selectedKey: linked(() => this.props.selectedKey)
         };
+        // The starting index applies at mount: a constructor write to a linked
+        // key would make it plain state. NaN is never seen, so
+        // mounted() applies it - unless the page gave a key
+        this._seenIndex = props.selectedKey === null ? NaN : props.selectedIndex;
     }
 
     mounted() {
-        // Initialize selection - prefer selectedKey, fall back to selectedIndex
-        this._initializeSelection();
-
+        // selectedIndex is a pick the page makes, not a derivation: -1 keeps the
+        // pick and the pick follows its key, so it cannot be a getter. A change
+        // made while detached is caught here against the last one seen.
+        if (this.props.selectedIndex !== this._seenIndex) {
+            this._seenIndex = this.props.selectedIndex;
+            this._selectIndex(this.props.selectedIndex);
+        }
         // Reflect scrollContainer prop to attribute for CSS styling
         this._updateScrollContainerAttribute();
 
@@ -109,34 +122,19 @@ export class ClVirtualList extends Component {
         if (prop === 'items' || prop === 'itemHeight' || prop === 'bufferSize') {
             this._win.refresh();
         }
-        if (prop === 'selectedKey') {
-            this.state.internalSelectedKey = newValue;
-        }
-        if (prop === 'selectedIndex' && newValue !== -1) {
-            // Legacy support: convert index to key
-            const keyFn = this.props.keyFn || this._defaultKeyFn;
-            const items = this.props.items || [];
-            if (newValue >= 0 && newValue < items.length) {
-                this.state.internalSelectedKey = keyFn(items[newValue], newValue);
-            }
-        }
+        if (prop === 'selectedIndex') { this._seenIndex = newValue; this._selectIndex(newValue); }
         if (prop === 'scrollContainer') {
             this._updateScrollContainerAttribute();
             this._win.setScrollContainer(newValue);
         }
     }
 
-    _initializeSelection() {
-        const keyFn = this.props.keyFn || this._defaultKeyFn;
+    /** Legacy selectedIndex: an index in range becomes the selected key. */
+    _selectIndex(index) {
         const items = this.props.items || [];
-
-        // Prefer selectedKey if provided
-        if (this.props.selectedKey !== null) {
-            this.state.internalSelectedKey = this.props.selectedKey;
-        } else if (this.props.selectedIndex >= 0 && this.props.selectedIndex < items.length) {
-            // Legacy: convert selectedIndex to key
-            this.state.internalSelectedKey = keyFn(items[this.props.selectedIndex], this.props.selectedIndex);
-        }
+        if (index === -1 || !(index >= 0 && index < items.length)) return;
+        const keyFn = this.props.keyFn || this._defaultKeyFn;
+        this.state.selectedKey = keyFn(items[index], index);
     }
 
     _findIndexByKey(key) {
@@ -177,7 +175,7 @@ export class ClVirtualList extends Component {
         const index = this._findIndexByKey(key);
 
         if (boolProp(this.props.selectable)) {
-            this.state.internalSelectedKey = key;
+            this.state.selectedKey = key;
             this.dispatchEvent(new CustomEvent('select', {
                 bubbles: true,
                 composed: true,
@@ -199,13 +197,13 @@ export class ClVirtualList extends Component {
         if (!items || items.length === 0) return;
 
         const keyFn = this.props.keyFn || this._defaultKeyFn;
-        const currentIndex = this._findIndexByKey(this.state.internalSelectedKey);
+        const currentIndex = this._findIndexByKey(this.state.selectedKey);
 
         if (e.key === 'ArrowDown') {
             e.preventDefault();
             const newIndex = Math.min(currentIndex + 1, items.length - 1);
             const newKey = keyFn(items[newIndex], newIndex);
-            this.state.internalSelectedKey = newKey;
+            this.state.selectedKey = newKey;
             this.scrollToIndex(newIndex);
             this.dispatchEvent(new CustomEvent('select', {
                 bubbles: true,
@@ -216,7 +214,7 @@ export class ClVirtualList extends Component {
             e.preventDefault();
             const newIndex = Math.max(currentIndex - 1, 0);
             const newKey = keyFn(items[newIndex], newIndex);
-            this.state.internalSelectedKey = newKey;
+            this.state.selectedKey = newKey;
             this.scrollToIndex(newIndex);
             this.dispatchEvent(new CustomEvent('select', {
                 bubbles: true,
@@ -226,7 +224,7 @@ export class ClVirtualList extends Component {
         } else if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             if (currentIndex >= 0 && currentIndex < items.length) {
-                const key = this.state.internalSelectedKey;
+                const key = this.state.selectedKey;
                 this.dispatchEvent(new CustomEvent('item-click', {
                     bubbles: true,
                     composed: true,
@@ -309,6 +307,9 @@ export class ClVirtualList extends Component {
             `;
     }
 
+    // Drop the user's value(s): follow the page's props again
+    reset(name) { resetLinked(this.state, name); }
+
     template() {
         const items = this.props.items || [];
         const totalHeight = this._win.totalHeight;
@@ -337,7 +338,7 @@ export class ClVirtualList extends Component {
         }
 
         // Read selection state for dependency tracking and key generation
-        const selectedKey = boolProp(this.props.selectable) ? this.state.internalSelectedKey : null;
+        const selectedKey = boolProp(this.props.selectable) ? this.state.selectedKey : null;
 
         return html`
             <div

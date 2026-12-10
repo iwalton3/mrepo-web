@@ -463,10 +463,10 @@ export interface ClChipsProps {
  * cl-accordion - Collapsible panels
  */
 export interface ClAccordionProps {
-  /** Allow multiple panels open */
+  /** Allow multiple panels open. The starting tabs follow the value at the first render; a change takes effect at the next click */
   multiple?: boolean;
-  /** Index(es) of active panel(s) */
-  activeindex?: number | number[];
+  /** Open panel in single mode; null = none open (the user's pick stays until the page passes another) */
+  activeindex?: number | null;
 }
 
 /**
@@ -487,7 +487,7 @@ export interface ClCardProps {
  * cl-tabview - Tabbed content panels
  */
 export interface ClTabviewProps {
-  /** Index of active tab */
+  /** Index of active tab (the user's pick stays until the page passes another) */
   activeindex?: number;
 }
 
@@ -558,8 +558,8 @@ export interface ClDialogProps {
   closable?: boolean;
   /** Close on mask click */
   dismissablemask?: boolean;
-  /** Inline style */
-  style?: string;
+  /** Inline style for the dialog box (style="" styles the host element) */
+  dialogStyle?: string;
 }
 
 /**

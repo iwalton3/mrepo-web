@@ -1,9 +1,11 @@
-/*! VDX utils v1.1.0 | MIT | https://vanilladx.dev | https://github.com/iwalton3/vdx-web */
-import{createStore,withoutTracking,boolProp}from'./framework.js';export{boolProp};export function memoize(fn){let cache=null;let deps=[];let hasCache=false;return function(...currentDeps){if (hasCache&&depsEqual(deps,currentDeps)){return cache;}deps=currentDeps;cache=fn.apply(this,currentDeps);hasCache=true;return cache;};}
+/*! VDX utils v1.3.0 | MIT | https://vanilladx.dev | https://github.com/iwalton3/vdx-web */
+import{createStore,withoutTracking,boolProp,reactive,STATE_FIELD,createEffect}from'./framework.js';export{boolProp};export function memoize(fn){let cache=null;let deps=[];let hasCache=false;return function(...currentDeps){if (hasCache&&depsEqual(deps,currentDeps)){return cache;}
+deps=currentDeps.map(d=>Array.isArray(d)?[...d]:(d&&Object.getPrototypeOf(d)===Object.prototype?{...d}:d));cache=fn.apply(this,currentDeps);hasCache=true;return cache;};}
 function depsEqual(a,b){if (a.length!==b.length) return false;for (let i=0;i<a.length;i++){if (!shallowEqual(a[i],b[i])) return false;}
 return true;}
 function shallowEqual(a,b){if (a===b) return true;if (a==null||b==null) return false;if (typeof a!=='object'||typeof b!=='object') return false;if (Array.isArray(a)&&Array.isArray(b)){if (a.length!==b.length) return false;for (let i=0;i<a.length;i++){if (a[i]!==b[i]) return false;}
-return true;}const keysA=Object.keys(a);const keysB=Object.keys(b);if (keysA.length!==keysB.length) return false;for (const key of keysA){if (a[key]!==b[key]) return false;}
+return true;}
+const keysA=Object.keys(a);const keysB=Object.keys(b);if (keysA.length!==keysB.length) return false;for (const key of keysA){if (a[key]!==b[key]) return false;}
 return true;}
 export function sleep(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
 export function debounce(fn,delay=300){let timeout;return function(...args){clearTimeout(timeout);timeout=setTimeout(()=>fn.apply(this,args),delay);};}
@@ -41,14 +43,34 @@ return ()=>{unsubscribeStore();if (mq){if (mq.removeEventListener) mq.removeEven
 export function range(a,b=null,step=1){let start=0;let stop=a;if (b!==null){start=a;stop=b;}
 const result=[];for (let i=start;i<stop;i+=step){result.push(i);}
 return result;}
-const lazyCache=new Map();export function lazy(importFn){if (lazyCache.has(importFn)){return lazyCache.get(importFn);}const loadPromise=importFn().then(module=>{return true;}).catch(error=>{lazyCache.delete(importFn);throw error;});lazyCache.set(importFn,loadPromise);return loadPromise;}
+const lazyCache=new Map();export function lazy(importFn){if (lazyCache.has(importFn)){return lazyCache.get(importFn);}
+const loadPromise=importFn().then(module=>{return true;}).catch(error=>{lazyCache.delete(importFn);throw error;});lazyCache.set(importFn,loadPromise);return loadPromise;}
 export function preloadLazy(importFn){return lazy(importFn);}
 export function clearLazyCache(){lazyCache.clear();}
-function stripProxies(obj,seen=new WeakSet()){if (obj===null||typeof obj!=='object'){return obj;}if (seen.has(obj)){return'[Circular]';}
-seen.add(obj);if (Array.isArray(obj)){return obj.map(item=>stripProxies(item,seen));}if (obj instanceof Date||obj instanceof RegExp||obj instanceof Error){return obj;}const plain={};for (const key in obj){if (key==='__isReactive') continue;try{plain[key]=stripProxies(obj[key],seen);}catch (e){plain[key]='[Error accessing property]';}}
+function stripProxies(obj,seen=new WeakSet()){if (obj===null||typeof obj!=='object'){return obj;}
+if (seen.has(obj)){return'[Circular]';}
+seen.add(obj);if (Array.isArray(obj)){return obj.map(item=>stripProxies(item,seen));}
+if (obj instanceof Date||obj instanceof RegExp||obj instanceof Error){return obj;}
+const plain={};for (const key in obj){if (key==='__isReactive') continue;try{plain[key]=stripProxies(obj[key],seen);}catch (e){plain[key]='[Error accessing property]';}}
 return plain;}
-export function rlog(fn,options={}){if (typeof fn!=='function'){console.warn('[rlog] First argument must be a function to avoid reactive tracking');console.log(fn);return;}const stripped=withoutTracking(()=>{const values=fn();const arr=Array.isArray(values)?values:[values];return arr.map(arg=>{if (arg===null||typeof arg!=='object'){return arg;}
+export function rlog(fn,options={}){if (typeof fn!=='function'){console.warn('[rlog] First argument must be a function to avoid reactive tracking');console.log(fn);return;}
+const stripped=withoutTracking(()=>{const values=fn();const arr=Array.isArray(values)?values:[values];return arr.map(arg=>{if (arg===null||typeof arg!=='object'){return arg;}
 return stripProxies(arg);});});if (options.json){const jsonArgs=stripped.map(arg=>{if (typeof arg==='string'){return arg;}
 try{return JSON.stringify(arg,null,2);}catch (e){return String(arg);}});console.log(...jsonArgs);}else{console.log(...stripped);}}
-export default notify;
+export default notify;const sameRaw=(a,b)=>a===b||(a!==a&&b!==b);const isPlain=(v)=>v!==null&&typeof v==='object'&&(Object.getPrototypeOf(v)===Object.prototype||Object.getPrototypeOf(v)===null);function sameShallow(a,b){if (sameRaw(a,b)) return true;if (Array.isArray(a)&&Array.isArray(b)){if (a.length!==b.length) return false;for (let i=0;i<a.length;i++) if (!sameRaw(a[i],b[i])) return false;return true;}
+if (isPlain(a)&&isPlain(b)){const ka=Object.keys(a),kb=Object.keys(b);return ka.length===kb.length&&ka.every(k=>Object.prototype.hasOwnProperty.call(b,k)&&sameRaw(a[k],b[k]));}
+return false;}
+const sameTuple=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>sameShallow(v,b[i]));const linkedRecords=new WeakMap();export function linked(value,{deps,keep,live}={}){return{[STATE_FIELD](raw,key,host){const tick=reactive({n:0});let has=false,written,over,shown,n=0;const bump=()=>{tick.n=++n;};const follow=()=>(deps?deps():value(shown));const same=deps?sameTuple:sameShallow;const report=(what,e)=>console.error(`[VDX] linked field "${key}": ${what} threw - keeping the previous value`,e);const stands=(f)=>{try{return same(f,over)||!!(keep&&keep(written,deps?value(shown):f));}catch (e){report('keep()',e);return true;}};let sub=null;const disarm=()=>{if (sub){const s=sub;sub=null;s.dispose();}};const release=()=>{disarm();has=false;written=undefined;};const drop=()=>{if (has){release();bump();}};const arm=()=>{if (!live||sub||!has||!host.mounted()) return;const s=withoutTracking(()=>createEffect(()=>{let f;try{f=follow();}catch (e){report('deps()',e);return;}
+if (!has) return;withoutTracking(()=>{if (stands(f)) over=f;else drop();});},{label:`linked-live:${String(key)}`})).effect;if (!has){s.dispose();return;}
+s._afterInvalidate=true;sub=s;};function get(){void tick.n;host.track();let f;try{f=follow();}catch (e){if (!deps) throw e;report('deps()',e);return has?written:shown;}
+if (has) withoutTracking(()=>{if (stands(f)) over=f;else release();});return (shown=has?written:(deps?value(shown):f));}
+function set(v){try{over=withoutTracking(follow);}catch (e){if (!deps) throw e;report('deps()',e);return;}
+if (has&&sameRaw(written,v)) return;written=v;has=true;bump();arm();}
+linkedRecords.set(get,{reset:drop,written(){void tick.n;get();return has;}});host.onProps(()=>{if (!has) return;try{withoutTracking(get);}catch (e){report('value()',e);}});if (live) host.onConnect((connected)=>(connected?arm():disarm()));get[STATE_FIELD]=drop;Object.defineProperty(raw,key,{get,set,enumerable:true,configurable:true});}};}
+const linkedRecord=(state,key)=>{const d=Object.getOwnPropertyDescriptor(state,key);return d&&d.get&&linkedRecords.get(d.get);};export function resetLinked(state,key){if (key===undefined){for (const k of Object.keys(state)){const rec=linkedRecord(state,k);if (rec) rec.reset();}
+return;}
+const rec=linkedRecord(state,key);if (!rec) throw new Error(`state.${String(key)} is not a linked() field`);rec.reset();}
+export function isWritten(state,key){const rec=linkedRecord(state,key);if (!rec) throw new Error(`state.${String(key)} is not a linked() field`);return rec.written();}
+export function keepScroll(nodes){const saved=[];for (const n of nodes){if (n.nodeType!==1) continue;for (const el of[n,...n.querySelectorAll('*')]){if (el.scrollTop||el.scrollLeft) saved.push([el,el.scrollTop,el.scrollLeft]);}}
+return ()=>{for (const[el,top,left]of saved){if (el.scrollTop!==top) el.scrollTop=top;if (el.scrollLeft!==left) el.scrollLeft=left;}};}
 //# sourceMappingURL=utils.js.map

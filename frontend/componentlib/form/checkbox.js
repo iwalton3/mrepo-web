@@ -25,12 +25,29 @@ export class ClCheckbox extends Component {
         }
     }
 
+    // Show what the page holds again: for a change listener that refuses the tick
+    // without changing the value it passes (value= + on-change). `name` is accepted
+    // for the cl-* reset(name?) signature; the checkbox has one value.
+    reset(name) {
+        this.nextRender().then(() => {
+            const box = this.querySelector('input[type="checkbox"]');
+            if (box && box.checked !== this.checkedState) box.checked = this.checkedState;
+        });
+    }
+
     // Get the actual checked state (supports both 'checked' and 'value' props for x-model)
     get checkedState() {
         // x-model sets 'value' prop, manual usage sets 'checked' prop
         // If value is a boolean, use it; otherwise use checked
         if (typeof this.props.value === 'boolean') {
             return this.props.value;
+        }
+        // Non-binary under x-model: value is checkboxValue when ticked, null when not.
+        // With checkboxValue unset a legacy value= does not decide - checked does -
+        // except '', which is what a tick emits then (x-model holding it stays ticked)
+        if (!boolProp(this.props.binary) && this.props.value !== null && this.props.value !== undefined &&
+            (this.props.checkboxValue !== '' || this.props.value === '')) {
+            return this.props.value === this.props.checkboxValue;
         }
         return boolProp(this.props.checked);
     }

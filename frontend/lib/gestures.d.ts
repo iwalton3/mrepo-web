@@ -159,7 +159,7 @@ export interface RowGestureController {
 
   /** Abort any in-flight gesture and clear transient classes/timers. */
   cancel(): void;
-  /** Full teardown; the controller no-ops afterwards. */
+  /** Release until next use: aborts any gesture; the controller keeps working. */
   destroy(): void;
 }
 

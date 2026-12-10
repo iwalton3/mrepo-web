@@ -1,8 +1,8 @@
 {
-  "version": "18515255",
-  "timestamp": 1793251293739,
-  "generatedAt": "2026-10-29T05:21:33.739Z",
-  "fileCount": 56,
+  "version": "b2bbbee5",
+  "timestamp": 1796944329388,
+  "generatedAt": "2026-12-10T23:12:09.388Z",
+  "fileCount": 57,
   "files": [
     "/api/music-api.js",
     "/componentlib/button/button.js",
@@ -11,6 +11,7 @@
     "/componentlib/layout/shell.js",
     "/componentlib/misc/spinner.js",
     "/componentlib/overlay/dialog.js",
+    "/componentlib/overlay/scroll-lock.js",
     "/componentlib/overlay/toast.js",
     "/componentlib/selection/dropdown.js",
     "/components/eq-response-canvas.js",

@@ -8,6 +8,7 @@
  * - aria-required for required fields
  */
 import { defineComponent, html, when, boolProp, Component } from '../../lib/framework.js';
+import { linked, resetLinked, isWritten } from '../../lib/utils.js';
 
 // Counter for unique IDs
 let textareaIdCounter = 0;
@@ -33,12 +34,18 @@ export class ClTextarea extends Component {
         super(props);
 
         this.state = {
+            // The user's value, until the page changes the prop. The field is bound to the
+            // page's value, not this: typing must not write the field, or a change
+            // listener's write to it is overwritten until blur (1.2 never wrote it)
+            value: linked(() => this.props.value || '', { deps: () => [this.props.value] }),
             textareaId: `cl-textarea-${++textareaIdCounter}`
         };
     }
 
     handleInput(e) {
         const value = e.target.value;
+        this.state.value = value;
+        this._typed = true;
 
         if (boolProp(this.props.autoresize)) {
             this.resizeTextarea(e.target);
@@ -47,14 +54,30 @@ export class ClTextarea extends Component {
         this.emitChange(e, value);
     }
 
+    // Swallow the native change: x-model would get an event with no detail.value.
+    // Not re-sent - handleInput already emitted this value, and a re-send after a
+    // page's Tab keydown cleared the state wrote the typed text back
     handleChange(e) {
-        // Stop the native change event from bubbling up
-        // This prevents x-model from receiving the native event (which lacks detail.value)
-        if (e && e.stopPropagation) {
-            e.stopPropagation();
-        }
-        // Emit a proper change event with the current value
-        this.emitChange(e, e.target.value);
+        if (e && e.stopPropagation) e.stopPropagation();
+    }
+
+    // change once more after typing, after the next render and only while the value is still
+    // the user's - as cl-input-text's handleBlur
+    handleBlur() {
+        if (!this._typed) return;
+        this._typed = false;
+        this.nextRender().then(() => { if (isWritten(this.state, 'value')) this.emitChange(null, this.state.value); });
+    }
+
+    // Drop the user's value: follow the page's prop again
+    reset(name) {
+        resetLinked(this.state, name);
+        // The field is written at the next render even when the value it follows
+        // did not change - a reset in a change listener
+        this.nextRender().then(() => {
+            const field = this.querySelector('textarea');
+            if (field && field.value !== String(this.state.value ?? '')) field.value = this.state.value ?? '';
+        });
     }
 
     resizeTextarea(textarea) {
@@ -69,7 +92,7 @@ export class ClTextarea extends Component {
     }
 
     template() {
-        const charCount = this.props.value.length;
+        const charCount = this.state.value.length;
         const showCounter = boolProp(this.props.showcount) || this.props.maxlength > 0;
         const textareaId = this.state.textareaId;
         const errorId = `${textareaId}-error`;
@@ -95,7 +118,9 @@ export class ClTextarea extends Component {
                     aria-invalid="${hasError ? 'true' : undefined}"
                     aria-describedby="${hasError ? errorId : undefined}"
                     on-input="handleInput"
-                    on-change="handleChange">${this.props.value}</textarea>
+                    value="${this.props.value || ''}"
+                    on-change="handleChange"
+                    on-blur="handleBlur"></textarea>
                 ${when(showCounter, html`
                     <small class="char-count" aria-live="polite">
                         ${charCount}${this.props.maxlength ? ` / ${this.props.maxlength}` : ''}

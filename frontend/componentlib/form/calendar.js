@@ -1,6 +1,7 @@
 /**
  * Calendar - Date picker component with typeable input and month/year picker
  */
+import { linked, resetLinked } from '../../lib/utils.js';
 import { defineComponent, html, when, each, boolProp, Component } from '../../lib/framework.js';
 import { createAnchoredOverlay } from '../../lib/overlay.js';
 
@@ -8,6 +9,13 @@ import { createAnchoredOverlay } from '../../lib/overlay.js';
  * @fires change - detail: { value } - ISO date string, or { start, end } in range mode
  * @fires range-change - detail: { start, end } (ISO dates or null)
  */
+// What a value means when asking "did the page change it": a Date by its time, a
+// { start, end } range by both. A fresh but equal new Date(...) each render is no
+// change; compared raw, every parent render dropped the user's month, pick and
+// typed text
+const dateKey = (v) => (v instanceof Date ? v.getTime()
+    : v && typeof v === 'object' ? [dateKey(v.start), dateKey(v.end)] : v);
+
 export class ClCalendar extends Component {
     static props = {
         value: '',
@@ -25,17 +33,29 @@ export class ClCalendar extends Component {
         super(props);
 
         this.state = {
+            // The user's date, until the page changes the prop
+            value: linked(() => this.props.value, { deps: () => [dateKey(this.props.value)] }),
+            // Drafts: typed text (single mode), a half-picked range start, the month
+            // in view. Each follows the value and ends when what it depends on changes
+            inputValue: linked(() => (this.isRange() ? '' : this.computeValueText()), {
+                deps: () => this._draftInputs(),
+                keep: (t, text) => !this.isRange() && t === text
+            }),
+            // A start-only range value is a half pick: the next click completes it (as 1.2)
+            pickStart: linked(() => {
+                if (!this.isRange()) return null;
+                const r = this.computeValueRange();
+                return r.start != null && r.end == null ? r.start : null;
+            }, { deps: () => this._draftInputs() }),
+            viewDate: linked((shown) => (this.isRange() ? this.computeValueRange().start : this.computeSelectedTs()) ?? shown ?? Date.now(),
+                { deps: () => [dateKey(this.state.value)] }),
             showPicker: false,
-            viewDate: Date.now(),
-            selectedDate: null,
             viewMode: 'days',      // 'days', 'months', 'years'
             yearRangeStart: 0,
-            inputValue: '',
-            inputError: '',
-            // Range selection (selectionMode="range"). Timestamps or null.
-            rangeStart: null,
-            rangeEnd: null,
-            hoverDate: null        // previews the in-progress range on hover
+            // The typed text's error and the range hover preview end with the draft:
+            // a new value from the page clears them
+            inputError: linked(() => '', { deps: () => this._draftInputs() }),
+            hoverDate: linked(() => null, { deps: () => this._draftInputs() })   // previews the in-progress range on hover
         };
 
         // Top-layer anchored overlay for the pop-up picker (non-inline mode).
@@ -48,13 +68,15 @@ export class ClCalendar extends Component {
             offset: 4,
             onDismiss: () => this.closePicker()
         });
+        this.seedState();
     }
 
-    mounted() {
-        this.syncValueToState();
+    seedState() {
         this.state.yearRangeStart = Math.floor(new Date().getFullYear() / 12) * 12;
 
-        if (boolProp(this.props.inline)) {
+        // inline is a mode, read once
+        this._inline = boolProp(this.props.inline);
+        if (this._inline) {
             this.state.showPicker = true;
         }
     }
@@ -63,14 +85,54 @@ export class ClCalendar extends Component {
         this._overlay.destroy();
     }
 
-    propsChanged(prop, newValue, oldValue) {
-        if (prop === 'value' && newValue !== oldValue) {
-            this.syncValueToState();
+    // Drop the user's value and drafts: follow the page's props again
+    reset(name) { resetLinked(this.state, name); }
+
+    _draftInputs() { return [dateKey(this.state.value), this.props.dateFormat, this.props.selectionMode]; }
+
+    // DERIVED (cached getters over value + dateFormat + selectionMode)
+    get selectedTs() { return this.computeSelectedTs(); }
+    get valueRange() { return this.computeValueRange(); }
+
+    computeSelectedTs() {
+        if (this.isRange()) return null;
+        const v = this.state.value;
+        // A Date selects its local day, as the d.ts declares
+        if (v instanceof Date) {
+            return isNaN(v.getTime()) ? null : new Date(v.getFullYear(), v.getMonth(), v.getDate()).getTime();
         }
+        if (!v || typeof v !== 'string') return null;
+        const d = this.parseISO(v);
+        return d && !isNaN(d.getTime()) ? d.getTime() : null;
+    }
+
+    computeValueRange() {
+        const v = this.state.value;
+        let start = null, end = null;
+        if (v && typeof v === 'object') {
+            start = v.start; end = v.end;
+        } else if (typeof v === 'string' && v.includes('/')) {
+            [start, end] = v.split('/');
+        } else if (typeof v === 'string' && v) {
+            start = v;
+        }
+        const sd = this.parseISO(start), ed = this.parseISO(end);
+        return { start: sd ? sd.getTime() : null, end: ed ? ed.getTime() : null };
+    }
+
+    computeValueText() {
+        const t = this.computeSelectedTs();
+        return t == null ? '' : this.formatDisplayDate(new Date(t));
+    }
+
+    // Range shown: the half-pick draft while one is open, else the value's
+    get shownRange() {
+        if (this.state.pickStart != null) return { start: this.state.pickStart, end: null };
+        return this.valueRange;
     }
 
     closePicker() {
-        if (boolProp(this.props.inline)) return;
+        if (this._inline) return;
         this._overlay.close();  // hidePopover before the branch unmounts
         this.state.showPicker = false;
     }
@@ -78,7 +140,7 @@ export class ClCalendar extends Component {
     // Promote + position the picker once its branch has mounted.
     async _openPicker() {
         await this.nextRender();
-        if (this.state.showPicker && !boolProp(this.props.inline)) this._overlay.open();
+        if (this.state.showPicker && !this._inline) this._overlay.open();
     }
 
     isRange() {
@@ -94,52 +156,17 @@ export class ClCalendar extends Component {
         return new Date(utc.getTime() + utc.getTimezoneOffset() * 60000);
     }
 
-    syncValueToState() {
-        if (this.isRange()) {
-            const v = this.props.value;
-            let start = null, end = null;
-            if (v && typeof v === 'object') {
-                start = v.start; end = v.end;
-            } else if (typeof v === 'string' && v.includes('/')) {
-                [start, end] = v.split('/');
-            } else if (typeof v === 'string' && v) {
-                start = v;
-            }
-            const sd = this.parseISO(start);
-            const ed = this.parseISO(end);
-            this.state.rangeStart = sd ? sd.getTime() : null;
-            this.state.rangeEnd = ed ? ed.getTime() : null;
-            this.state.hoverDate = null;
-            this.state.inputValue = this.formatRange();
-            if (sd) this.state.viewDate = sd.getTime();
-            return;
-        }
-
-        if (this.props.value && this.props.value !== '') {
-            // date in local timezone from ISO date e.g. 2023-08-15
-            const date = this.parseISO(this.props.value);
-            if (date && !isNaN(date.getTime())) {
-                this.state.selectedDate = date.getTime();
-                this.state.viewDate = date.getTime();
-                this.state.inputValue = this.formatDisplayDate(date);
-            }
-        } else {
-            this.state.selectedDate = null;
-            this.state.inputValue = '';
-        }
-    }
-
     togglePicker(e) {
         if (e) e.stopPropagation();
-        if (boolProp(this.props.disabled) || boolProp(this.props.inline)) return;
+        if (boolProp(this.props.disabled) || this._inline) return;
         if (this.state.showPicker) {
             this.closePicker();
             return;
         }
         this.state.showPicker = true;
         this.state.viewMode = 'days';
-        if (this.state.selectedDate) {
-            this.state.viewDate = this.state.selectedDate;
+        if (this.selectedTs != null) {
+            this.state.viewDate = this.selectedTs;
         }
         this._openPicker();
     }
@@ -149,11 +176,12 @@ export class ClCalendar extends Component {
             this.selectRangeDate(date);
             return;
         }
-        this.state.selectedDate = date.getTime();
-        this.state.viewDate = date.getTime();
-        this.state.inputValue = this.formatDisplayDate(date);
-        this.state.inputError = '';
         const dateStr = this.toISODate(date);
+        // Draft first, then the value: the component's own write never re-seeds
+        this.state.inputValue = this.formatDisplayDate(date);
+        this.state.viewDate = date.getTime();
+        this.state.inputError = '';
+        this.state.value = dateStr;
         this.emitChange(null, dateStr);
 
         this.closePicker();
@@ -162,30 +190,28 @@ export class ClCalendar extends Component {
     selectRangeDate(date) {
         const t = date.getTime();
         // First click, or starting a fresh range after a completed one.
-        if (this.state.rangeStart == null || this.state.rangeEnd != null) {
-            this.state.rangeStart = t;
-            this.state.rangeEnd = null;
+        if (this.state.pickStart == null) {
+            this.state.pickStart = t;
             this.state.hoverDate = null;
-            this.state.inputValue = this.formatRange();
             return;
         }
         // Second click completes the range (order-independent).
-        let start = this.state.rangeStart;
+        let start = this.state.pickStart;
         let end = t;
         if (end < start) { const tmp = start; start = end; end = tmp; }
-        this.state.rangeStart = start;
-        this.state.rangeEnd = end;
+        const detail = { start: this.toISODate(new Date(start)), end: this.toISODate(new Date(end)) };
+        this.state.pickStart = null;         // draft closes; the value follows
         this.state.hoverDate = null;
-        this.state.viewDate = end;
-        this.state.inputValue = this.formatRange();
-        this.emitRangeChange();
+        this.state.value = detail;
+        this.state.viewDate = end;           // stay on the month the user ended on
+        this.emitRangeChange(detail);
 
         this.closePicker();
     }
 
     hoverDay(date) {
         if (this.isRange() && date &&
-            this.state.rangeStart != null && this.state.rangeEnd == null) {
+            this.state.pickStart != null) {
             this.state.hoverDate = date.getTime();
         }
     }
@@ -193,9 +219,10 @@ export class ClCalendar extends Component {
     // Effective [lo, hi] bounds for highlighting; uses hoverDate as a live
     // preview of the second endpoint while a range is being picked.
     rangeBounds() {
-        const s = this.state.rangeStart;
+        const r = this.shownRange;
+        const s = r.start;
         if (s == null) return null;
-        let e = this.state.rangeEnd;
+        let e = r.end;
         if (e == null) e = this.state.hoverDate;
         if (e == null) return [s, null];
         return e < s ? [e, s] : [s, e];
@@ -226,19 +253,14 @@ export class ClCalendar extends Component {
     }
 
     formatRange() {
-        const s = this.state.rangeStart, e = this.state.rangeEnd;
+        const { start: s, end: e } = this.shownRange;
         if (s == null) return '';
         const sf = this.formatDisplayDate(new Date(s));
         if (e == null) return sf;
         return `${sf} – ${this.formatDisplayDate(new Date(e))}`;
     }
 
-    emitRangeChange() {
-        const s = this.state.rangeStart, e = this.state.rangeEnd;
-        const detail = {
-            start: s != null ? this.toISODate(new Date(s)) : null,
-            end: e != null ? this.toISODate(new Date(e)) : null
-        };
+    emitRangeChange(detail) {
         this.emitChange(null, detail);
         this.dispatchEvent(new CustomEvent('range-change', {
             detail, bubbles: true, composed: true
@@ -331,8 +353,8 @@ export class ClCalendar extends Component {
     }
 
     isSelectedDate(date) {
-        if (!date || !this.state.selectedDate) return false;
-        const selected = new Date(this.state.selectedDate);
+        if (!date || this.selectedTs == null) return false;
+        const selected = new Date(this.selectedTs);
         return date.toDateString() === selected.toDateString();
     }
 
@@ -461,8 +483,9 @@ export class ClCalendar extends Component {
 
         if (!value) {
             // Empty - clear selection
-            this.state.selectedDate = null;
+            this.state.inputValue = '';
             this.state.inputError = '';
+            this.state.value = '';
             this.emitChange(null, '');
             return;
         }
@@ -472,11 +495,12 @@ export class ClCalendar extends Component {
             if (this.isDateDisabled(date)) {
                 this.state.inputError = 'Date is outside allowed range';
             } else {
-                this.state.selectedDate = date.getTime();
+                const dateStr = this.toISODate(date);
+                this.state.inputValue = this.formatDisplayDate(date);
                 this.state.viewDate = date.getTime();
                 this.state.inputError = '';
-                this.state.inputValue = this.formatDisplayDate(date);
-                this.emitChange(null, this.toISODate(date));
+                this.state.value = dateStr;
+                this.emitChange(null, dateStr);
             }
         } else {
             this.state.inputError = 'Invalid date format';
@@ -507,18 +531,17 @@ export class ClCalendar extends Component {
     }
 
     clearDate() {
+        this.state.inputError = '';
         if (this.isRange()) {
-            this.state.rangeStart = null;
-            this.state.rangeEnd = null;
+            const detail = { start: null, end: null };
+            this.state.pickStart = null;
             this.state.hoverDate = null;
-            this.state.inputValue = '';
-            this.state.inputError = '';
-            this.emitRangeChange();
+            this.state.value = detail;
+            this.emitRangeChange(detail);
             return;
         }
-        this.state.selectedDate = null;
-        this.state.inputValue = '';
-        this.state.inputError = '';
+        this.state.inputValue = '';          // draft first
+        this.state.value = '';
         this.emitChange(null, '');
     }
 
@@ -566,19 +589,21 @@ export class ClCalendar extends Component {
         const weekDays = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
         const months = this.months;
         const years = this.years;
+        // One read of the linked field per render, not one per month and year cell
+        const view = new Date(this.state.viewDate), viewMonth = view.getMonth(), viewYear = view.getFullYear();
         return html`
             <div class="cl-calendar-wrapper">
                 ${when(this.props.label, html`
                     <label class="cl-label">${this.props.label}</label>
                 `)}
-                ${when(!boolProp(this.props.inline), html`
+                ${when(!this._inline, html`
                     <div class="calendar-input-wrapper">
                         ${when(this.isRange(), html`
                             <input
                                 class="calendar-range-input"
                                 type="text"
                                 readonly
-                                value="${this.state.inputValue}"
+                                value="${this.formatRange()}"
                                 placeholder="${this.props.placeholder || 'Select date range'}"
                                 disabled="${boolProp(this.props.disabled)}"
                                 on-click="togglePicker">
@@ -614,8 +639,8 @@ export class ClCalendar extends Component {
                     `)}
                 `)}
                 ${when(this.state.showPicker, html`
-                    <div class="calendar-picker ${boolProp(this.props.inline) ? 'inline' : ''}"
-                         popover="${boolProp(this.props.inline) ? undefined : 'manual'}"
+                    <div class="calendar-picker ${this._inline ? 'inline' : ''}"
+                         popover="${this._inline ? undefined : 'manual'}"
                          on-click="handleCalendarClick">
                         ${when(this.state.viewMode === 'days', html`
                             <div class="calendar-header">
@@ -662,7 +687,7 @@ export class ClCalendar extends Component {
                             </div>
                             <div class="calendar-footer">
                                 <button class="footer-btn" on-click="goToToday">Today</button>
-                                ${when(this.state.selectedDate || this.state.rangeStart != null, html`
+                                ${when(this.selectedTs != null || this.shownRange.start != null, html`
                                     <button class="footer-btn clear-btn" on-click="clearDate">Clear</button>
                                 `)}
                             </div>
@@ -680,7 +705,7 @@ export class ClCalendar extends Component {
                                 ${each(months, (month, idx) => {
                                     const classes = [
                                         'month-cell',
-                                        this.isCurrentMonth(idx) ? 'current' : ''
+                                        viewMonth === idx ? 'current' : ''
                                     ].filter(Boolean).join(' ');
                                     return html`
                                         <div class="${classes}" on-click="${() => this.selectMonth(idx)}">
@@ -701,7 +726,7 @@ export class ClCalendar extends Component {
                                 ${each(years, year => {
                                     const classes = [
                                         'year-cell',
-                                        this.isCurrentYear(year) ? 'current' : ''
+                                        viewYear === year ? 'current' : ''
                                     ].filter(Boolean).join(' ');
                                     return html`
                                         <div class="${classes}" on-click="${() => this.selectYear(year)}">

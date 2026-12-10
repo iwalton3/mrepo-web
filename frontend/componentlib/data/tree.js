@@ -1,6 +1,7 @@
 /**
  * Tree - Hierarchical tree view component
  */
+import { linked, resetLinked } from '../../lib/utils.js';
 import { defineComponent, html, when, each, Component } from '../../lib/framework.js';
 
 /**
@@ -13,22 +14,21 @@ export class ClTree extends Component {
         selection: null
     }
 
+
     constructor(props) {
         super(props);
 
         this.state = {
-            expandedKeys: new Set(),
-            selectedKeys: new Set()
+            // The user's value, until the page changes the prop
+            selection: linked(() => this.props.selection),
+            expandedKeys: new Set()
         };
     }
 
-    mounted() {
-        if (this.props.selection) {
-            const keys = Array.isArray(this.props.selection)
-                ? this.props.selection
-                : [this.props.selection];
-            this.state.selectedKeys = new Set(keys);
-        }
+    /** The selection as a set of keys. 0 and '' are keys; only null/undefined mean none. */
+    get selectedKeys() {
+        const sel = this.state.selection;
+        return new Set(sel == null ? [] : Array.isArray(sel) ? sel : [sel]);
     }
 
     toggleNode(node) {
@@ -44,20 +44,16 @@ export class ClTree extends Component {
 
         if (this.props.selectionmode === 'none') return;
 
+        let selectedValues;
         if (this.props.selectionmode === 'single') {
-            this.state.selectedKeys.clear();
-            this.state.selectedKeys.add(node.key);
+            selectedValues = node.key;
         } else if (this.props.selectionmode === 'multiple') {
-            if (this.state.selectedKeys.has(node.key)) {
-                this.state.selectedKeys.delete(node.key);
-            } else {
-                this.state.selectedKeys.add(node.key);
-            }
+            const keys = new Set(this.selectedKeys);   // the getter's set is cached: copy it
+            if (keys.has(node.key)) keys.delete(node.key);
+            else keys.add(node.key);
+            selectedValues = Array.from(keys);
         }
-
-        const selectedValues = this.props.selectionmode === 'single'
-            ? node.key
-            : Array.from(this.state.selectedKeys);
+        this.state.selection = selectedValues;
 
         this.emitChange(null, selectedValues);
     }
@@ -67,7 +63,7 @@ export class ClTree extends Component {
     }
 
     isSelected(node) {
-        return this.state.selectedKeys.has(node.key);
+        return this.selectedKeys.has(node.key);
     }
 
     hasChildren(node) {
@@ -109,6 +105,9 @@ export class ClTree extends Component {
                 </div>
             `;
     }
+
+    // Drop the user's value(s): follow the page's props again
+    reset(name) { resetLinked(this.state, name); }
 
     template() {
         const nodes = this.props.value || [];

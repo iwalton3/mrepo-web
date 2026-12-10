@@ -5,6 +5,7 @@
  * - Use `checked` for manual boolean binding
  * - Use `value` with x-model for automatic two-way binding
  */
+import { linked, resetLinked } from '../../lib/utils.js';
 import { defineComponent, html, when, boolProp, Component } from '../../lib/framework.js';
 
 /**
@@ -23,54 +24,54 @@ export class ClToggle extends Component {
         uncheckedLabel: ''       // Text shown when off
     }
 
+    // x-model drives `value` (a boolean); manual use drives `checked`. A user
+    // toggle writes the override of whichever one the page uses.
+
     constructor(props) {
         super(props);
 
         this.state = {
-            internalChecked: false,
-            animated: false
+            animated: false,
+            // The user's toggle, until the page changes the prop. `checked` also ends
+            // when x-model's value stops being a boolean
+            checked: linked(() => boolProp(this.props.checked), { deps: () => [this.props.checked, typeof this.props.value === 'boolean'] }),
+            value: linked(() => this.props.value)
         };
     }
 
     mounted() {
-        this.state.internalChecked = this._getCheckedState();
         // Enable the slide/colour transition only after the initial state has
         // painted, so mounting a checked toggle doesn't animate on -> off -> on.
         requestAnimationFrame(() => { this.state.animated = true; });
     }
 
-    propsChanged(prop, newValue, oldValue) {
-        if (prop === 'checked' || prop === 'value') {
-            this.state.internalChecked = this._getCheckedState();
-        }
-    }
+    // Drop the user's toggle: follow the page's props again
+    reset(name) { resetLinked(this.state, name); }
 
-    _getCheckedState() {
-        // x-model sets 'value' prop, manual usage sets 'checked' prop
-        // If value is a boolean, use it; otherwise use checked
-        if (typeof this.props.value === 'boolean') {
-            return this.props.value;
-        }
-        return boolProp(this.props.checked);
+    get isOn() {
+        const v = this.state.value;
+        return typeof v === 'boolean' ? v : this.state.checked;
     }
 
     toggle() {
         if (boolProp(this.props.disabled)) return;
 
-        this.state.internalChecked = !this.state.internalChecked;
+        const next = !this.isOn;
+        if (typeof this.props.value === 'boolean') this.state.value = next;
+        else this.state.checked = next;
 
         // x-model for custom elements listens to 'change' and expects detail.value
         this.dispatchEvent(new CustomEvent('change', {
             bubbles: true,
             composed: true,
-            detail: { value: this.state.internalChecked, checked: this.state.internalChecked }
+            detail: { value: next, checked: next }
         }));
 
         // Also emit 'input' for additional compatibility
         this.dispatchEvent(new CustomEvent('input', {
             bubbles: true,
             composed: true,
-            detail: { value: this.state.internalChecked }
+            detail: { value: next }
         }));
     }
 
@@ -84,7 +85,7 @@ export class ClToggle extends Component {
     template() {
         const sizeClass = `size-${this.props.size}`;
         const positionClass = `label-${this.props.labelPosition}`;
-        const statusLabel = this.state.internalChecked ? this.props.checkedLabel : this.props.uncheckedLabel;
+        const statusLabel = this.isOn ? this.props.checkedLabel : this.props.uncheckedLabel;
 
         return html`
             <div
@@ -93,11 +94,11 @@ export class ClToggle extends Component {
                 on-keydown="handleKeyDown"
                 tabindex="${boolProp(this.props.disabled) ? '-1' : '0'}"
                 role="switch"
-                aria-checked="${this.state.internalChecked}">
+                aria-checked="${this.isOn}">
                 ${when(this.props.label && this.props.labelPosition === 'left', html`
                     <span class="toggle-label">${this.props.label}</span>
                 `)}
-                <div class="toggle-track ${sizeClass} ${this.state.internalChecked ? 'checked' : ''} ${boolProp(this.props.disabled) ? 'disabled' : ''}">
+                <div class="toggle-track ${sizeClass} ${this.isOn ? 'checked' : ''} ${boolProp(this.props.disabled) ? 'disabled' : ''}">
                     <div class="toggle-thumb"></div>
                     ${when(this.props.checkedLabel || this.props.uncheckedLabel, html`
                         <span class="toggle-status">${statusLabel}</span>

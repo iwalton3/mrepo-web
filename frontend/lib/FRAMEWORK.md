@@ -9,7 +9,7 @@ Components are ES classes extending `Component`, registered with `defineComponen
 for `this.state` and methods. (A legacy options-object format is also supported - see below.)
 
 ```javascript
-import { defineComponent, Component, html } from 'vdx/lib/framework.js';
+import { defineComponent, Component, html } from './vdx/lib/framework.js';
 
 export class TodoList extends Component {
     static props = { title: 'Todos' };      // Observed attributes - NEVER declare props as class fields
@@ -48,12 +48,36 @@ export default defineComponent('todo-list', TodoList);   // import the class to 
 - **Getters must read ONLY `state`/`stores`/`props`** - never refs, DOM measurements, or
   non-reactive instance fields. A getter mixing a reactive dep with a non-reactive read caches
   on the reactive dep and silently goes stale on the rest. A getter with NO reactive dep at
-  all (and no props read) is detected at mount and re-evaluated per read instead of cached.
+  all (and no props read) is detected at its first read and re-evaluated per read instead of
+  cached. Getters are lazy: one that is never read never runs.
 - **Migrating `data()` to a constructor changes timing**: `data()` saw prop *defaults* (values
   arrive later); the constructor sees *real* prop values. `data(){ return {v: this.props.value} }`
   moved to `constructor(props){ ...this.state = {v: props.value}; }` now seeds real data on
   first render - usually an improvement, but audit any `propsChanged`/`mounted` logic that
   assumed the initial state held defaults.
+- **A value both the user and the page can set is a `linked()` state field**, not a copy in
+  state: `state = { value: linked(() => this.props.value) }` (from `lib/utils.js`) reads the prop
+  until the component writes `this.state.value = v`, then the written value until the prop
+  changes; `delete this.state.value` follows the prop again. `linked(fn, { deps, live: true })`
+  also follows state it reads (a store, own state), not only props. Never write the field in the
+  constructor - that replaces it with plain state (`optimize.js --lint-only` reports it). Pages
+  write back synchronously, in the event handler (a child's props are committed from the page's
+  latest state, so a synchronous write-back is never stale). See
+  docs/components.md#values-the-user-and-the-page-share-linked.
+- **Timing**: after a state or prop write, `await this.nextRender()` - `propsChanged` has run and
+  the DOM is current, every component level deep (unless a loop was stopped first: see
+  reactivity.md, **The loop stop**). Commits run on a microtask, before paint - unless the task
+  has yielded (past 1,000 flushes or a second of rendering): then on the next task.
+  `flushSync()` is current too, new branches and their `mounted()` included
+  (docs/reactivity.md, **What flushSync guarantees**, for its two exceptions). Wait for a render with `await nextRender()`, not a bare
+  `requestAnimationFrame`. See docs/reactivity.md#what-flushsync-guarantees.
+- **Derived values and drafts**: a value computed from props and state is a getter; what the user
+  is in the middle of (typed text) is a *draft*: another `linked()` field following the derived
+  text, with `deps` (its inputs) and `keep` (typed text that still stands for the value). The
+  component's own edits write the draft first. See docs/components.md#derived-values-and-drafts.
+- **`propsChanged` runs only while connected**: a prop changed while detached is not delivered
+  at reconnect. Reads see it: getters, effects and `linked()` fields read the new value while
+  detached (a getter reads `undefined` only before the first connect and in the constructor).
 - **Inheritance works**: `class Fancy extends TodoList` - `static props`/`stores`/`styles`
   merge parent-first, `super.method()` works, getters can be overridden. Registering only the
   subclass is fine.
@@ -139,8 +163,9 @@ ${awaitThen(promise, data => html`<p>${data}</p>`, html`<p>Loading...</p>`)}
 // Trusted HTML only
 ${raw(trustedHtml)}
 
-// Fine-grained reactivity (auto-contain all expressions)
-import { opt } from './lib/opt.js';
+// Fine-grained reactivity (auto-contain all expressions) - opt() is DEPRECATED (still works in
+// 1.x): use the build-time optimizer, tools/optimize.js (docs/optimization.md)
+import { opt } from './vdx/lib/opt.js';
 template: eval(opt(function() {
     return html`<p>${this.state.count}</p>`;  // Each ${} is isolated
 }))
@@ -210,7 +235,7 @@ directions. `props.x === true` is false for *every* literal form, and a bare
 `if (props.x)` treats `"false"` as true. Read flags through `boolProp()`:
 
 ```javascript
-import { defineComponent, html, when, Component, boolProp } from './lib/framework.js';
+import { defineComponent, html, when, Component, boolProp } from './vdx/lib/framework.js';
 
 class ClToggle extends Component {
     static props = { checked: false, disabled: false };
@@ -255,7 +280,7 @@ HTML says they should. It is exported from both `lib/framework.js` and
 Declaring the prop's default as `true`/`false` is what marks it a flag, and the
 `t13-bool-false` lint check reads that declaration: it flags `flag="false"` on
 your component while leaving a string prop that happens to hold `"false"` alone.
-Run `node tools/template-lint.js` to catch these before they ship.
+Run `node vdx/tools/template-lint.js` to catch these before they ship.
 
 ## Children & Slots
 
@@ -289,9 +314,8 @@ focus() { this.refs.myInput.focus(); }
 ```
 
 **Refs are for already-mounted nodes.** A `ref` on a node that is *conditionally shown this
-tick* is not populated synchronously - even right after `flushSync(() => this.state.editing = true)`,
-`this.refs.myInput` can still be empty. `await this.nextRender()` waits through branch
-mounting, so the node IS there afterwards:
+tick* is populated once the branch mounts. `await this.nextRender()` waits through branch
+mounting; so does `flushSync()` (see [docs/reactivity.md](docs/reactivity.md#what-flushsync-guarantees)):
 
 ```javascript
 async startEdit() {
@@ -369,7 +393,7 @@ ${when(this.state.user, () => html`<p>${this.state.user.name}</p>`)}
 
 **Optional: untracked() / versionedList() to skip per-item proxying:**
 ```javascript
-import { untracked, versionedList } from 'vdx/lib/framework.js';
+import { untracked, versionedList } from './vdx/lib/framework.js';
 state = { raw: untracked([]) };           // fully inert: reassign to update
 state = { songs: versionedList([]) };     // items raw, but push/splice/index
                                           // writes auto-notify (preferred)
@@ -385,13 +409,13 @@ this.emitChange(null, this.total);  // computed `total` is already fresh
 
 **Waiting for the DOM (prefer async):**
 ```javascript
-import { nextRender } from 'vdx/lib/framework.js';
+import { nextRender } from './vdx/lib/framework.js';
 this.state.showInput = true;
 await nextRender();            // effects flushed, DOM committed, new branches mounted
 this.querySelector('input').focus();
 ```
-`flushSync(() => { ... })` still exists for genuinely synchronous needs (tests, same-frame
-scroll handoff), but it does NOT mount new conditional branches - `await nextRender()` does.
+`flushSync(() => { ... })` is for genuinely synchronous needs (tests, synchronous scroll handoff);
+what it guarantees is in [docs/reactivity.md](docs/reactivity.md#what-flushsync-guarantees).
 
 **Large lists (versionedList):** for arrays too big to deep-proxy, `versionedList([])` wraps a
 raw array so structural edits (`push`/`splice`/index writes) auto-notify while items stay
@@ -405,7 +429,7 @@ Author stores as classes - methods on the instance, reactive data in `this.state
 fields for non-reactive internals (audio nodes, sockets):
 
 ```javascript
-import { Store } from 'vdx/lib/framework.js';
+import { Store } from './vdx/lib/framework.js';
 
 class UserStore extends Store {
     constructor() {
@@ -473,7 +497,7 @@ class SearchPage extends Component {
 ## Router
 
 ```javascript
-import { enableRouting } from 'vdx/lib/router.js';
+import { enableRouting } from './vdx/lib/router.js';
 
 // A second enableRouting call warns and merges routes into the existing router
 enableRouting(outlet, {
@@ -496,7 +520,7 @@ enableRouting(outlet, {
 class MyComponent extends Component {
     template() { /* may throw */ }
     renderError(error) {
-        return html`<cl-error-boundary error="${error}" showRetry="true"></cl-error-boundary>`;
+        return html`<cl-error-boundary error="${error}" showRetry="${true}"></cl-error-boundary>`;
     }
 }
 defineComponent('my-component', MyComponent);
@@ -513,22 +537,23 @@ Common components from `vdx/ui/`:
 
 // Form inputs
 <cl-input-text x-model="name" label="Name"></cl-input-text>
-<cl-select-box options="${options}" x-model="selected"></cl-select-box>
+<cl-dropdown options="${options}" x-model="selected"></cl-dropdown>
 <cl-checkbox x-model="agreed" label="I agree"></cl-checkbox>
 
 // Dialogs
-<cl-dialog visible="${showDialog}" header="Confirm" on-hide="closeDialog">
+<cl-dialog visible="${this.state.showDialog}" header="Confirm"
+           on-change="${(e, open) => this.state.showDialog = open}">
     <p>Are you sure?</p>
 </cl-dialog>
 
 // Tables
-<cl-datatable items="${rows}" columns="${cols}"></cl-datatable>
+<cl-datatable value="${rows}" columns="${cols}"></cl-datatable>
 ```
 
 ## Virtual Scrolling (createWindowing)
 
 ```javascript
-import { createWindowing } from 'vdx/lib/windowing.js';
+import { createWindowing } from './vdx/lib/windowing.js';
 
 constructor(props) {
     super(props);
@@ -541,7 +566,8 @@ constructor(props) {
     });
     this.state = { items: untracked([]) };
 }
-unmounted() { this._win.destroy(); }
+mounted() { this._win.attach(); }      // re-arms after a move (idempotent)
+unmounted() { this._win.destroy(); }   // release until next use
 template() {
     const win = this._win;
     return html`
@@ -564,7 +590,7 @@ scroll. Or just use `<cl-virtual-list>`. Full guide: [docs/performance.md](docs/
 Drag-reorder, long-press, and touch-drag for list rows - composes with windowing:
 
 ```javascript
-import { createRowGestures } from 'vdx/lib/gestures.js';
+import { createRowGestures } from './vdx/lib/gestures.js';
 
 constructor(props) {
     super(props);
@@ -591,7 +617,7 @@ keep working. Used by every popover-style cl-* component - `cl-dropdown`, `cl-mu
 (the last anchored to a pointer point `{ x, y }` rather than an element).
 
 ```javascript
-import { createAnchoredOverlay } from 'vdx/lib/overlay.js';
+import { createAnchoredOverlay } from './vdx/lib/overlay.js';
 
 constructor(props) {
     super(props);
@@ -627,7 +653,7 @@ unmounted() { this._overlay.destroy(); }
 | `open()` | Promote the panel to the top layer (`showPopover`), position it, attach scroll/resize/outside-pointerdown/Escape listeners. No-op if already open. |
 | `close()` | `hidePopover`, detach all listeners. Idempotent. |
 | `reposition()` | Recompute from the anchor's `getBoundingClientRect()` and write `position:fixed; top/left/width/max-height` onto the panel. Runs on scroll/resize; also exposed. |
-| `destroy()` | `close()` + mark dead. Call from `unmounted()`. |
+| `destroy()` | Release until next use: `close()`; the next `open()` re-arms. Call from `unmounted()` - a moved component opens again. |
 
 Give the panel `popover="manual"` in the template (starts it as a hidden popover, avoiding a
 one-frame flash in normal flow) and drop `position:absolute; top:100%` from its CSS - the helper
@@ -682,10 +708,10 @@ The optimizer applies fine-grained reactivity transformations at build time:
 
 ```bash
 # Optimize for production
-node optimize.js -i ./app -o ./dist
+node vdx/tools/optimize.js -i ./app -o ./dist
 
 # Check for issues the optimizer CAN'T fix (CI integration)
-node optimize.js -i ./app --lint-only
+node vdx/tools/optimize.js -i ./app --lint-only
 ```
 
 **Lint mode (`--lint-only`)** - Detects patterns that break reactivity inside `contain()`:
@@ -710,7 +736,7 @@ Every pattern below either THROWS or silently renders the wrong thing. The
 template lint catches all of them statically - run it in CI:
 
 ```bash
-node tools/template-lint.js ./src     # or: node tools/optimize.js -i ./src --lint-only
+node vdx/tools/template-lint.js ./src     # or: node vdx/tools/optimize.js -i ./src --lint-only
 ```
 
 The lint id is named on each entry; suppress a deliberate one with

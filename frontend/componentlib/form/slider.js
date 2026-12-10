@@ -7,6 +7,7 @@
  * - aria-label fallback when no visible label provided
  * - Native keyboard support via range input (Arrow keys, Home, End)
  */
+import { linked, resetLinked } from '../../lib/utils.js';
 import { defineComponent, html, when, boolProp, Component } from '../../lib/framework.js';
 
 // Counter for unique IDs
@@ -31,26 +32,15 @@ export class ClSlider extends Component {
         super(props);
 
         this.state = {
-            internalValue: 0, // Will be synced in mounted()
+            // The user's value, until the page changes the prop
+            value: linked(() => Number(this.props.value) || 0, { deps: () => [this.props.value] }),
             sliderId: `cl-slider-${++sliderIdCounter}`
         };
     }
 
-    mounted() {
-        // Initialize internal value from props
-        this.state.internalValue = this.props.value || 0;
-    }
-
-    propsChanged(prop, newValue, oldValue) {
-        // Sync internal value when prop changes (controlled mode)
-        if (prop === 'value' && newValue !== this.state.internalValue) {
-            this.state.internalValue = newValue || 0;
-        }
-    }
-
     handleInput(e) {
         const value = parseFloat(e.target.value);
-        this.state.internalValue = value;
+        this.state.value = value;
         // Stop native event from bubbling
         if (e && e.stopPropagation) {
             e.stopPropagation();
@@ -64,12 +54,15 @@ export class ClSlider extends Component {
             e.stopPropagation();
         }
         const value = parseFloat(e.target.value);
-        this.state.internalValue = value;
+        this.state.value = value;
         this.emitChange(e, value);
     }
 
+    // Drop the user's value(s): follow the page's props again
+    reset(name) { resetLinked(this.state, name); }
+
     template() {
-        const percentage = ((this.state.internalValue - this.props.min) / (this.props.max - this.props.min)) * 100;
+        const percentage = ((this.state.value - this.props.min) / (this.props.max - this.props.min)) * 100;
         const inputId = `${this.state.sliderId}-input`;
         const labelId = `${this.state.sliderId}-label`;
 
@@ -83,7 +76,7 @@ export class ClSlider extends Component {
                     <div class="slider-header">
                         <label class="cl-label" id="${labelId}" for="${inputId}">${this.props.label}</label>
                         ${when(boolProp(this.props.showvalue), html`
-                            <span class="value-display" aria-hidden="true">${this.state.internalValue}</span>
+                            <span class="value-display" aria-hidden="true">${this.state.value}</span>
                         `)}
                     </div>
                 `)}
@@ -94,9 +87,9 @@ export class ClSlider extends Component {
                         min="${this.props.min}"
                         max="${this.props.max}"
                         step="${this.props.step}"
-                        value="${this.state.internalValue}"
+                        value="${this.state.value}"
                         disabled="${boolProp(this.props.disabled)}"
-                        aria-valuenow="${this.state.internalValue}"
+                        aria-valuenow="${this.state.value}"
                         aria-valuemin="${this.props.min}"
                         aria-valuemax="${this.props.max}"
                         aria-label="${ariaLabel}"

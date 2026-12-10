@@ -75,7 +75,7 @@ export class ClShell extends Component {
             };
         } else {
             // Emit change event
-            this.emitChange(null, item.key || item.label, 'activeItem');
+            this.emitChange(null, item.key || item.label);
             this.closeSidebar();
         }
     }

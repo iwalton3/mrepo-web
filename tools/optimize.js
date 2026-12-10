@@ -29,8 +29,10 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { parseError } from './parse-check.js';
 import {
     maskStringsAndComments,
+    findComponentClasses,
     buildRegistry as buildTemplateRegistry,
     lintTemplates,
     serializeRegistry,
@@ -150,7 +152,7 @@ Usage:
   node optimize.js --input <dir> --lint-only
 
 Examples:
-  node optimize.js -i ./app/componentlib -o ./app/componentlib-opt
+  node optimize.js -i ./ui -o ./ui-opt
   node optimize.js -i ./src -o ./dist --minify --sourcemap
   node optimize.js -i ./src -o ./dist --wrapped-only
   node optimize.js -i ./src --lint-only              # Check for issues
@@ -1292,29 +1294,15 @@ function lintStaleArgumentPatterns(source, filename = '') {
  */
 function lintClassComponentFields(source, filename = '') {
     const issues = [];
-    if (!/class\s+[A-Za-z_$][\w$]*\s+extends\s+/.test(source)) return issues;
+    if (!/\bclass\b[^{]*?\bextends\b/.test(source)) return issues;
 
     const masked = maskStringsAndComments(source);
 
-    // Collect class declarations: name, superclass, body span
-    const classes = new Map(); // name -> { superName, bodyStart, bodyEnd, props: Set }
-    const classPattern = /class\s+([A-Za-z_$][\w$]*)\s+extends\s+([A-Za-z_$][\w$.]*)\s*\{/g;
-    let match;
-    while ((match = classPattern.exec(masked)) !== null) {
-        const bodyStart = match.index + match[0].length;
-        let depth = 1;
-        let i = bodyStart;
-        while (i < masked.length && depth > 0) {
-            if (masked[i] === '{') depth++;
-            else if (masked[i] === '}') depth--;
-            i++;
-        }
-        classes.set(match[1], {
-            superName: match[2],
-            bodyStart,
-            bodyEnd: i - 1,
-            props: new Set()
-        });
+    // Class declarations and expressions, anonymous ones keyed by their tag
+    // (template-lint.js findComponentClasses, the one class finder)
+    const classes = new Map(); // key -> { label, superName, bodyStart, bodyEnd, props: Set }
+    for (const [key, c] of findComponentClasses(source, masked)) {
+        classes.set(key, { label: c.label, superName: c.superName, bodyStart: c.bodyStart, bodyEnd: c.bodyEnd, props: new Set() });
     }
 
     // A class is a component class if its superclass chain (within this file)
@@ -1414,13 +1402,170 @@ function lintClassComponentFields(source, filename = '') {
                     variable: fieldName,
                     path: `static props = { ${fieldName}: ... }`,
                     fixable: false,
-                    message: `[${name}] Class field "${fieldName}" shadows a ${kind} - the framework removes it at mount; move the default into static props`
+                    message: `[${cls.label}] Class field "${fieldName}" shadows a ${kind} - the framework removes it at mount; move the default into static props`
                 });
             }
             k += fieldMatch[1].length;
         }
     }
 
+    return issues;
+}
+
+/**
+ * Lint class components for a constructor write to a key its initial state
+ * declares with linked(): the marker is installed only when the constructor
+ * returns, so the write replaces it and the field is plain state from then on
+ * (review r5, D4). Finds a write in the constructor body, and one hop away - in
+ * a method of the class (or its same-file chain) the constructor calls as
+ * this.m(...). Deeper calls and writes through another module are not seen.
+ */
+function lintLinkedConstructorWrites(source, filename = '') {
+    const issues = [];
+    if (!/\blinked\s*\(/.test(source) || !/\bclass\b[^{]*?\bextends\b/.test(source)) return issues;
+    const masked = maskStringsAndComments(source);
+    const spanAfter = (from) => {   // `from` is just past an opening brace
+        let depth = 1, i = from;
+        while (i < masked.length && depth > 0) {
+            if (masked[i] === '{') depth++;
+            else if (masked[i] === '}') depth--;
+            i++;
+        }
+        return [from, i - 1];
+    };
+    const classes = new Map();
+    for (const [key, c] of findComponentClasses(source, masked)) {
+        classes.set(key, { label: c.label, superName: c.superName, start: c.bodyStart, end: c.bodyEnd });
+    }
+    // A method at the class body's top level: `name(...) {` at a line start
+    const findMethod = (cls, name) => {
+        const re = new RegExp(`(^|\\n)[ \\t]*(?:async[ \\t]+)?${name.replace(/\$/g, '\\$')}[ \\t]*\\([^)]*\\)[ \\t]*\\{`, 'g');
+        const body = masked.slice(cls.start, cls.end);
+        let d;
+        while ((d = re.exec(body)) !== null) {
+            const open = cls.start + d.index + d[0].length;
+            // depth 0 of the class body only
+            let depth = 0;
+            for (let k = cls.start; k < cls.start + d.index; k++) {
+                if (masked[k] === '{') depth++; else if (masked[k] === '}') depth--;
+            }
+            if (depth === 0) return spanAfter(open);
+        }
+        return null;
+    };
+    const chainMethod = (name, method) => {
+        for (let c = name, seen = new Set(); c && classes.has(c) && !seen.has(c); c = classes.get(c).superName) {
+            seen.add(c);
+            const span = findMethod(classes.get(c), method);
+            if (span) return span;
+        }
+        return null;
+    };
+    const lineOf = (pos) => (masked.slice(0, pos).match(/\n/g) || []).length + 1;
+    // Function bodies nested in [a, b) - arrows and `function`s - run later (a
+    // callback handed to a controller or a listener), after the marker is installed
+    const deferred = (a, b) => {
+        const out = [];
+        const close = { '(': ')', '[': ']', '{': '}' };
+        const bodyEnd = (k) => {   // k at the first char of a body: end index (exclusive)
+            if (masked[k] === '{') return spanAfter(k + 1)[1] + 1;
+            const stack = [];
+            for (let i = k; i < b; i++) {
+                const ch = masked[i];
+                if (close[ch]) stack.push(close[ch]);
+                else if (stack.length && ch === stack[stack.length - 1]) stack.pop();
+                else if (!stack.length && (ch === ',' || ch === ';' || ch === ')' || ch === ']' || ch === '}')) return i;
+            }
+            return b;
+        };
+        const text = masked.slice(a, b);
+        const re = /=>\s*|\bfunction\b[^(]*\([^)]*\)\s*/g;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+            const k = a + m.index + m[0].length;
+            out.push([k, bodyEnd(k)]);
+        }
+        // A method shorthand in an object literal (`{ onPick() { ... } }`): after `{`
+        // or `,`, so a statement such as `if (x) {` is not one
+        const sh = /([{,]\s*)(?:async\s+)?([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/g;
+        while ((m = sh.exec(text)) !== null) {
+            if (/^(?:if|for|while|switch|catch|with|function)$/.test(m[2])) continue;
+            const k = a + m.index + m[0].length - 1;
+            out.push([k, bodyEnd(k)]);
+        }
+        return out;
+    };
+    const inside = (ranges, pos) => ranges.some(([s, e]) => pos >= s && pos < e);
+    const writes = ([a, b], keys) => {
+        const out = [];
+        const re = /this\.state\.([A-Za-z_$][\w$]*)\s*(?:=(?!=)|\+=|-=|\+\+|--)/g;
+        const text = masked.slice(a, b);
+        const later = deferred(a, b);
+        let w;
+        while ((w = re.exec(text)) !== null) {
+            if (keys.has(w[1]) && !inside(later, a + w.index)) out.push({ key: w[1], pos: a + w.index });
+        }
+        return out;
+    };
+
+    for (const [name, cls] of classes) {
+        const ctor = findMethod(cls, 'constructor');
+        if (!ctor) continue;
+        const ctorText = masked.slice(ctor[0], ctor[1]);
+        // The initial state: `this.state = {` in the constructor, else a class field
+        // `state = {` at the class body's top level
+        let litOpen = -1;
+        const lit = /this\.state\s*=\s*\{/.exec(ctorText);
+        if (lit) litOpen = ctor[0] + lit.index + lit[0].length;
+        else {
+            const fre = /(^|[\n;])[ \t]*state[ \t]*=[ \t]*\{/g;
+            const body = masked.slice(cls.start, cls.end);
+            let f;
+            while ((f = fre.exec(body)) !== null) {
+                let depth = 0;
+                for (let k = cls.start; k < cls.start + f.index; k++) {
+                    if (masked[k] === '{') depth++; else if (masked[k] === '}') depth--;
+                }
+                if (depth === 0) { litOpen = cls.start + f.index + f[0].length; break; }
+            }
+        }
+        if (litOpen < 0) continue;
+        const [ls, le] = spanAfter(litOpen);
+        // Top-level keys of the literal whose value is a linked(...) call
+        const keys = new Set();
+        let depth = 0, seg = ls;
+        const segs = [];
+        for (let k = ls; k <= le; k++) {
+            const ch = masked[k];
+            if (ch === '{' || ch === '[' || ch === '(') depth++;
+            else if (ch === '}' || ch === ']' || ch === ')') depth--;
+            if ((ch === ',' && depth === 0) || k === le) { segs.push(masked.slice(seg, k)); seg = k + 1; }
+        }
+        for (const s of segs) {
+            const km = /^\s*([A-Za-z_$][\w$]*)\s*:\s*linked\s*\(/.exec(s);
+            if (km) keys.add(km[1]);
+        }
+        if (keys.size === 0) continue;
+        const report = (w, via) => issues.push({
+            line: lineOf(w.pos),
+            variable: w.key,
+            path: `this.state.${w.key}`,
+            fixable: false,
+            message: `[${cls.label}] Constructor writes linked field "${w.key}"${via ? ` (via this.${via}())` : ''} - ` +
+                'the write replaces the linked() marker, so the field is plain state; apply it in mounted() or fold it into the value function'
+        });
+        for (const w of writes(ctor, keys)) report(w, null);
+        const called = new Set();
+        const callRe = /this\.([A-Za-z_$][\w$]*)\s*\(/g;
+        let c;
+        const later = deferred(ctor[0], ctor[1]);
+        while ((c = callRe.exec(ctorText)) !== null) if (!inside(later, ctor[0] + c.index)) called.add(c[1]);
+        for (const method of called) {
+            if (method === 'constructor') continue;
+            const span = chainMethod(name, method);
+            if (span) for (const w of writes(span, keys)) report(w, method);
+        }
+    }
     return issues;
 }
 
@@ -2197,8 +2342,9 @@ function minifyCode(code, generateMap = false, filename = 'source.js') {
 
         // Skip single-line comments
         if (char === '/' && code[i + 1] === '/') {
+            // Leave the newline for the whitespace pass: it may be the ASI-significant
+            // break between two class fields (`static props = {...}` // c `static model`)
             while (i < len && code[i] !== '\n') advance();
-            if (i < len) advance();
             continue;
         }
 
@@ -2218,8 +2364,18 @@ function minifyCode(code, generateMap = false, filename = 'source.js') {
                 emit('\n');
             } else {
                 advance(); advance();
+                const blockStart = i;
                 while (i < len && !(code[i] === '*' && code[i + 1] === '/')) advance();
                 if (i < len) { advance(); advance(); }
+                // A comment spanning lines may be the only line break between a class
+                // field initializer and the next member: keep it (see the whitespace rule)
+                // (spaces/tabs after the `*/` may sit before the member: look past them)
+                let next = i;
+                while (code[next] === ' ' || code[next] === '\t') next++;
+                if (code.slice(blockStart, i).includes('\n') && /[}\]`'"]/.test(lastChar) && /[a-zA-Z_$#]/.test(code[next] ?? '')) {
+                    emit('\n');
+                    lastChar = '\n';
+                }
             }
             continue;
         }
@@ -2518,7 +2674,7 @@ function minifyCode(code, generateMap = false, filename = 'source.js') {
                 if (needsSpace) {
                     emit(' ');
                     lastChar = ' ';
-                } else if (hadNewline && /[}\]`'"]/.test(lastChar) && /[a-zA-Z_$]/.test(nextChar)) {
+                } else if (hadNewline && /[}\]`'"]/.test(lastChar) && /[a-zA-Z_$#]/.test(nextChar)) {
                     // Preserve an ASI-significant line break. A class field initializer
                     // (`static props = {...}`, `static styles = ` + backtick template) ends
                     // without a semicolon and relies on the newline to separate it from the
@@ -2708,7 +2864,8 @@ function processJsFile(inputPath, outputPath, options) {
         outputSize: content.length,
         hasSourceMap: !!sourceMap,
         fixedCount,
-        unfixableCount
+        unfixableCount,
+        parseError: parseError(content)
     };
 }
 
@@ -3102,6 +3259,7 @@ function runLintOnly(inputDir, options) {
             }
             // Class component checks apply in both modes (always a real defect)
             issues = issues.concat(lintClassComponentFields(content, relativePath));
+            issues = issues.concat(lintLinkedConstructorWrites(content, relativePath));
         }
         // Template binding checks apply in both modes (always a real defect).
         // tests/ trees are skipped by default - they contain deliberate errors.
@@ -3267,6 +3425,7 @@ function main() {
     let totalFixed = 0;
     let totalUnfixable = 0;
     const warningFiles = [];
+    const brokenFiles = [];
 
     for (const relativePath of files) {
         const inputPath = path.join(inputDir, relativePath);
@@ -3297,6 +3456,7 @@ function main() {
             if (result.fixedCount > 0) {
                 warningFiles.push({ path: relativePath, count: result.fixedCount });
             }
+            if (result.parseError) brokenFiles.push({ path: relativePath, why: result.parseError });
             if (options.verbose) {
                 const saved = result.originalSize - result.outputSize;
                 const percent = result.originalSize > 0 ? Math.round((saved / result.originalSize) * 100) : 0;
@@ -3350,6 +3510,15 @@ function main() {
             console.log(`    - ${filePath} (${count})`);
         }
         console.log(`  Run with --lint-only to see details.`);
+    }
+
+    // Output a browser would refuse at load: never report success over it
+    if (brokenFiles.length > 0) {
+        console.log(`\n\x1b[31m❌ ${brokenFiles.length} output file(s) do not parse:\x1b[0m`);
+        for (const { path: filePath, why } of brokenFiles) console.log(`    - ${filePath}: ${why}`);
+        console.log('   Usually an optimizer rewrite of a pattern it cannot handle (a shadowed name, say);');
+        console.log('   write that expression with contain() by hand, or exclude the file.\n');
+        process.exit(1);
     }
 
     // In --strict mode, fail if there are any unfixable issues

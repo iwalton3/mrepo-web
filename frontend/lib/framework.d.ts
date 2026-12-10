@@ -114,7 +114,7 @@ export interface ComponentInstance<
    * Emit a change event for x-model binding.
    * @param e - The original event (will have propagation stopped)
    * @param value - The new value to emit
-   * @param propName - The prop name (default: 'value')
+   * @param propName - Ignored in 1.3.
    */
   emitChange(e: Event | null, value: unknown, propName?: string): void;
 
@@ -440,7 +440,7 @@ export abstract class Component<P = any, S = any, St = any> extends HTMLElement 
    * Emit a change event for x-model binding.
    * @param e - The original event (will have propagation stopped)
    * @param value - The new value to emit
-   * @param propName - The prop name (default: 'value')
+   * @param propName - Ignored in 1.3.
    */
   emitChange(e: Event | null, value: unknown, propName?: string): void;
 
@@ -477,6 +477,10 @@ export abstract class Component<P = any, S = any, St = any> extends HTMLElement 
 
   /** Template function returning an html`` tagged template */
   abstract template(): HtmlTemplate;
+
+  // The four lifecycle hooks below are optional, as in 1.2. Component has them as
+  // empty methods, so `super.mounted()` runs at runtime from any subclass; under
+  // `--strict` write `super.mounted?.()` (TS2722 otherwise).
 
   /** Called after the component is added to the DOM */
   mounted?(): void | Promise<void>;
@@ -766,7 +770,10 @@ export function memo<T extends (...args: any[]) => any>(
  * Use when you need synchronous DOM updates after state changes,
  * such as when measuring elements or interacting with focus.
  *
- * Similar to React's flushSync() - use sparingly as it bypasses batching.
+ * Similar to React's flushSync() - use sparingly as it bypasses batching. Not once per item in a
+ * large render (each of thousands of components' mounted()): each call is up to two passes (a
+ * commit and an effect flush) toward the loop stop (50,000 without the page going quiet), so
+ * ~25,000 such components are stopped as a loop. Write the state and let the render batch it.
  *
  * @param fn - Function to execute (typically contains state updates)
  * @returns Return value of the function
@@ -786,6 +793,36 @@ export function memo<T extends (...args: any[]) => any>(
  * this.refs.container.scrollTop = this.refs.container.scrollHeight;
  */
 export function flushSync<T>(fn: () => T): T;
+
+/**
+ * Move a node keeping its components alive where the browser supports atomic
+ * moves (Element.moveBefore: Chromium 133+, Firefox 144+); elsewhere
+ * unmounted()/mounted() fire, as for parent.insertBefore(node, before).
+ * Focus is kept where the focused element survives the move (not inside a
+ * component's own template on the remount path); scroll is the browser's -
+ * bracket with keepScroll() (lib/utils.js).
+ */
+export function moveNode(node: Node, parent: Node, before?: Node | null): void;
+
+/**
+ * Make keyed reorders and moveNode() take the remount path (unmounted()/mounted())
+ * in a browser that has moveBefore - for testing that path, or opting out. Read at
+ * each move; an app's own el.moveBefore() calls are not affected.
+ */
+export function setForceMoveFallback(force: boolean): void;
+
+/** Whether keyed reorders and moveNode() take the atomic moveBefore path. */
+export function usesMoveBefore(): boolean;
+
+/**
+ * The app's handler for a loop stop, in place of the built-in message. Called for every stop, on
+ * a timer, with the stop's error, alongside the console line. The error itself is thrown on a
+ * timer (window.onerror sees it), never to a flushSync() caller. A stop names
+ * no component. If it throws or its returned promise rejects, the built-in message
+ * (`[data-vdx-loop-stop]`) is shown and the error reaches window.onerror. It stays registered;
+ * `null` removes it.
+ */
+export function onLoopStop(fn: ((error: Error) => void | Promise<unknown>) | null): void;
 
 /**
  * Flush any pending renders synchronously.
@@ -982,8 +1019,21 @@ export function when<T, E = null>(
 export function each<T>(
   array: T[] | null | undefined,
   mapFn: (item: T, index: number) => HtmlTemplate,
-  keyFn?: (item: T, index: number) => string | number
+  keyFn?: (item: T, index: number) => string | number,
+  options?: ListOptions
 ): HtmlTemplate;
+
+/**
+ * Options for a keyed list (each() with a keyFn, memoEach()).
+ */
+export interface ListOptions {
+  /**
+   * Called once per update that moves a row, before the first move, with the
+   * reused rows' nodes; a function it returns runs after the last move.
+   * `keepScroll` (lib/utils.js) keeps scrolled elements in moved rows.
+   */
+  onReorder?: (nodes: Node[]) => void | (() => void);
+}
 
 /**
  * Memoization cache for memoEach.
@@ -993,7 +1043,7 @@ export type MemoCache = Map<string | number, { item: unknown; result: HtmlTempla
 /**
  * Options for memoEach().
  */
-export interface MemoEachOptions {
+export interface MemoEachOptions extends ListOptions {
   /**
    * If true, only compare keys (not item references).
    * Useful for virtual scroll where items may be different object refs with same key.
@@ -1007,14 +1057,14 @@ export interface MemoEachOptions {
   deps?: unknown[];
   /**
    * Explicit cache Map (for advanced use cases).
-   * Usually not needed - memoEach() automatically manages caches inside component templates.
+   * @deprecated Not needed: memoEach() manages its cache. Kept for all of 1.x.
    */
   cache?: MemoCache;
 }
 
 /**
  * Create a memoization cache for use with memoEach().
- * Usually not needed - memoEach() automatically manages caches inside component templates.
+ * @deprecated Not needed: memoEach() manages its cache. Kept for all of 1.x.
  *
  * @returns Cache map for memoEach
  *
@@ -1087,8 +1137,8 @@ export function awaitThen<T>(
 ): HtmlTemplate;
 
 /**
- * Clear the template compilation cache.
- * Rarely needed - only for memory optimization in long-running apps.
+ * Does nothing since 1.3: the template cache is a WeakMap and frees itself.
+ * @deprecated Kept for 1.x callers.
  */
 export function pruneTemplateCache(): void;
 

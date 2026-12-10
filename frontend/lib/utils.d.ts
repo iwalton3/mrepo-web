@@ -537,3 +537,41 @@ export function rlog(fn: () => unknown[], options?: RlogOptions): void;
  */
 declare const _default: typeof notify;
 export default _default;
+
+// =============================================================================
+// linked() state fields, keepScroll
+// =============================================================================
+
+/** Options for linked(). */
+export interface LinkedOptions<T> {
+  /** What "changed" means when it is not value() itself: each entry compared one level deep. */
+  deps?: () => unknown[];
+  /** True: the written value still stands for the new value. */
+  keep?: (written: T, value: T) => boolean;
+  /** Also compare at each write to what deps() (or value()) reads, while a written value is held and the component is connected. */
+  live?: boolean;
+}
+
+/**
+ * A state field that follows `value()` until the component writes it; it then
+ * holds the written value until what it follows changes. Use it as a value in a
+ * component's initial state. Declared as returning `T` so the state object has
+ * the field's type; at runtime it is a marker the framework installs when the
+ * constructor returns (a read inside the constructor sees the marker).
+ *
+ * @example
+ * this.state = { value: linked(() => this.props.value) };
+ */
+export function linked<T>(value: (shown: T | undefined) => T, options?: LinkedOptions<T>): T;
+
+/** Follow the value again: one linked field, or (no key) every linked field of `state`. Throws for a key that is not one. */
+export function resetLinked(state: object, key?: string): void;
+
+/** True while the field holds a value the component wrote. */
+export function isWritten(state: object, key: string): boolean;
+
+/**
+ * Keep scrolled elements in moved keyed-list rows where they were:
+ * `each(rows, row, keyFn, { onReorder: keepScroll })`, or bracket moveNode().
+ */
+export function keepScroll(nodes: Node[]): () => void;

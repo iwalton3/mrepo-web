@@ -10,8 +10,8 @@
  * - Outputs a single bundle with only the entry file's exports
  *
  * Usage:
- *   node bundler-esm.js --entry ./app/lib/framework.js --output ./app/dist/framework.js
- *   node bundler-esm.js -e ./app/lib/framework.js -o ./app/dist/framework.js
+ *   node tools/bundler-esm.js --entry ./lib/framework.js --output ./dist/framework.js
+ *   node tools/bundler-esm.js -e ./lib/framework.js -o ./dist/framework.js
  *
  * Options:
  *   --entry, -e    Entry file (required)
@@ -21,8 +21,23 @@
  */
 
 import fs from 'fs';
+
+/**
+ * A bundle that does not parse must never reach dist/. Concatenating modules
+ * turns two top-level `const X` in different files into a SyntaxError that no
+ * suite in this repo sees - they run lib/ - and that every downstream page
+ * hits at load. Refuse loudly, with a non-zero exit.
+ */
+function assertParses(content, file) {
+    const why = parseError(content);
+    if (!why) return;
+    console.error(`\n✗ refusing to write ${file}: it does not parse\n  ${why}`);
+    process.exit(1);
+}
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { maskStringsAndComments } from './template-lint.js';
+import { parseError } from './parse-check.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -81,7 +96,7 @@ Usage:
   node bundler-esm.js -e <file> -o <file> [opts]   # Custom: single file bundle
 
 Default mode (no arguments):
-  Generates minified bundles in app/dist/ with source maps:
+  Generates minified bundles in dist/ with source maps:
     framework.js + framework.js.map   (tree-shaken, minified)
     router.js + router.js.map         (minified)
     utils.js + utils.js.map           (minified)
@@ -329,8 +344,16 @@ function discoverDependencies(entryFile, baseDir, verbose) {
 
         const module = new ModuleInfo(filePath);
         module.content = fs.readFileSync(absolutePath, 'utf-8');
-        module.imports = parseImports(module.content);
-        module.exports = parseExports(module.content);
+        // Scan code, not prose. A JSDoc `@example` line reading `import { x }
+        // from './y.js'` is not a dependency, but both scanners are regexes
+        // over the whole file, so it used to become one - and a phantom edge
+        // to a REAL sibling silently reorders the bundle, which is the only
+        // thing a concatenator guarantees. Comments are blanked in place
+        // (length and newlines preserved), string CONTENTS are not: the module
+        // specifier being read is itself a string.
+        const scanned = maskStringsAndComments(module.content, { keepStringContents: true });
+        module.imports = parseImports(scanned);
+        module.exports = parseExports(scanned);
 
         if (verbose) {
             console.log(`  ${filePath}`);
@@ -541,6 +564,29 @@ function stripImportsExports(code) {
     const len = code.length;
 
     while (i < len) {
+        // Preserve comments verbatim: their contents must NEVER be scanned for
+        // import/export keywords. A JSDoc line such as
+        //   *  import - reactivity.js must not import from template-renderer. */
+        // was matching the keyword check below, which then deleted from "import"
+        // to end-of-line - taking the comment's closing */ with it. The comment
+        // became unterminated and swallowed the declaration on the next line
+        // (e.g. `let nextRenderFlushHook = null;`), producing a ReferenceError in
+        // the shipped bundle. Copy comments through untouched instead.
+        if (code[i] === '/' && code[i + 1] === '/') {
+            const start = i;
+            while (i < len && code[i] !== '\n') i++;
+            result += code.substring(start, i);
+            continue;
+        }
+        if (code[i] === '/' && code[i + 1] === '*') {
+            const start = i;
+            i += 2;
+            while (i < len && !(code[i] === '*' && code[i + 1] === '/')) i++;
+            i = Math.min(len, i + 2); // include the closing */
+            result += code.substring(start, i);
+            continue;
+        }
+
         // Check for 'import' keyword
         if (code.substring(i, i + 6) === 'import' &&
             (i === 0 || /\s/.test(code[i - 1])) &&
@@ -1454,8 +1500,9 @@ function minifyCode(code, generateMap = false, fileMap = null) {
 
         // Skip single-line comments
         if (char === '/' && code[i + 1] === '/') {
+            // Leave the newline for the whitespace pass: it may be the ASI-significant
+            // break between two class fields (`static props = {...}` // c `static model`)
             while (i < len && code[i] !== '\n') advance();
-            if (i < len) advance(); // skip newline
             continue;
         }
 
@@ -1477,8 +1524,18 @@ function minifyCode(code, generateMap = false, fileMap = null) {
             } else {
                 // Skip regular comment
                 advance(); advance(); // skip /*
+                const blockStart = i;
                 while (i < len && !(code[i] === '*' && code[i + 1] === '/')) advance();
                 if (i < len) { advance(); advance(); } // skip */
+                // A comment spanning lines may be the only line break between a class
+                // field initializer and the next member: keep it (see the whitespace rule)
+                // (spaces/tabs after the `*/` may sit before the member: look past them)
+                let next = i;
+                while (code[next] === ' ' || code[next] === '\t') next++;
+                if (code.slice(blockStart, i).includes('\n') && /[}\]`'"]/.test(lastChar) && /[a-zA-Z_$#]/.test(code[next] ?? '')) {
+                    emit('\n');
+                    lastChar = '\n';
+                }
             }
             continue;
         }
@@ -1775,7 +1832,7 @@ function minifyCode(code, generateMap = false, fileMap = null) {
                 if (needsSpace) {
                     emit(' ');
                     lastChar = ' ';
-                } else if (hadNewline && /[}\]`'"]/.test(lastChar) && /[a-zA-Z_$]/.test(nextChar)) {
+                } else if (hadNewline && /[}\]`'"]/.test(lastChar) && /[a-zA-Z_$#]/.test(nextChar)) {
                     // Preserve an ASI-significant line break. A class field initializer
                     // (`static props = {...}`, `static styles = ` + backtick template) ends
                     // without a semicolon and relies on the newline to separate it from the
@@ -2025,10 +2082,15 @@ function generateBundle(modules, sortedFiles, entryFile, baseDir, keepComments, 
             }
         }
 
-        // Detect duplicate function declarations
+        // Detect duplicate function declarations. Over the masked code: a
+        // commented-out `function helper()` at column 0 matches this
+        // ^-anchored regex too, and reported the file as a duplicate of
+        // itself. A guard that cries wolf is how the real duplicate - the
+        // one that made dist/ a SyntaxError - gets scrolled past.
+        const declScan = maskStringsAndComments(code, { keepStringContents: true });
         const funcRegex = /^function\s+([A-Za-z_$][A-Za-z0-9_$]*)/gm;
         let match;
-        while ((match = funcRegex.exec(code)) !== null) {
+        while ((match = funcRegex.exec(declScan)) !== null) {
             const funcName = match[1];
             if (definedNames.has(funcName)) {
                 console.log(`  ⚠ Duplicate '${funcName}' in ${path.basename(filePath)} (first in ${path.basename(definedNames.get(funcName))})`);
@@ -2244,6 +2306,7 @@ function bundleSingleFile(options) {
     }
 
     // Write output
+    assertParses(bundleContent, outputFile);
     fs.writeFileSync(outputFile, bundleContent);
 
     // Write source map if generated
@@ -2259,11 +2322,72 @@ function bundleSingleFile(options) {
 }
 
 /**
+ * Read the framework version from lib/framework.js's VERSION export -
+ * the single source of truth for release stamping.
+ * @param {string} baseDir - Repo root
+ * @returns {string} Version string (e.g. "1.0.0")
+ */
+function getFrameworkVersion(baseDir) {
+    const src = fs.readFileSync(path.join(baseDir, 'lib', 'framework.js'), 'utf-8');
+    const m = src.match(/export const VERSION = '([^']+)'/);
+    return m ? m[1] : '0.0.0';
+}
+
+/**
+ * Prepend the release banner to minified bundle content. The banner is
+ * exactly one line, so the source map stays valid by prefixing one ';'
+ * (one empty line) to its mappings.
+ * @param {string} content - Minified bundle content
+ * @param {Object|null} map - Source map object (mutated: mappings shifted one line)
+ * @param {string} bundleName - Short name for the banner (e.g. "framework")
+ * @param {string} version - Version string
+ * @returns {string} Content with banner prepended
+ */
+function addBanner(content, map, bundleName, version) {
+    if (map && typeof map.mappings === 'string') {
+        map.mappings = ';' + map.mappings;
+    }
+    return `/*! VDX ${bundleName} v${version} | MIT | https://vanilladx.dev | https://github.com/iwalton3/vdx-web */\n` + content;
+}
+
+/**
+ * Every relative import left in dist/ must resolve inside dist/.
+ *
+ * router.js and utils.js are minified in place rather than bundled, so their
+ * imports survive verbatim - only the sibling bundles are reachable at runtime,
+ * never `./core/...`. Nothing else catches this: the test suites import lib/
+ * sources, so a dist-only break stays invisible until an app that vendors dist/
+ * fails to boot. `export { x } from './core/...'` in utils.js shipped exactly
+ * that once.
+ */
+function verifyDistImports(distDir) {
+    const bad = [];
+    for (const file of fs.readdirSync(distDir)) {
+        if (!file.endsWith('.js')) continue;
+        const src = fs.readFileSync(path.join(distDir, file), 'utf-8');
+        for (const m of src.matchAll(/(?:import|export)[^;'"]*from\s*['"](\.[^'"]+)['"]/g)) {
+            if (!fs.existsSync(path.resolve(distDir, m[1]))) {
+                bad.push(`${file} -> ${m[1]}`);
+            }
+        }
+    }
+    if (bad.length) {
+        console.error('\n✗ dist/ has imports that do not resolve inside dist/:');
+        for (const b of bad) console.error(`    ${b}`);
+        console.error('  A vendored copy of dist/ would fail to load. Import from a sibling');
+        console.error('  bundle instead of reaching into lib/core/.\n');
+        process.exit(1);
+    }
+    console.log('\n  ✓ every relative import in dist/ resolves inside dist/');
+}
+
+/**
  * Process a simple file (router, utils) - minify with source map
  * @param {string} srcPath - Source file path
  * @param {string} destPath - Destination path (minified output)
+ * @param {string} [version] - When set, stamp the release banner
  */
-function processSimpleFile(srcPath, destPath) {
+function processSimpleFile(srcPath, destPath, version) {
     // Read source file (keep original formatting for source map)
     const originalContent = fs.readFileSync(srcPath, 'utf-8');
 
@@ -2283,7 +2407,13 @@ function processSimpleFile(srcPath, destPath) {
     // Add sourceMappingURL
     minContent += `\n//# sourceMappingURL=${baseName}.map\n`;
 
+    // Stamp the release banner (shifts the source map by its one line)
+    if (version) {
+        minContent = addBanner(minContent, sourceMap, baseName.replace(/\.js$/, ''), version);
+    }
+
     // Write minified file
+    assertParses(minContent, destPath);
     fs.writeFileSync(destPath, minContent);
 
     // Write source map
@@ -2301,10 +2431,11 @@ function processSimpleFile(srcPath, destPath) {
  */
 function bundleAll(verbose) {
     const baseDir = process.cwd();
-    const distDir = path.join(baseDir, 'app', 'dist');
+    const distDir = path.join(baseDir, 'dist');
 
     console.log('ESM Bundler - Default Mode\n');
-    console.log('Building all framework files...\n');
+    const version = getFrameworkVersion(baseDir);
+    console.log(`Building all framework files (v${version})...\n`);
 
     // Ensure dist directory exists
     if (!fs.existsSync(distDir)) {
@@ -2313,7 +2444,7 @@ function bundleAll(verbose) {
 
     // === 1. Bundle framework.js ===
     console.log('=== framework.js ===');
-    const frameworkEntry = 'app/lib/framework.js';
+    const frameworkEntry = 'lib/framework.js';
 
     // Discover dependencies
     const modules = discoverDependencies(frameworkEntry, baseDir, verbose);
@@ -2350,8 +2481,12 @@ function bundleAll(verbose) {
     // Add sourceMappingURL
     frameworkContent += `\n//# sourceMappingURL=framework.js.map\n`;
 
+    // Stamp the release banner (shifts the source map by its one line)
+    frameworkContent = addBanner(frameworkContent, frameworkMap, 'framework', version);
+
     // Write minified bundle and source map
     const frameworkPath = path.join(distDir, 'framework.js');
+    assertParses(frameworkContent, frameworkPath);
     fs.writeFileSync(frameworkPath, frameworkContent);
     fs.writeFileSync(frameworkPath + '.map', JSON.stringify(frameworkMap));
     console.log(`  ✓ framework.js (${(frameworkContent.length / 1024).toFixed(2)} KB) + .map`);
@@ -2359,8 +2494,9 @@ function bundleAll(verbose) {
     // === 2. Process router.js ===
     console.log('\n=== router.js ===');
     const routerSizes = processSimpleFile(
-        path.join(baseDir, 'app', 'lib', 'router.js'),
-        path.join(distDir, 'router.js')
+        path.join(baseDir, 'lib', 'router.js'),
+        path.join(distDir, 'router.js'),
+        version
     );
     console.log(`  Readable: ${(routerSizes.readable / 1024).toFixed(2)} KB`);
     console.log(`  ✓ router.js (${(routerSizes.minified / 1024).toFixed(2)} KB) + .map`);
@@ -2368,8 +2504,9 @@ function bundleAll(verbose) {
     // === 3. Process utils.js ===
     console.log('\n=== utils.js ===');
     const utilsSizes = processSimpleFile(
-        path.join(baseDir, 'app', 'lib', 'utils.js'),
-        path.join(distDir, 'utils.js')
+        path.join(baseDir, 'lib', 'utils.js'),
+        path.join(distDir, 'utils.js'),
+        version
     );
     console.log(`  Readable: ${(utilsSizes.readable / 1024).toFixed(2)} KB`);
     console.log(`  ✓ utils.js (${(utilsSizes.minified / 1024).toFixed(2)} KB) + .map`);
@@ -2377,11 +2514,39 @@ function bundleAll(verbose) {
     // === 4. Process opt.js ===
     console.log('\n=== opt.js ===');
     const optSizes = processSimpleFile(
-        path.join(baseDir, 'app', 'lib', 'opt.js'),
-        path.join(distDir, 'opt.js')
+        path.join(baseDir, 'lib', 'opt.js'),
+        path.join(distDir, 'opt.js'),
+        version
     );
     console.log(`  Readable: ${(optSizes.readable / 1024).toFixed(2)} KB`);
     console.log(`  ✓ opt.js (${(optSizes.minified / 1024).toFixed(2)} KB) + .map`);
+
+    // === 5. Process windowing.js ===
+    console.log('\n=== windowing.js ===');
+    const windowingSizes = processSimpleFile(
+        path.join(baseDir, 'lib', 'windowing.js'),
+        path.join(distDir, 'windowing.js'),
+        version
+    );
+    console.log(`  ✓ windowing.js (${(windowingSizes.minified / 1024).toFixed(2)} KB) + .map`);
+
+    // === 6. Process gestures.js ===
+    console.log('\n=== gestures.js ===');
+    const gesturesSizes = processSimpleFile(
+        path.join(baseDir, 'lib', 'gestures.js'),
+        path.join(distDir, 'gestures.js'),
+        version
+    );
+    console.log(`  \u2713 gestures.js (${(gesturesSizes.minified / 1024).toFixed(2)} KB) + .map`);
+
+    // === 7. Process overlay.js ===
+    console.log('\n=== overlay.js ===');
+    const overlaySizes = processSimpleFile(
+        path.join(baseDir, 'lib', 'overlay.js'),
+        path.join(distDir, 'overlay.js'),
+        version
+    );
+    console.log(`  \u2713 overlay.js (${(overlaySizes.minified / 1024).toFixed(2)} KB) + .map`);
 
     // Summary
     console.log('\n=== Summary ===');
@@ -2391,7 +2556,13 @@ function bundleAll(verbose) {
     console.log('    router.js + router.js.map');
     console.log('    utils.js + utils.js.map');
     console.log('    opt.js + opt.js.map');
+    console.log('    windowing.js + windowing.js.map');
+    console.log('    gestures.js + gestures.js.map');
+    console.log('    overlay.js + overlay.js.map');
     console.log('\n  Source maps contain embedded readable source for debugging.');
+
+    verifyDistImports(distDir);
+
     console.log('\n✓ Done!\n');
 }
 

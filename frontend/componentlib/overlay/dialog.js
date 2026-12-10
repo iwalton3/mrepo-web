@@ -12,6 +12,7 @@
  * - Returns focus to trigger element on close
  */
 import { defineComponent, html, when, Component, boolProp } from '../../lib/framework.js';
+import { lockBodyScroll } from './scroll-lock.js';
 
 // Counter for generating unique IDs for dialog titles
 let dialogIdCounter = 0;
@@ -30,7 +31,7 @@ export class ClDialog extends Component {
         modal: true,
         closable: true,
         dismissablemask: true,
-        style: ''
+        dialogStyle: ''   // inline style for the dialog box; style="" styles the host
     }
 
     constructor(props) {
@@ -51,13 +52,17 @@ export class ClDialog extends Component {
         document.addEventListener('keydown', this._handleKeyDown);
     }
 
+    // Release the shared scroll lock if this instance holds it (scroll-lock.js)
+    _unlockScroll() {
+        if (this._releaseScroll) { this._releaseScroll(); this._releaseScroll = null; }
+    }
+
     unmounted() {
         // Clean up escape key listener
         if (this._handleKeyDown) {
             document.removeEventListener('keydown', this._handleKeyDown);
         }
-        // Restore body scroll if we were preventing it
-        document.body.style.overflow = '';
+        this._unlockScroll();
     }
 
     propsChanged(prop, newValue, oldValue) {
@@ -68,16 +73,17 @@ export class ClDialog extends Component {
 
                 // Prevent body scroll when modal
                 if (boolProp(this.props.modal)) {
-                    document.body.style.overflow = 'hidden';
+                    this._unlockScroll();
+                    this._releaseScroll = lockBodyScroll();
                 }
 
                 // Focus first focusable element after render
-                requestAnimationFrame(() => {
+                this.nextRender().then(() => {
                     this._focusFirstElement();
                 });
             } else if (!newValue && oldValue) {
                 // Dialog closing - restore focus
-                document.body.style.overflow = '';
+                this._unlockScroll();
                 if (this._previousFocus && typeof this._previousFocus.focus === 'function') {
                     this._previousFocus.focus();
                 }
@@ -86,7 +92,7 @@ export class ClDialog extends Component {
     }
 
     close() {
-        this.emitChange(null, false, 'visible');
+        this.emitChange(null, false);
     }
 
     handleMaskClick() {
@@ -171,7 +177,7 @@ export class ClDialog extends Component {
                      on-click="handleMaskClick"
                      aria-hidden="true">
                     <div class="cl-dialog"
-                         style="${this.props.style}"
+                         style="${this.props.dialogStyle}"
                          role="dialog"
                          aria-modal="${boolProp(this.props.modal) ? 'true' : undefined}"
                          aria-labelledby="${ariaLabelledby}"

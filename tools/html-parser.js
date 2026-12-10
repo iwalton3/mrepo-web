@@ -25,7 +25,8 @@ const State = {
     ATTR_VALUE: 7,
     END_TAG: 8,
     COMMENT: 9,
-    TAG_SELF_CLOSE: 10
+    TAG_SELF_CLOSE: 10,
+    RAWTEXT: 11
 };
 
 // Void elements (self-closing, no end tag)
@@ -34,6 +35,13 @@ const VOID_ELEMENTS = new Set([
     'link', 'meta', 'param', 'source', 'track', 'wbr'
 ]);
 
+// Raw-text elements: their content is text until the matching close tag, per
+// HTML parsing rules - a '<' inside them ('if (a < b)', 'path < 100px') must
+// not open a tag. RCDATA members additionally decode entities; RAWTEXT
+// members (script/style) keep their content byte-for-byte.
+const RAW_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title']);
+const RCDATA_ELEMENTS = new Set(['textarea', 'title']);
+
 // Known event modifiers
 // prevent: e.preventDefault() | stop: e.stopPropagation() |
 // passive: register with { passive: true } (scroll-friendly touch/wheel) |
@@ -41,59 +49,17 @@ const VOID_ELEMENTS = new Set([
 // bubble up from inner controls (off by default; see FRAMEWORK.md x-model notes)
 const KNOWN_MODIFIERS = new Set(['prevent', 'stop', 'passive', 'delegate']);
 
-// HTML entities - common ones for inline decoding
-const HTML_ENTITIES = new Map([
-    // XML predefined
-    ['lt', '<'], ['gt', '>'], ['amp', '&'], ['quot', '"'], ['apos', "'"],
-    // Common
-    ['nbsp', '\u00A0'], ['copy', '\u00A9'], ['reg', '\u00AE'], ['trade', '\u2122'],
-    ['mdash', '\u2014'], ['ndash', '\u2013'], ['lsquo', '\u2018'], ['rsquo', '\u2019'],
-    ['ldquo', '\u201C'], ['rdquo', '\u201D'], ['bull', '\u2022'], ['hellip', '\u2026'],
-    ['euro', '\u20AC'], ['pound', '\u00A3'], ['yen', '\u00A5'], ['cent', '\u00A2'],
-    ['deg', '\u00B0'], ['plusmn', '\u00B1'], ['times', '\u00D7'], ['divide', '\u00F7'],
-    ['frac12', '\u00BD'], ['frac14', '\u00BC'], ['frac34', '\u00BE'],
-    ['para', '\u00B6'], ['sect', '\u00A7'], ['dagger', '\u2020'], ['Dagger', '\u2021'],
-    ['laquo', '\u00AB'], ['raquo', '\u00BB'], ['iexcl', '\u00A1'], ['iquest', '\u00BF'],
-    ['acute', '\u00B4'], ['cedil', '\u00B8'], ['macr', '\u00AF'], ['micro', '\u00B5'],
-    ['middot', '\u00B7'], ['ordf', '\u00AA'], ['ordm', '\u00BA'],
-    ['sup1', '\u00B9'], ['sup2', '\u00B2'], ['sup3', '\u00B3'],
-    ['not', '\u00AC'], ['shy', '\u00AD'], ['brvbar', '\u00A6'], ['curren', '\u00A4'],
-    // Greek letters
-    ['Alpha', '\u0391'], ['Beta', '\u0392'], ['Gamma', '\u0393'], ['Delta', '\u0394'],
-    ['Epsilon', '\u0395'], ['Zeta', '\u0396'], ['Eta', '\u0397'], ['Theta', '\u0398'],
-    ['Iota', '\u0399'], ['Kappa', '\u039A'], ['Lambda', '\u039B'], ['Mu', '\u039C'],
-    ['Nu', '\u039D'], ['Xi', '\u039E'], ['Omicron', '\u039F'], ['Pi', '\u03A0'],
-    ['Rho', '\u03A1'], ['Sigma', '\u03A3'], ['Tau', '\u03A4'], ['Upsilon', '\u03A5'],
-    ['Phi', '\u03A6'], ['Chi', '\u03A7'], ['Psi', '\u03A8'], ['Omega', '\u03A9'],
-    ['alpha', '\u03B1'], ['beta', '\u03B2'], ['gamma', '\u03B3'], ['delta', '\u03B4'],
-    ['epsilon', '\u03B5'], ['zeta', '\u03B6'], ['eta', '\u03B7'], ['theta', '\u03B8'],
-    ['iota', '\u03B9'], ['kappa', '\u03BA'], ['lambda', '\u03BB'], ['mu', '\u03BC'],
-    ['nu', '\u03BD'], ['xi', '\u03BE'], ['omicron', '\u03BF'], ['pi', '\u03C0'],
-    ['rho', '\u03C1'], ['sigmaf', '\u03C2'], ['sigma', '\u03C3'], ['tau', '\u03C4'],
-    ['upsilon', '\u03C5'], ['phi', '\u03C6'], ['chi', '\u03C7'], ['psi', '\u03C8'], ['omega', '\u03C9'],
-    // Arrows
-    ['larr', '\u2190'], ['uarr', '\u2191'], ['rarr', '\u2192'], ['darr', '\u2193'],
-    ['harr', '\u2194'], ['crarr', '\u21B5'],
-    ['lArr', '\u21D0'], ['uArr', '\u21D1'], ['rArr', '\u21D2'], ['dArr', '\u21D3'], ['hArr', '\u21D4'],
-    // Math
-    ['forall', '\u2200'], ['part', '\u2202'], ['exist', '\u2203'], ['empty', '\u2205'],
-    ['nabla', '\u2207'], ['isin', '\u2208'], ['notin', '\u2209'], ['ni', '\u220B'],
-    ['prod', '\u220F'], ['sum', '\u2211'], ['minus', '\u2212'], ['lowast', '\u2217'],
-    ['radic', '\u221A'], ['prop', '\u221D'], ['infin', '\u221E'], ['ang', '\u2220'],
-    ['and', '\u2227'], ['or', '\u2228'], ['cap', '\u2229'], ['cup', '\u222A'],
-    ['int', '\u222B'], ['there4', '\u2234'], ['sim', '\u223C'], ['cong', '\u2245'],
-    ['asymp', '\u2248'], ['ne', '\u2260'], ['equiv', '\u2261'], ['le', '\u2264'],
-    ['ge', '\u2265'], ['sub', '\u2282'], ['sup', '\u2283'], ['nsub', '\u2284'],
-    ['sube', '\u2286'], ['supe', '\u2287'], ['oplus', '\u2295'], ['otimes', '\u2297'],
-    ['perp', '\u22A5'], ['sdot', '\u22C5'],
-    // Misc
-    ['spades', '\u2660'], ['clubs', '\u2663'], ['hearts', '\u2665'], ['diams', '\u2666'],
-    ['loz', '\u25CA'], ['lceil', '\u2308'], ['rceil', '\u2309'], ['lfloor', '\u230A'], ['rfloor', '\u230B'],
-    ['lang', '\u2329'], ['rang', '\u232A'],
-    // Whitespace
-    ['ensp', '\u2002'], ['emsp', '\u2003'], ['thinsp', '\u2009'],
-    ['zwnj', '\u200C'], ['zwj', '\u200D'], ['lrm', '\u200E'], ['rlm', '\u200F']
-]);
+// HTML entities, packed: name then character, each name [a-z\d]+ and each character a
+// single non-[a-z\d] code unit. The Greek letters are generated from their code points
+// (capitals from 913, small from 945; 930 is unassigned, 962 is final sigma).
+// tests/node/entities.mjs holds the 166 pairs this must produce.
+const HTML_ENTITIES = new Map();
+'lt<gt>amp&quot"apos\u0027nbsp\u00a0copy©reg®trade™mdash—ndash–lsquo‘rsquo’ldquo“rdquo”bull•hellip…euro€pound£yen¥cent¢deg°plusmn±times×divide÷frac12½frac14¼frac34¾para¶sect§dagger†Dagger‡laquo«raquo»iexcl¡iquest¿acute´cedil¸macr¯microµmiddot·ordfªordmºsup1¹sup2²sup3³not¬shy\u00adbrvbar¦curren¤larr←uarr↑rarr→darr↓harr↔crarr↵lArr⇐uArr⇑rArr⇒dArr⇓hArr⇔forall∀part∂exist∃empty∅nabla∇isin∈notin∉ni∋prod∏sum∑minus−lowast∗radic√prop∝infin∞ang∠and∧or∨cap∩cup∪int∫there4∴sim∼cong≅asymp≈ne≠equiv≡le≤ge≥sub⊂sup⊃nsub⊄sube⊆supe⊇oplus⊕otimes⊗perp⊥sdot⋅spades♠clubs♣hearts♥diams♦loz◊lceil⌈rceil⌉lfloor⌊rfloor⌋lang〈rang〉ensp\u2002emsp\u2003thinsp\u2009zwnj\u200czwj\u200dlrm\u200erlm\u200f'.replace(/([a-z\d]+)([^a-z\d])/gi, (_, name, ch) => { HTML_ENTITIES.set(name, ch); return ''; });
+'Alpha Beta Gamma Delta Epsilon Zeta Eta Theta Iota Kappa Lambda Mu Nu Xi Omicron Pi Rho  Sigma Tau Upsilon Phi Chi Psi Omega'
+    .split(' ').forEach((name, i) => {
+        if (name) HTML_ENTITIES.set(name, String.fromCharCode(913 + i));
+        HTML_ENTITIES.set(name ? name.toLowerCase() : 'sigmaf', String.fromCharCode(945 + i));
+    });
 
 /**
  * Decode an HTML entity
@@ -147,8 +113,8 @@ function decodeEntities(str) {
  * @param {TemplateStringsArray} strings - Template literal string parts
  * @returns {Object} Parsed tree structure for buildOpTree
  */
-export function htmlParse(strings) {
-    const parser = new Parser(strings);
+export function htmlParse(strings, options = {}) {
+    const parser = new Parser(strings, options);
     return parser.parse();
 }
 
@@ -156,8 +122,13 @@ export function htmlParse(strings) {
  * Parser class - streaming parser for template strings
  */
 class Parser {
-    constructor(strings) {
+    constructor(strings, options = {}) {
         this.strings = strings;
+        // Tolerant mode (used by the static linter): record invalid attribute
+        // names like `?disabled` instead of throwing, so tooling can parse the
+        // whole template and report them as lint findings. The runtime parser
+        // stays strict (throws) - see finishAttr().
+        this.tolerant = !!options.tolerant;
         this.stringIndex = 0;
         this.pos = 0;
         this.state = State.TEXT;
@@ -173,6 +144,9 @@ class Parser {
         this.stack = [];
         this.root = { type: 'fragment', wrapped: false, children: [] };
         this.current = this.root;
+
+        // Raw-text element currently being consumed ('' when not in RAWTEXT)
+        this.rawTextTag = '';
 
         // Current element being built
         this.currentElement = null;
@@ -322,7 +296,42 @@ class Parser {
             case State.TAG_SELF_CLOSE:
                 this.parseTagSelfClose();
                 break;
+
+            case State.RAWTEXT:
+                this.parseRawText();
+                break;
         }
+    }
+
+    /**
+     * Parse raw-text element content (script/style/textarea/title): everything
+     * is text until the matching close tag.
+     */
+    parseRawText() {
+        if (this.peek() === '<' && this.lookAheadRawTextClose()) {
+            this.flushText();  // Flushed in RAWTEXT state: verbatim (see flushText)
+            this.skip(2);      // Consume '</'
+            this.rawTextTag = '';
+            this.tagName = '';
+            this.state = State.END_TAG;
+        } else {
+            this.textBuffer += this.consume();
+        }
+    }
+
+    /**
+     * Whether the current position starts the close tag of the raw-text
+     * element being consumed: '</tag' followed by whitespace, '/' or '>'.
+     */
+    lookAheadRawTextClose() {
+        const str = this.strings[this.stringIndex];
+        if (str[this.pos + 1] !== '/') return false;
+        const tag = this.rawTextTag;
+        const nameEnd = this.pos + 2 + tag.length;
+        if (str.slice(this.pos + 2, nameEnd).toLowerCase() !== tag) return false;
+        const after = str[nameEnd];
+        return after === undefined || after === '>' || after === '/' ||
+            after === ' ' || after === '\t' || after === '\n' || after === '\r';
     }
 
     /**
@@ -386,7 +395,6 @@ class Parser {
             this.finishTagName();
             this.consume();
             this.openElement();
-            this.state = State.TEXT;
         } else if (ch === '/') {
             this.finishTagName();
             this.consume();
@@ -423,7 +431,6 @@ class Parser {
         } else if (ch === '>') {
             this.consume();
             this.openElement();
-            this.state = State.TEXT;
         } else if (ch === '/') {
             this.consume();
             this.state = State.TAG_SELF_CLOSE;
@@ -457,7 +464,6 @@ class Parser {
             this.finishAttr(true);
             this.consume();
             this.openElement();
-            this.state = State.TEXT;
         } else if (ch === '/') {
             // Boolean attribute before self-close
             this.finishAttr(true);
@@ -486,7 +492,6 @@ class Parser {
             this.finishAttr(true);
             this.consume();
             this.openElement();
-            this.state = State.TEXT;
         } else if (ch === '/') {
             this.finishAttr(true);
             this.consume();
@@ -516,13 +521,26 @@ class Parser {
             this.consume();
             this.state = State.ATTR_VALUE;
         } else if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
-            this.consume();
+            if (this.attrHasSlot) {
+                // An unquoted slot value (attr=${x}) ends at whitespace like
+                // any unquoted value - without this, the NEXT attribute was
+                // accumulated into the slot value and silently discarded.
+                this.finishAttr(false);
+                this.consume();
+                this.state = State.TAG_SPACE;
+            } else {
+                this.consume();
+            }
         } else if (ch === '>') {
             // Empty value
             this.finishAttr(false);
             this.consume();
             this.openElement();
-            this.state = State.TEXT;
+        } else if (ch === '/') {
+            // Unquoted slot value before self-close: <input value=${x}/>
+            this.finishAttr(false);
+            this.consume();
+            this.state = State.TAG_SELF_CLOSE;
         } else {
             // Unquoted value
             this.attrQuote = '';
@@ -559,7 +577,6 @@ class Parser {
                 this.finishAttr(false);
                 this.consume();
                 this.openElement();
-                this.state = State.TEXT;
             } else if (ch === '/') {
                 this.finishAttr(false);
                 this.consume();
@@ -579,7 +596,6 @@ class Parser {
         if (ch === '>') {
             this.consume();
             this.openElement(true);
-            this.state = State.TEXT;
         } else if (ch === null) {
             return;
         } else {
@@ -639,13 +655,36 @@ class Parser {
                 });
                 break;
 
+            case State.RAWTEXT:
+                // Interpolation into <script> can never be made safe - refuse
+                // it at parse time (the renderer independently refuses script
+                // slots as defense-in-depth). Other raw-text elements take
+                // ordinary text slots: <style> values pass the renderer's
+                // dangerous-CSS gate, <textarea>/<title> render as text.
+                if (this.rawTextTag === 'script') {
+                    if (typeof console !== 'undefined') {
+                        console.warn('[html] Ignored a ${...} value inside <script> - script content cannot be interpolated');
+                    }
+                } else {
+                    this.flushText();
+                    this.current.children.push({
+                        type: 'text',
+                        slot: slotIndex,
+                        context: 'content'
+                    });
+                }
+                break;
+
             case State.ATTR_VALUE:
             case State.ATTR_VALUE_START:
                 // Slot in attribute value
                 this.attrHasSlot = true;
                 this.attrSlots.push(slotIndex);
-                // Track position in template for multi-slot attrs
-                this.attrTemplate += this.attrValue + `\x00${slotIndex}\x00`;
+                // Track position in template for multi-slot attrs. Decode the
+                // static chunk NOW - finishAttr only decodes the final chunk,
+                // so undecoded entities would otherwise survive in the
+                // template ("&amp;${x}" rendered literally as "&amp;...").
+                this.attrTemplate += decodeEntities(this.attrValue) + `\x00${slotIndex}\x00`;
                 this.attrValue = '';
                 break;
 
@@ -660,20 +699,29 @@ class Parser {
                     this.attrTemplate = `\x00${slotIndex}\x00`;
                     this.finishAttr(false);
                     this.state = State.TAG_SPACE;
+                } else if (typeof console !== 'undefined') {
+                    console.warn('[html] Ignored a ${...} value in a tag where an attribute name was expected - interpolated values cannot spread attributes');
                 }
                 break;
 
             case State.TAG_NAME:
-                // Dynamic tag name (rare but possible)
-                // For now, just treat as static
+                // Dynamic tag names are not supported - the value is dropped
+                if (typeof console !== 'undefined') {
+                    console.warn('[html] Ignored a ${...} value inside a tag name - dynamic tag names are not supported');
+                }
                 break;
 
             case State.ATTR_NAME:
-                // Slot in attribute name - unusual, skip
+                if (typeof console !== 'undefined') {
+                    console.warn('[html] Ignored a ${...} value inside an attribute name - dynamic attribute names are not supported');
+                }
                 break;
 
             default:
-                // Other states - skip slot
+                // Other states (comments, end tags, ...) - the value is dropped
+                if (typeof console !== 'undefined') {
+                    console.warn('[html] Ignored a ${...} value in an unsupported position (comment or end tag)');
+                }
                 break;
         }
     }
@@ -690,13 +738,45 @@ class Parser {
         const name = this.attrName;
         const nameLower = name.toLowerCase();
 
+        // Reject lit-html / Vue binding sigils up front. VDX has no such sugar,
+        // so `?disabled`, `@click`, `.value`, `:href` would otherwise be kept as
+        // literal (dead) attribute names and fail SILENTLY. Fail loud instead and
+        // point at the VDX equivalent. A leading sigil is never a valid HTML
+        // attribute name, so there are no false positives (namespaced names like
+        // xlink:href carry the colon in the middle, not in position 0).
+        const sigil = name[0];
+        if (!this.tolerant && (sigil === '.' || sigil === '?' || sigil === '@' || sigil === ':')) {
+            const bare = name.slice(1);
+            const hints = {
+                '?': `VDX derives booleans from a plain attribute's value - write ${bare}="\${cond}"`,
+                '@': `VDX uses on-* for events - write on-${bare}="\${handler}"`,
+                '.': `VDX has no property binding - pass it as a plain prop/attribute: ${bare}="\${value}"`,
+                ':': `VDX binds plain attributes directly - write ${bare}="\${value}"`
+            };
+            throw new Error(
+                `'${name}' is not a valid attribute name (on <${this.currentElement.tag}>). ` +
+                `'${sigil}' is lit-html/Vue binding syntax, which VDX does not use: ${hints[sigil]}.`
+            );
+        }
+
         // Decode entities in value
         let value = decodeEntities(this.attrValue);
 
         // Determine attribute type and create appropriate definition
         // Use lowercase for special attribute detection
         if (nameLower === 'x-model') {
-            this.handleXModel(value);
+            // A ${} in the path used to bind only its last static chunk (`items.${id}.name` bound
+            // ".name"), silently. The lint parses tolerantly and reports it as t2-xmodel.
+            if (this.attrHasSlot) {
+                if (!this.tolerant) throw new Error('[VDX] x-model takes a literal state path (x-model="name" or "form.email"), not ${...}: ' +
+                    'bind a row with value="${...}" and an on-input/on-change handler instead');
+                value = this.attrTemplate + value;
+            }
+            // Deferred to openElement(): the binding shape depends on the
+            // type/value attributes, which may be written AFTER x-model in
+            // the tag (<input x-model="a" type="checkbox"> must get the
+            // checkbox binding, not the text binding).
+            this.currentElement._pendingXModel = value;
         } else if (nameLower === 'ref') {
             this.currentElement.attrs['__ref__'] = { refName: value };
         } else if (nameLower.startsWith('on-')) {
@@ -716,31 +796,49 @@ class Parser {
     }
 
     /**
-     * Handle x-model attribute
+     * Resolve a deferred x-model binding on a completed element (all
+     * attributes parsed, so type/value lookups see the whole tag).
      */
-    handleXModel(value) {
-        const tag = this.currentElement.tag;
-        const isCustomElement = tag.includes('-');
+    handleXModel(el, value) {
+        const isCustomElement = el.tag.includes('-');
 
-        // Get input type if available
-        const typeAttr = this.currentElement.attrs['type'];
+        const typeAttr = el.attrs['type'];
         const inputType = typeAttr ? typeAttr.value : null;
 
+        let eventName = 'change';
+        let eventDef;
         if (isCustomElement) {
-            this.currentElement.attrs['value'] = { xModel: value, context: 'x-model-value' };
-            this.currentElement.events['change'] = { xModel: value, modifier: null, customElement: true };
+            el.attrs['value'] = { xModel: value, context: 'x-model-value' };
+            eventDef = { xModel: value, modifier: null, customElement: true };
         } else if (inputType === 'checkbox') {
-            this.currentElement.attrs['checked'] = { xModel: value, context: 'x-model-checked' };
-            this.currentElement.events['change'] = { xModel: value, modifier: null };
+            el.attrs['checked'] = { xModel: value, context: 'x-model-checked' };
+            eventDef = { xModel: value, modifier: null };
         } else if (inputType === 'radio') {
-            const radioValue = this.currentElement.attrs['value']?.value;
-            this.currentElement.attrs['checked'] = { xModel: value, radioValue, context: 'x-model-radio' };
-            this.currentElement.events['change'] = { xModel: value, modifier: null };
+            const valueAttr = el.attrs['value'];
+            const radioValue = valueAttr?.value;
+            // value="${v}": kept so the renderer can resolve it
+            const radioValueDef = valueAttr && radioValue === undefined ? valueAttr : undefined;
+            el.attrs['checked'] = { xModel: value, radioValue, radioValueDef, context: 'x-model-radio' };
+            eventDef = { xModel: value, modifier: null };
         } else if (inputType === 'file') {
-            this.currentElement.events['change'] = { xModel: value, modifier: null };
+            eventDef = { xModel: value, modifier: null };
         } else {
-            this.currentElement.attrs['value'] = { xModel: value, context: 'x-model-value' };
-            this.currentElement.events['input'] = { xModel: value, modifier: null };
+            el.attrs['value'] = { xModel: value, context: 'x-model-value' };
+            eventName = 'input';
+            eventDef = { xModel: value, modifier: null };
+        }
+
+        // Chain with an existing user handler instead of clobbering it. The
+        // x-model update goes to the BOTTOM of the chain so it runs first and
+        // the user handler observes updated state - the same order produced
+        // when on-change is written after x-model in the tag.
+        const existing = el.events[eventName];
+        if (existing) {
+            let tail = existing;
+            while (tail._chainWith) tail = tail._chainWith;
+            tail._chainWith = eventDef;
+        } else {
+            el.events[eventName] = eventDef;
         }
     }
 
@@ -799,8 +897,8 @@ class Parser {
 
         if (this.attrHasSlot) {
             // Dynamic attribute
-            if (this.attrSlots.length === 1 && (this.attrTemplate === `\x00${this.attrSlots[0]}\x00` || !this.attrTemplate)) {
-                // Single slot, entire value
+            if (this.attrSlots.length === 1 && (this.attrTemplate === `\x00${this.attrSlots[0]}\x00` || !this.attrTemplate) && !(value && value.trim())) {
+                // Single slot, entire value (no static text after it; whitespace is not text)
                 this.currentElement.attrs[name] = {
                     slot: this.attrSlots[0],
                     context,
@@ -818,8 +916,11 @@ class Parser {
                 };
             }
         } else if (isBoolean) {
-            // Boolean attribute
-            this.currentElement.attrs[name] = { value: name };
+            // Valueless attribute. The HTML parser gives these the empty
+            // string; using the name as the value is invisible on a real
+            // boolean attribute (any value means on) but wrong everywhere
+            // else - `<div class>` became class="class".
+            this.currentElement.attrs[name] = { value: '' };
         } else {
             // Static attribute
             this.currentElement.attrs[name] = { value };
@@ -831,9 +932,20 @@ class Parser {
      * @param {boolean} selfClosing - True if self-closing tag
      */
     openElement(selfClosing = false) {
-        if (!this.currentElement) return;
+        if (!this.currentElement) {
+            this.state = State.TEXT;
+            return;
+        }
 
         const el = this.currentElement;
+
+        // Resolve a deferred x-model now that every attribute is parsed
+        if (el._pendingXModel !== undefined) {
+            const xModelValue = el._pendingXModel;
+            delete el._pendingXModel;
+            this.handleXModel(el, xModelValue);
+        }
+
         const isVoid = VOID_ELEMENTS.has(el.tag) || selfClosing;
 
         // Add to current container
@@ -843,6 +955,14 @@ class Parser {
             // Push onto stack and make this the current container
             this.stack.push(this.current);
             this.current = el;
+        }
+
+        // Raw-text elements consume everything up to their close tag as text
+        if (!isVoid && RAW_TEXT_ELEMENTS.has(el.tag)) {
+            this.rawTextTag = el.tag;
+            this.state = State.RAWTEXT;
+        } else {
+            this.state = State.TEXT;
         }
 
         this.currentElement = null;
@@ -878,10 +998,15 @@ class Parser {
         }
 
         if (found >= 0) {
-            // Close everything up to and including the found element
+            // Close everything up to and including the found element: the loop
+            // leaves it as current, so one more close. (Simpler than HTML's
+            // adoption agency.) This also closes elements whose optional end tag
+            // (</li>, </p>) was omitted, which is valid HTML; implied end tags
+            // are not implemented.
             while (this.stack.length > found) {
                 this.closeElement();
             }
+            this.closeElement();
         }
         // If not found, ignore the close tag (browser behavior)
     }
@@ -891,6 +1016,20 @@ class Parser {
      */
     flushText() {
         if (this.textBuffer) {
+            // Raw-text content is preserved verbatim: no whitespace collapsing,
+            // and entities decode only in RCDATA elements (textarea/title) -
+            // script/style content stays byte-for-byte per HTML parsing rules.
+            if (this.state === State.RAWTEXT) {
+                const text = RCDATA_ELEMENTS.has(this.rawTextTag)
+                    ? decodeEntities(this.textBuffer)
+                    : this.textBuffer;
+                if (text) {
+                    this.current.children.push({ type: 'text', value: text });
+                }
+                this.textBuffer = '';
+                return;
+            }
+
             // Decode entities
             let text = decodeEntities(this.textBuffer);
 
