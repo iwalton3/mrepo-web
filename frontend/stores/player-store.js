@@ -22,6 +22,7 @@ import {
     noiseThresholdScale, noiseLevelToLinear, noiseLoopMixGain
 } from './noise-dsp.js';
 import { LOUDNESS_FILTERS, loudnessGainsForSettings, loudnessResponseDb } from './loudness-dsp.js';
+import { setBiquadQ } from './biquad-q.js';
 
 /**
  * Convert decibels to linear gain multiplier.
@@ -1982,7 +1983,7 @@ class AudioController {
             filter.gain.value = this.store.state.eqEnabled ? band.gain : 0;
             // Q is only relevant for certain filter types
             if (['peaking', 'notch', 'bandpass', 'allpass', 'lowpass', 'highpass'].includes(band.type)) {
-                filter.Q.value = band.q || 1.0;
+                setBiquadQ(filter, band.q || 1.0);
             }
             return filter;
         });
@@ -2437,7 +2438,7 @@ class AudioController {
             filter.frequency.value = band.frequency;
             filter.gain.value = band.gain;
             if (['peaking', 'notch', 'bandpass', 'allpass', 'lowpass', 'highpass'].includes(band.type)) {
-                filter.Q.value = band.q || 1.0;
+                setBiquadQ(filter, band.q || 1.0);
             }
 
             const magResponse = new Float32Array(numPoints);
@@ -2956,10 +2957,10 @@ class AudioController {
         // Head shadow filters - low-pass to simulate high-frequency attenuation around head
         this._crossfeedShadowLR = this._audioContext.createBiquadFilter();
         this._crossfeedShadowLR.type = 'lowpass';
-        this._crossfeedShadowLR.Q.value = 0.707;  // Butterworth response
+        setBiquadQ(this._crossfeedShadowLR, Math.SQRT1_2);  // Butterworth
         this._crossfeedShadowRL = this._audioContext.createBiquadFilter();
         this._crossfeedShadowRL.type = 'lowpass';
-        this._crossfeedShadowRL.Q.value = 0.707;
+        setBiquadQ(this._crossfeedShadowRL, Math.SQRT1_2);
 
         this._crossfeedInitialized = true;
         this._updateCrossfeedDelay();

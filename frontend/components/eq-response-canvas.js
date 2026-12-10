@@ -10,6 +10,7 @@
  */
 
 import { defineComponent, html, each, Component } from 'vdx/framework.js';
+import { setBiquadQ } from '../stores/biquad-q.js';
 
 // Grid frequencies for labels (log scale)
 const GRID_FREQUENCIES = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
@@ -116,7 +117,7 @@ function calculateFrequencyResponse(bands, audioContext) {
         filter.frequency.value = band.frequency;
         filter.gain.value = band.gain;
         if (['peaking', 'notch', 'bandpass', 'allpass', 'lowpass', 'highpass'].includes(band.type)) {
-            filter.Q.value = band.q || 1.0;
+            setBiquadQ(filter, band.q || 1.0);
         }
 
         const magResponse = new Float32Array(CURVE_POINTS);

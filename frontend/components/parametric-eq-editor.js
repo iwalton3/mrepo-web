@@ -11,6 +11,7 @@
 import { defineComponent, html, when, each, Component } from 'vdx/framework.js';
 import eqPresetsStore, { FILTER_TYPES, createDefaultBand, graphicToParametric } from '../stores/eq-presets-store.js';
 import player, { EQ_BANDS } from '../stores/player-store.js';
+import { setBiquadQ } from '../stores/biquad-q.js';
 import './eq-response-canvas.js';
 import 'vdxui/overlay/dialog.js';
 import 'vdxui/button/button.js';
@@ -619,7 +620,7 @@ export class ParametricEqEditor extends Component {
             filter.frequency.value = band.frequency;
             filter.gain.value = band.gain;
             if (['peaking', 'notch', 'bandpass', 'allpass', 'lowpass', 'highpass'].includes(band.type)) {
-                filter.Q.value = band.q || 1.0;
+                setBiquadQ(filter, band.q || 1.0);
             }
 
             const magResponse = new Float32Array(numPoints);

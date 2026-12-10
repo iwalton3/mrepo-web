@@ -18,6 +18,7 @@ import { playlists as playlistsApi } from '../offline/offline-api.js';
 import * as offlineApi from '../offline/offline-api.js';
 import offlineStore, { shouldUseOffline } from '../offline/offline-store.js';
 import eqPresetsStore from '../stores/eq-presets-store.js';
+import { setBiquadQ } from '../stores/biquad-q.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum, navigateToCategory, navigateToGenre, navigateToFolder } from '../components/song-context-menu.js';
 import '../components/scroll-to-top.js';
 import 'vdxui/form/slider.js';
@@ -1209,7 +1210,7 @@ export class NowPlayingPage extends Component {
             filter.frequency.value = band.frequency;
             filter.gain.value = band.gain;
             if (['peaking', 'notch', 'bandpass', 'allpass', 'lowpass', 'highpass'].includes(band.type)) {
-                filter.Q.value = band.q || 1.0;
+                setBiquadQ(filter, band.q || 1.0);
             }
 
             const magResponse = new Float32Array(numPoints);

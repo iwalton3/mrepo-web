@@ -313,6 +313,39 @@ const test = new TestHelper();
         await test.assertEqual(r.saved, 85, 'saved audio FX settings');
     });
 
+    await test.test('Crossfeed head shadow and EQ auto-preamp read lowpass Q as linear', async () => {
+        await test.goto('/eq/');
+        await test.wait(500);
+
+        const r = await test.page.evaluate(async () => {
+            const { playerStore, audioController: ac } = await import('/stores/player-store.js');
+            const s = playerStore.state;
+            const saved = { enabled: s.crossfeedEnabled, shadow: s.crossfeedShadowHz };
+            const dbAt = (n, f) => {
+                const m = new Float32Array(1);
+                n.getFrequencyResponse(new Float32Array([f]), m, new Float32Array(1));
+                return 20 * Math.log10(m[0]);
+            };
+
+            await ac.setCrossfeedEnabled(true);
+            ac.setCrossfeedShadow(1500);
+            const shadow = [ac._crossfeedShadowLR, ac._crossfeedShadowRL].map(n => dbAt(n, 1500));
+            // Butterworth never exceeds 0 dB, so it needs no headroom
+            const preamp = ac._calculatePEQPreamp([
+                { type: 'lowpass', frequency: 8000, gain: 0, q: Math.SQRT1_2 }
+            ]);
+
+            ac.setCrossfeedShadow(saved.shadow);
+            await ac.setCrossfeedEnabled(saved.enabled);
+            return { shadow, preamp };
+        });
+
+        await test.assert(r.shadow.every(v => Math.abs(v + 3.01) < 0.05),
+            `head shadow at its corner: ${r.shadow.map(v => v.toFixed(3))} dB, want -3.01 (Butterworth)`);
+        await test.assert(r.preamp >= -0.1,
+            `auto-preamp for a Q 0.707 lowpass: ${r.preamp} dB, want 0`);
+    });
+
     // ==================== Crossfeed Advanced Tests ====================
 
     await test.test('Crossfeed level slider works', async () => {

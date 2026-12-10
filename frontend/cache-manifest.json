@@ -1,8 +1,8 @@
 {
-  "version": "b2bbbee5",
-  "timestamp": 1796944329388,
-  "generatedAt": "2026-12-10T23:12:09.388Z",
-  "fileCount": 57,
+  "version": "87280482",
+  "timestamp": 1796945120717,
+  "generatedAt": "2026-12-10T23:25:20.717Z",
+  "fileCount": 58,
   "files": [
     "/api/music-api.js",
     "/componentlib/button/button.js",
@@ -52,6 +52,7 @@
     "/pages/settings-page.js",
     "/pages/visualizer-page.js",
     "/profile.js",
+    "/stores/biquad-q.js",
     "/stores/eq-presets-store.js",
     "/stores/iso226.js",
     "/stores/loudness-dsp.js",
