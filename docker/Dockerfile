@@ -3,8 +3,8 @@ FROM node:20-alpine AS frontend-builder
 
 WORKDIR /build
 
-# Copy optimizer tools (optimize.js imports template-lint.js, which imports html-parser.js)
-COPY tools/optimize.js tools/bundler-esm.js tools/template-lint.js tools/html-parser.js ./tools/
+# Copy optimizer tools (all of them: they import each other, and a re-vendor can add one)
+COPY tools/*.js ./tools/
 
 # Copy frontend source
 COPY frontend/ ./frontend/
