@@ -338,5 +338,39 @@ const test = new TestHelper();
         await test.assertNoConsoleErrors(['favicon', 'ResizeObserver']);
     });
 
+    await test.test('Selection mode shows checkboxes and the picked row in a long (windowed) list', async () => {
+        await test.goto('/browse/');
+        await test.wait(500);
+        const seen = await test.page.evaluate(async () => {
+            const el = document.querySelector('browse-page');
+            const wait = () => new Promise(r => setTimeout(r, 200));
+            const look = () => {
+                const rows = [...el.querySelectorAll('.items-list .item')];
+                return { rows: rows.length, boxes: rows.filter(r => r.querySelector('.select-checkbox')).length,
+                    selected: rows.map((r, i) => r.classList.contains('selected') ? i : -1).filter(i => i >= 0) };
+            };
+            el.state.isLoading = false;
+            el.state.hasMore = false;
+            el.state.items = Array.from({ length: 300 }, (_, i) => ({ uuid: 'sel-' + i, title: 'Song ' + i, type: 'file', name: 'n' + i }));
+            el.state.totalCount = 300;
+            await wait();
+            el.toggleSelectionMode();
+            await wait();
+            const on = look();
+            const other = el.querySelectorAll('.items-list .item')[3];
+            el.querySelectorAll('.items-list .item')[1].click();
+            await wait();
+            const picked = look(), kept = el.querySelectorAll('.items-list .item')[3] === other;
+            el.toggleSelectionMode();
+            await wait();
+            return { on, picked, kept, off: look() };
+        });
+        await test.assertGreaterThan(seen.on.rows, 10, 'the list is windowed and has rows');
+        await test.assertEqual(seen.on.boxes, seen.on.rows, 'every row has a checkbox in selection mode');
+        await test.assertEqual(JSON.stringify(seen.picked.selected), '[1]', 'the tapped row is marked selected');
+        await test.assert(seen.kept, 'a row that was not tapped keeps its node');
+        await test.assertEqual(seen.off.boxes + seen.off.selected.length, 0, 'leaving selection mode clears both');
+    });
+
     await test.teardown();
 })();

@@ -1892,7 +1892,12 @@ export class BrowsePage extends Component {
                                                         `)}
                                                     </div>
                                                 `;
-                                            }, (item, idx) => item?.uuid ?? item?.path ?? item?.name ?? `loading-${idx}`, { trustKey: true })}
+                                            }, (item, idx) => {
+                                                // Selection state is IN the key, as on the playlists page:
+                                                // a toggle re-renders only the toggled row.
+                                                const sel = this.state.selectionMode ? (this.isSelected(item) ? 's' : 'u') : 'n';
+                                                return `${item?.uuid ?? item?.path ?? item?.name ?? `loading-${idx}`}-${sel}`;
+                                            }, { trustKey: true })}
                                         </div>
                                     </div>
                                 `;
