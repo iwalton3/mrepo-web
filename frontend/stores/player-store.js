@@ -65,9 +65,11 @@ let currentLatencyMode = '';
 
 // Track changes hand off between the two elements (see play()). The next song
 // is preloaded this long before the end, and an automatic advance starts it
-// this close to the end, while the old element is still playing.
+// this close to the end, while the old element is still playing. The lead is
+// timed from currentTime, which can run ~150 ms off the wall clock (measured in
+// headless Chrome): a lead under that lets the old element end first.
 const PRELOAD_LEAD_S = 30;
-const HANDOFF_LEAD_S = 0.1;
+const HANDOFF_LEAD_S = 0.3;
 // Within this of its end the old element is left to finish rather than silenced
 const HANDOFF_FINISH_S = 0.5;
 
