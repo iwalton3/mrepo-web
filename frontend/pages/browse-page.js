@@ -20,6 +20,7 @@ import '../components/vfs-folder-manager.js';
 import offlineStore, { setDownloadProgress, computeOfflineFilterSets, formatBytes } from '../offline/offline-store.js';
 import { downloadSong, canCacheOffline, downloadFolder, downloadByFilter, deleteOfflineFolderDownload } from '../offline/offline-audio.js';
 import { showSongContextMenu } from '../components/song-context-menu.js';
+import { coverStyle } from '../components/cover.js';
 import '../components/scroll-to-top.js';
 import 'vdxui/data/virtual-list.js';
 import 'vdxui/button/button.js';
@@ -1090,21 +1091,19 @@ export class BrowsePage extends Component {
         });
     }
 
-    getItemIcon(item) {
-        if (!item) return '📄';
-        if (this.state.viewMode === 'filepath') {
-            return item.type === 'directory' ? '📁' : '🎵';
+    /** Leading tile of a row: albums and songs get their cover, everything else an icon. */
+    renderItemIcon(item) {
+        const isPath = this.state.viewMode === 'filepath';
+        const level = this.state.level;
+        if (item.uuid || (!isPath && level === 'songs')) {
+            return html`<span class="cover item-icon" style="${coverStyle(item)}"></span>`;
         }
-
-        switch (this.state.level) {
-            case 'category': return '📂';
-            case 'genre': return '🎼';
-            case 'artist': return '👤';
-            case 'artists': return '🎤';
-            case 'album': return '💿';
-            case 'songs': return '🎵';
-            default: return '📄';
+        if (!isPath && level === 'album') {
+            return html`<span class="cover item-icon" style="${coverStyle({ album: item.name })}"></span>`;
         }
+        const icon = isPath ? 'folder'
+            : ({ category: 'grid', genre: 'tag', artist: 'user', artists: 'user' })[level] || 'folder';
+        return html`<span class="item-icon"><i class="mi mi-${icon}"></i></span>`;
     }
 
     getItemSubtitle(item) {
@@ -1685,41 +1684,42 @@ export class BrowsePage extends Component {
             <div class="browse-page">
                 ${when(this.stores.offline.workOfflineMode || !this.stores.offline.isOnline, () => html`
                     <div class="offline-mode-banner">
-                        📴 Offline Mode - Showing ${this.stores.offline.offlineSongUuids.size} downloaded songs
+                        <i class="mi mi-offline"></i> Offline Mode - Showing ${this.stores.offline.offlineSongUuids.size} downloaded songs
                     </div>
                 `)}
 
                 <!-- View Mode Tabs -->
-                <div class="view-tabs">
+                <h1 class="page-title">Browse</h1>
+                <div class="view-tabs seg">
                     <button class="tab ${viewMode === 'hierarchy' ? 'active' : ''}"
                             on-click="${() => this.handleViewModeChange('hierarchy')}">
-                        📊 Categories
+                        Categories
                     </button>
                     <button class="tab ${viewMode === 'genres' ? 'active' : ''}"
                             on-click="${() => this.handleViewModeChange('genres')}">
-                        🎼 Genres
+                        Genres
                     </button>
                     <button class="tab ${viewMode === 'artists' ? 'active' : ''}"
                             on-click="${() => this.handleViewModeChange('artists')}">
-                        🎤 Artists
+                        Artists
                     </button>
                     <button class="tab ${viewMode === 'filepath' ? 'active' : ''}"
                             on-click="${() => this.handleViewModeChange('filepath')}">
-                        📁 Files
+                        Files
                     </button>
                     ${profile.vfs && viewMode === 'filepath' ? html`
                         <button class="tab manage-btn"
                                 on-click="${() => document.querySelector('vfs-folder-manager')?.openMappings()}">
-                            ⚙️
+                            <i class="mi mi-settings"></i>
                         </button>
                     ` : ''}
                 </div>
 
                 <!-- Breadcrumbs -->
-                <nav class="breadcrumbs">
+                <nav class="breadcrumbs" hidden="${breadcrumbs.length < 2}">
                     ${each(breadcrumbs, (crumb, index) => html`
                         <span class="crumb-item">
-                            ${index > 0 ? html`<span class="crumb-sep">/</span>` : ''}
+                            ${index > 0 ? html`<i class="mi mi-chev-right crumb-sep"></i>` : ''}
                             <button class="crumb-btn" on-click="${() => this.handleBreadcrumbClick(crumb)}">
                                 ${crumb.label}
                             </button>
@@ -1730,31 +1730,31 @@ export class BrowsePage extends Component {
                 <!-- Actions (available at all levels) -->
                 ${when(items.length > 0, html`
                     <div class="actions">
-                        <cl-button severity="primary" icon="▶️" on-click="handlePlayAll" loading="${isLoading}">
-                            Play All
+                        <cl-button severity="primary" title="Play All" on-click="handlePlayAll" loading="${isLoading}">
+                            <i class="mi mi-play"></i><span class="act-label">Play All</span>
                         </cl-button>
-                        <cl-button severity="secondary" icon="🔀" on-click="handleShuffleAll" loading="${isLoading}">
-                            Shuffle
+                        <cl-button severity="secondary" title="Shuffle" on-click="handleShuffleAll" loading="${isLoading}">
+                            <i class="mi mi-shuffle"></i><span class="act-label">Shuffle</span>
                         </cl-button>
-                        <cl-button severity="secondary" icon="➕" on-click="handleAddAllToQueue" loading="${isLoading}">
-                            Add All
+                        <cl-button severity="secondary" title="Add all to queue" on-click="handleAddAllToQueue" loading="${isLoading}">
+                            <i class="mi mi-plus"></i><span class="act-label">Add All</span>
                         </cl-button>
-                        <cl-button severity="secondary" icon="📻" on-click="handleStartRadio">
-                            Radio
+                        <cl-button severity="secondary" title="Start radio" on-click="handleStartRadio">
+                            <i class="mi mi-radio"></i><span class="act-label">Radio</span>
                         </cl-button>
-                        <cl-button severity="secondary" icon="📋" on-click="handleAddAllToPlaylist" loading="${isLoading}">
-                            Playlist
+                        <cl-button severity="secondary" title="Add all to playlist" on-click="handleAddAllToPlaylist" loading="${isLoading}">
+                            <i class="mi mi-list-plus"></i><span class="act-label">Playlist</span>
                         </cl-button>
                         ${when(this.getCurrentDownloadedFolder(), () => {
                             const folder = this.getCurrentDownloadedFolder();
                             return html`
                                 <cl-button severity="success" disabled>
-                                    ✓ Offline (${formatBytes(folder.totalSize)})
+                                    <i class="mi mi-check"></i> Offline (${formatBytes(folder.totalSize)})
                                 </cl-button>
                                 <cl-button severity="secondary" on-click="handleRefreshCurrentFolder"
-                                           disabled="${!this.stores.offline.isOnline}" title="Sync - download new songs">🔄</cl-button>
+                                           disabled="${!this.stores.offline.isOnline}" title="Sync - download new songs"><i class="mi mi-refresh"></i></cl-button>
                                 <cl-button severity="danger" on-click="handleDeleteCurrentFolder"
-                                           disabled="${this.state.isDeletingFolder}" title="Remove offline">🗑</cl-button>
+                                           disabled="${this.state.isDeletingFolder}" title="Remove offline"><i class="mi mi-trash"></i></cl-button>
                             `;
                         }, () => html`
                             ${when(this.stores.offline.downloadProgress, () => {
@@ -1766,13 +1766,13 @@ export class BrowsePage extends Component {
                                             <div class="progress-fill" style="width: ${percent}%"></div>
                                         </div>
                                         <span class="progress-text">${progress.current}/${progress.total}</span>
-                                        <button class="cancel-btn" on-click="handleCancelDownload" title="Cancel">✕</button>
+                                        <button class="cancel-btn" on-click="handleCancelDownload" title="Cancel"><i class="mi mi-x"></i></button>
                                     </div>
                                 `;
                             }, () => when(this.stores.offline.isOnline, () => html`
-                                <cl-button severity="secondary" icon="⬇" on-click="handleDownloadAll"
+                                <cl-button severity="secondary" title="Download for offline" on-click="handleDownloadAll"
                                            loading="${this.state.isDownloadingAll}">
-                                    Download
+                                    <i class="mi mi-download"></i><span class="act-label">Download</span>
                                 </cl-button>
                             `))}
                         `)}
@@ -1784,26 +1784,26 @@ export class BrowsePage extends Component {
                     <div class="filter-input-wrapper">
                         <input type="text"
                                class="filter-input"
-                               placeholder="Filter..."
+                               placeholder="Filter this list"
                                value="${this.state.filterText}"
                                on-input="handleFilterChange">
                         ${when(this.state.filterLoading, html`
                             <cl-spinner size="small" class="filter-spinner"></cl-spinner>
                         `, html`
                             ${when(this.state.filterText, html`
-                                <button class="filter-clear" on-click="handleClearFilter" title="Clear filter">✕</button>
+                                <button class="filter-clear" on-click="handleClearFilter" title="Clear filter"><i class="mi mi-x"></i></button>
                             `)}
                         `)}
                     </div>
                     <button class="sort-toggle ${this.state.sortBy === 'count' ? 'active' : ''}"
                             on-click="toggleSort"
                             title="${this.state.sortBy === 'name' ? 'Sort by song count' : 'Sort alphabetically'}">
-                        ${this.state.sortBy === 'name' ? 'A-Z' : '#'}
+                        <i class="mi mi-sort"></i><span>${this.state.sortBy === 'name' ? 'A-Z' : 'Count'}</span>
                     </button>
                     <button class="select-toggle ${this.state.selectionMode ? 'active' : ''}"
                             on-click="toggleSelectionMode"
                             title="${this.state.selectionMode ? 'Exit selection mode' : 'Select songs'}">
-                        ☑
+                        <i class="mi mi-select"></i>
                     </button>
                 </div>
 
@@ -1845,7 +1845,7 @@ export class BrowsePage extends Component {
                                                 if (!item) {
                                                     return html`
                                                         <div class="item loading-placeholder">
-                                                            <span class="item-icon">📁</span>
+                                                            <span class="item-icon"><i class="mi mi-folder"></i></span>
                                                             <div class="item-info">
                                                                 <div class="item-name">Loading...</div>
                                                             </div>
@@ -1865,7 +1865,7 @@ export class BrowsePage extends Component {
                                                                    checked="${this.isSelected(item)}"
                                                                    on-click="${(e) => this.toggleSelection(item, e)}">
                                                         `)}
-                                                        <span class="item-icon">${this.getItemIcon(item)}</span>
+                                                        ${this.renderItemIcon(item)}
                                                         <div class="item-info">
                                                             <div class="item-name">${item.uuid && item.track_number ? html`<span class="track-number">${String(item.track_number).padStart(2, '0')}</span>` : ''}${this.getDisplayTitle(item)}</div>
                                                             <div class="item-subtitle">${this.getItemSubtitle(item)}</div>
@@ -1874,20 +1874,20 @@ export class BrowsePage extends Component {
                                                             <button class="item-action move-btn"
                                                                     on-click="${(e) => { e.stopPropagation(); document.querySelector('vfs-folder-manager')?.openMove(item, this.state.currentPath); }}"
                                                                     title="Move Folder">
-                                                                ✏️
+                                                                <i class="mi mi-edit"></i>
                                                             </button>
                                                         ` : ''}
                                                         ${when(item && item.uuid, () => html`
                                                             <button class="item-action"
                                                                     on-click="${(e) => this.handleAddToQueue(item, e)}"
                                                                     title="Add to Queue">
-                                                                +
+                                                                <i class="mi mi-plus"></i>
                                                             </button>
                                                         `, () => html`
                                                             <button class="item-action"
                                                                     on-click="${(e) => this.handleAddFolderToQueue(item, e)}"
                                                                     title="Add All to Queue">
-                                                                +
+                                                                <i class="mi mi-plus"></i>
                                                             </button>
                                                         `)}
                                                     </div>
@@ -1925,7 +1925,7 @@ export class BrowsePage extends Component {
                                                    checked="${this.isSelected(item)}"
                                                    on-click="${(e) => this.toggleSelection(item, e)}">
                                         `)}
-                                        <span class="item-icon">${this.getItemIcon(item)}</span>
+                                        ${this.renderItemIcon(item)}
                                         <div class="item-info">
                                             <div class="item-name">${item.uuid && item.track_number ? html`<span class="track-number">${String(item.track_number).padStart(2, '0')}</span>` : ''}${this.getDisplayTitle(item)}</div>
                                             <div class="item-subtitle">${this.getItemSubtitle(item)}</div>
@@ -1934,20 +1934,20 @@ export class BrowsePage extends Component {
                                             <button class="item-action move-btn"
                                                     on-click="${(e) => { e.stopPropagation(); document.querySelector('vfs-folder-manager')?.openMove(item, this.state.currentPath); }}"
                                                     title="Move Folder">
-                                                ✏️
+                                                <i class="mi mi-edit"></i>
                                             </button>
                                         ` : ''}
                                         ${when(level === 'songs' || item.uuid, () => html`
                                             <button class="item-action"
                                                     on-click="${(e) => this.handleAddToQueue(item, e)}"
                                                     title="Add to Queue">
-                                                +
+                                                <i class="mi mi-plus"></i>
                                             </button>
                                         `, () => html`
                                             <button class="item-action"
                                                     on-click="${(e) => this.handleAddFolderToQueue(item, e)}"
                                                     title="Add All to Queue">
-                                                +
+                                                <i class="mi mi-plus"></i>
                                             </button>
                                         `)}
                                     </div>
@@ -1974,14 +1974,14 @@ export class BrowsePage extends Component {
                 <!-- Selection Action Bar -->
                 ${when(this.state.selectionMode && this.state.selectedSongs.length > 0, () => html`
                     <div class="selection-bar">
-                        <span class="selection-count">${this.state.selectedSongs.length}</span>
+                        <span class="selection-count">${this.state.selectedSongs.length} selected</span>
                         <div class="selection-actions">
                             <button class="selection-btn" on-click="selectAll">All</button>
                             <button class="selection-btn" on-click="clearSelection">None</button>
                             <button class="selection-btn" on-click="handleAddSelectedToQueue">Queue</button>
                             <button class="selection-btn" on-click="downloadSelected"
                                     disabled="${this.state.isDownloadingSelection}">
-                                ${this.state.isDownloadingSelection ? '...' : 'DL'}
+                                ${this.state.isDownloadingSelection ? 'Downloading…' : 'Download'}
                             </button>
                             <button class="selection-btn primary" on-click="openPlaylistPicker">
                                 Playlist
@@ -2003,7 +2003,7 @@ export class BrowsePage extends Component {
                                         <button class="playlist-option"
                                                 on-click="${() => this.addSelectedToPlaylist(playlist.id)}"
                                                 disabled="${this.state.addingToPlaylist}">
-                                            <span class="playlist-icon">📋</span>
+                                            <i class="mi mi-playlist"></i>
                                             <span class="playlist-name">${playlist.name}</span>
                                             <span class="playlist-count">${playlist.song_count} songs</span>
                                         </button>
@@ -2038,8 +2038,7 @@ export class BrowsePage extends Component {
         }
 
         .browse-page {
-            padding: 1rem;
-            max-width: 800px;
+            max-width: var(--page-max);
             margin: 0 auto;
         }
 
@@ -2059,34 +2058,30 @@ export class BrowsePage extends Component {
 
         /* View Tabs */
         .view-tabs {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.5rem;
-            margin-bottom: 1rem;
+            margin: 1rem 0;
         }
 
         .tab {
-            flex: 1 1 auto;
-            min-width: 0;
-            padding: 0.5rem 0.75rem;
-            background: var(--surface-100, #242424);
-            border: 1px solid var(--surface-300, #404040);
+            flex: 1;
+            padding: 0.5rem 0.875rem;
+            border: none;
             border-radius: 8px;
-            cursor: pointer;
-            font-size: 0.8125rem;
-            color: var(--text-primary, #e0e0e0);
-            transition: background 0.2s;
+            background: none;
+            color: var(--text-secondary);
+            font-size: 0.875rem;
+            font-weight: 500;
             white-space: nowrap;
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
         }
 
         .tab:hover {
-            background: var(--surface-200, #2d2d2d);
+            color: var(--text-primary);
         }
 
         .tab.active {
-            background: var(--selected-bg, #1e3a5f);
-            border-color: var(--primary-400, #42a5f5);
-            color: var(--primary-300, #64b5f6);
+            background: var(--surface-300);
+            color: var(--text-primary);
         }
 
         /* Breadcrumbs */
@@ -2094,20 +2089,26 @@ export class BrowsePage extends Component {
             display: flex;
             flex-wrap: wrap;
             align-items: center;
-            gap: 0.25rem;
-            margin-bottom: 1rem;
-            padding: 0.5rem;
-            background: var(--surface-100, #242424);
-            border-radius: 8px;
+            margin: 0 0 0.75rem -0.5rem;
+            font-size: 0.875rem;
+        }
+
+        .breadcrumbs[hidden] {
+            display: none;
+        }
+
+        .crumb-item:last-child .crumb-btn {
+            color: var(--text-primary);
+            font-weight: 600;
         }
 
         .crumb-btn {
             background: none;
             border: none;
             cursor: pointer;
-            color: var(--primary-400, #42a5f5);
-            padding: 0.25rem 0.5rem;
-            border-radius: 4px;
+            color: var(--text-secondary);
+            padding: 0.375rem 0.5rem;
+            border-radius: 6px;
         }
 
         .crumb-btn:hover {
@@ -2115,8 +2116,8 @@ export class BrowsePage extends Component {
         }
 
         .crumb-sep {
-            color: var(--text-muted, #707070);
-            margin: 0 0.25rem;
+            color: var(--text-muted);
+            font-size: 0.75rem;
         }
 
         /* Actions */
@@ -2197,18 +2198,19 @@ export class BrowsePage extends Component {
 
         .filter-input {
             width: 100%;
-            padding: 0.5rem 2rem 0.5rem 0.75rem;
-            border: 1px solid var(--surface-300, #404040);
-            border-radius: 6px;
-            background: var(--surface-100, #242424);
-            color: var(--text-primary, #e0e0e0);
+            height: 38px;
+            padding: 0 2.25rem 0 0.75rem;
+            border: 1px solid transparent;
+            border-radius: 8px;
+            background: var(--surface-100);
+            color: var(--text-primary);
             font-size: 0.875rem;
             box-sizing: border-box;
         }
 
         .filter-input:focus {
             outline: none;
-            border-color: var(--primary-500, #2196f3);
+            border-color: var(--primary-400);
         }
 
         .filter-input::placeholder {
@@ -2255,8 +2257,6 @@ export class BrowsePage extends Component {
 
         /* Items Container - spacer for windowed rendering */
         .items-container {
-            border-radius: 8px;
-            background: var(--surface-50, #1a1a1a);
             /* CSS containment hints for scroll performance */
             contain: layout style;
         }
@@ -2277,12 +2277,12 @@ export class BrowsePage extends Component {
             display: flex;
             align-items: center;
             gap: 0.75rem;
-            padding: 0 1rem;
+            padding: 0 0.5rem;
             height: 52px;  /* Must match itemHeight in JS */
             box-sizing: border-box;
-            background: var(--surface-50, #1a1a1a);
+            border-radius: 8px;
             cursor: pointer;
-            transition: background 0.2s;
+            transition: background 0.15s;
             /* Strict containment for individual items */
             contain: layout style;
         }
@@ -2297,12 +2297,26 @@ export class BrowsePage extends Component {
         }
 
         .item:hover {
-            background: var(--surface-100, #242424);
+            background: var(--surface-100);
         }
 
         .item-icon {
-            font-size: 1.5rem;
-            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex: none;
+            width: 38px;
+            height: 38px;
+        }
+
+        .item-icon:not(.cover) {
+            border-radius: 8px;
+            background: var(--surface-100);
+            color: var(--text-secondary);
+        }
+
+        .item:hover .item-icon:not(.cover) {
+            background: var(--surface-200);
         }
 
         .item-info {
@@ -2326,27 +2340,29 @@ export class BrowsePage extends Component {
         }
 
         .item-subtitle {
-            font-size: 0.75rem;
-            color: var(--text-secondary, #a0a0a0);
+            margin-top: 1px;
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
 
         .item-action {
-            background: var(--surface-200, #2d2d2d);
-            border: none;
-            border-radius: 50%;
-            width: 32px;
-            height: 32px;
-            cursor: pointer;
-            font-size: 1.25rem;
             display: flex;
             align-items: center;
             justify-content: center;
+            flex: none;
+            width: 36px;
+            height: 36px;
+            border: none;
+            border-radius: 8px;
+            background: none;
+            color: var(--text-secondary);
+            font-size: 1rem;
+            cursor: pointer;
             opacity: 0;
-            transition: opacity 0.2s, background 0.2s;
-            color: var(--text-primary, #e0e0e0);
+            transition: opacity 0.15s, background 0.15s, color 0.15s;
         }
 
         .item:hover .item-action {
@@ -2354,7 +2370,8 @@ export class BrowsePage extends Component {
         }
 
         .item-action:hover {
-            background: var(--selected-bg, #1e3a5f);
+            background: var(--surface-300);
+            color: var(--text-primary);
         }
 
         /* Infinite scroll sentinel */
@@ -2378,15 +2395,21 @@ export class BrowsePage extends Component {
         /* Sort & Selection Toggles */
         .sort-toggle,
         .select-toggle {
-            background: var(--surface-200, #2d2d2d);
-            border: 1px solid var(--surface-300, #404040);
-            border-radius: 4px;
-            padding: 0.375rem 0.625rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.375rem;
+            min-width: 38px;
+            height: 38px;
+            padding: 0 0.625rem;
+            background: var(--surface-100);
+            border: none;
+            border-radius: 8px;
             cursor: pointer;
-            color: var(--text-secondary, #a0a0a0);
+            color: var(--text-secondary);
             font-size: 0.875rem;
             font-weight: 500;
-            transition: all 0.15s;
+            transition: background 0.15s, color 0.15s;
         }
 
         .sort-toggle:hover,
@@ -2397,9 +2420,8 @@ export class BrowsePage extends Component {
 
         .sort-toggle.active,
         .select-toggle.active {
-            background: var(--primary-600, #0052a3);
-            border-color: var(--primary-500, #0066cc);
-            color: white;
+            background: var(--primary-900);
+            color: var(--primary-300);
         }
 
         .select-checkbox {
@@ -2419,18 +2441,18 @@ export class BrowsePage extends Component {
 
         .selection-bar {
             position: fixed;
-            bottom: 80px;
+            bottom: calc(var(--dock-h) + 1rem);
             left: 50%;
             transform: translateX(-50%);
-            background: var(--surface-100, #242424);
-            border: 1px solid var(--surface-300, #404040);
-            border-radius: 8px;
-            padding: 0.75rem 1rem;
             display: flex;
             align-items: center;
             gap: 1rem;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+            padding: 0.625rem 0.625rem 0.625rem 1.125rem;
+            background: var(--surface-200);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-pop);
             z-index: 100;
+            max-width: calc(100% - 1rem);
         }
 
         .selection-count {
@@ -2447,29 +2469,29 @@ export class BrowsePage extends Component {
         }
 
         .selection-btn {
-            background: var(--surface-200, #2d2d2d);
-            border: 1px solid var(--surface-300, #404040);
-            border-radius: 4px;
-            padding: 0.375rem 0.75rem;
+            height: 36px;
+            padding: 0 0.875rem;
+            background: var(--surface-300);
+            border: none;
+            border-radius: 8px;
+            color: var(--text-primary);
             cursor: pointer;
-            color: var(--text-primary, #e0e0e0);
             font-size: 0.875rem;
-            transition: all 0.15s;
+            font-weight: 500;
             white-space: nowrap;
+            transition: background 0.15s;
         }
 
         .selection-btn:hover {
-            background: var(--surface-300, #404040);
+            background: var(--surface-400);
         }
 
         .selection-btn.primary {
-            background: var(--primary-500, #0066cc);
-            border-color: var(--primary-500, #0066cc);
-            color: white;
+            background: var(--primary-500);
         }
 
         .selection-btn.primary:hover {
-            background: var(--primary-400, #3399ff);
+            background: var(--primary-600);
         }
 
         /* Playlist Picker */
@@ -2538,10 +2560,6 @@ export class BrowsePage extends Component {
                 -webkit-user-select: none;
             }
 
-            .browse-page {
-                padding: 0.5rem;
-            }
-
             .item-action {
                 opacity: 1;
             }
@@ -2551,10 +2569,11 @@ export class BrowsePage extends Component {
             }
 
             .selection-bar {
-                left: 0.5rem;
-                right: 0.5rem;
-                transform: none;
-                bottom: 70px;
+                flex-direction: column;
+                align-items: stretch;
+                gap: 0.5rem;
+                width: calc(100% - 1rem);
+                padding: 0.75rem;
             }
 
             /* Selection mode on mobile - hide checkbox but show selection via border */
@@ -2569,6 +2588,63 @@ export class BrowsePage extends Component {
             .item.selected {
                 border-left: 3px solid var(--primary-500, #2196f3);
                 background: var(--selected-bg, #1e3a5f);
+            }
+        }
+
+        @media (max-width: 767px) {
+            /* The tabs say where you are; keep the height for the list */
+            .page-title {
+                display: none;
+            }
+
+            .view-tabs {
+                margin-top: 0;
+            }
+
+            .tab {
+                padding: 0.625rem 0.25rem;
+            }
+
+            .actions {
+                flex-wrap: nowrap;
+                gap: 0.375rem;
+            }
+
+            .actions cl-button:first-child {
+                flex: 1;
+            }
+
+            .actions cl-button:first-child .cl-button {
+                width: 100%;
+            }
+
+            .actions cl-button:not(:first-child) .act-label {
+                display: none;
+            }
+
+            .actions .cl-button {
+                padding: 8px 12px;
+            }
+
+            .item {
+                padding: 0 0.25rem;
+            }
+
+            .item-action {
+                width: 44px;
+                height: 44px;
+            }
+        }
+
+        @media (max-width: 767px) {
+            .selection-actions {
+                flex-wrap: nowrap;
+                gap: 0.375rem;
+            }
+
+            .selection-btn {
+                flex: 1 1 auto;
+                padding: 0 0.5rem;
             }
         }
     `

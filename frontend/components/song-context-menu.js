@@ -105,7 +105,9 @@ export class SongContextMenu extends Component {
     mounted() {
         // Close on click outside - use capture to intercept before other handlers
         this._handleOutsideClick = (e) => {
-            if (this.state.isVisible && !this.contains(e.target)) {
+            // The phone backdrop is inside this element but counts as outside the menu
+            const inMenu = this.contains(e.target) && !e.target.closest('.menu-backdrop');
+            if (this.state.isVisible && !inMenu) {
                 // Stop the click from reaching other elements to prevent unintended actions
                 e.stopPropagation();
                 this.hide();
@@ -570,6 +572,7 @@ export class SongContextMenu extends Component {
         const hasFolder = !isFolder && (song.virtual_file || song.file);
 
         return html`
+            <div class="menu-backdrop"></div>
             <div class="context-menu" style="left: ${x}px; top: ${y}px;">
                 <div class="menu-header">
                     <div class="song-title">${displayTitle}</div>
@@ -581,12 +584,12 @@ export class SongContextMenu extends Component {
                 ${when(isFolder, () => html`
                     <!-- Folder-specific menu items -->
                     <button class="menu-item" on-click="handleFolderPlayNow" disabled="${isAddingToQueue}">
-                        <span class="icon">▶</span>
+                        <i class="mi mi-play icon"></i>
                         <span class="label">${isAddingToQueue ? 'Loading...' : 'Play All'}</span>
                     </button>
 
                     <button class="menu-item" on-click="handleFolderAddToQueue" disabled="${isAddingToQueue}">
-                        <span class="icon">+</span>
+                        <i class="mi mi-plus icon"></i>
                         <span class="label">Add All to Queue</span>
                     </button>
 
@@ -594,9 +597,9 @@ export class SongContextMenu extends Component {
 
                     <div class="menu-item-with-submenu" ref="playlistMenuItem">
                         <button class="menu-item has-submenu" on-click="togglePlaylistSubmenu">
-                            <span class="icon">♪</span>
+                            <i class="mi mi-list-plus icon"></i>
                             <span class="label">Add All to Playlist</span>
-                            <span class="arrow">▶</span>
+                            <i class="mi mi-chev-right arrow"></i>
                         </button>
                     </div>
 
@@ -615,45 +618,45 @@ export class SongContextMenu extends Component {
                 `, () => html`
                     <!-- Song-specific menu items -->
                     <button class="menu-item" on-click="handlePlayNow">
-                        <span class="icon">▶</span>
+                        <i class="mi mi-play icon"></i>
                         <span class="label">Play Now</span>
                     </button>
 
                     <button class="menu-item" on-click="handleAddToQueue">
-                        <span class="icon">+</span>
+                        <i class="mi mi-plus icon"></i>
                         <span class="label">Add to Queue</span>
                     </button>
 
                     ${when(this.isSongFavorite(),
                         html`<button class="menu-item" on-click="handleToggleFavorite">
-                            <span class="icon">🤍</span>
+                            <i class="mi mi-heart-fill icon"></i>
                             <span class="label">Remove Favorite</span>
                         </button>`,
                         html`<button class="menu-item" on-click="handleToggleFavorite">
-                            <span class="icon">❤️</span>
+                            <i class="mi mi-heart icon"></i>
                             <span class="label">Add to Favorites</span>
                         </button>`
                     )}
 
                     ${when(this.state.aiAvailable, html`
                         <button class="menu-item" on-click="handleFindSimilar">
-                            <span class="icon">🎵</span>
+                            <i class="mi mi-sparkle icon"></i>
                             <span class="label">Find Similar</span>
                         </button>
                     `)}
 
                     ${when(this.isSongOffline(),
                         html`<button class="menu-item" on-click="handleRemoveDownload">
-                            <span class="icon">🗑</span>
+                            <i class="mi mi-trash icon"></i>
                             <span class="label">Remove Download</span>
                         </button>`,
                         () => when(this.canDownloadSong(),
                             html`<button class="menu-item" on-click="handleDownloadOffline" disabled="${this.state.isDownloading}">
-                                <span class="icon">⬇</span>
+                                <i class="mi mi-download icon"></i>
                                 <span class="label">${this.state.isDownloading ? 'Downloading...' : 'Download for Offline'}</span>
                             </button>`,
                             html`<button class="menu-item disabled" disabled title="Requires server transcoding">
-                                <span class="icon">⬇</span>
+                                <i class="mi mi-download icon"></i>
                                 <span class="label">Cannot Download</span>
                             </button>`
                         )
@@ -663,9 +666,9 @@ export class SongContextMenu extends Component {
 
                     <div class="menu-item-with-submenu" ref="playlistMenuItem">
                         <button class="menu-item has-submenu" on-click="togglePlaylistSubmenu">
-                            <span class="icon">♪</span>
+                            <i class="mi mi-list-plus icon"></i>
                             <span class="label">Add to Playlist</span>
-                            <span class="arrow">▶</span>
+                            <i class="mi mi-chev-right arrow"></i>
                         </button>
                     </div>
 
@@ -686,49 +689,49 @@ export class SongContextMenu extends Component {
 
                     ${when(song.artist, html`
                         <button class="menu-item" on-click="handleGoToArtist">
-                            <span class="icon">👤</span>
+                            <i class="mi mi-user icon"></i>
                             <span class="label">Go to Artist</span>
                         </button>
                     `)}
 
                     ${when(song.album_artist && song.album_artist !== song.artist, html`
                         <button class="menu-item" on-click="handleGoToAlbumArtist">
-                            <span class="icon">👥</span>
+                            <i class="mi mi-user icon"></i>
                             <span class="label">Go to Album Artist</span>
                         </button>
                     `)}
 
                     ${when(song.composer, html`
                         <button class="menu-item" on-click="handleGoToComposer">
-                            <span class="icon">✍️</span>
+                            <i class="mi mi-edit icon"></i>
                             <span class="label">Go to Composer</span>
                         </button>
                     `)}
 
                     ${when(song.album, html`
                         <button class="menu-item" on-click="handleGoToAlbum">
-                            <span class="icon">💿</span>
+                            <i class="mi mi-disc icon"></i>
                             <span class="label">Go to Album</span>
                         </button>
                     `)}
 
                     ${when(song.genre, html`
                         <button class="menu-item" on-click="handleGoToGenre">
-                            <span class="icon">🎼</span>
+                            <i class="mi mi-tag icon"></i>
                             <span class="label">Go to Genre</span>
                         </button>
                     `)}
 
                     ${when(song.category, html`
                         <button class="menu-item" on-click="handleGoToCategory">
-                            <span class="icon">📂</span>
+                            <i class="mi mi-grid icon"></i>
                             <span class="label">Go to Category</span>
                         </button>
                     `)}
 
                     ${when(hasFolder, html`
                         <button class="menu-item" on-click="handleGoToFolder">
-                            <span class="icon">📁</span>
+                            <i class="mi mi-folder icon"></i>
                             <span class="label">Go to Folder</span>
                         </button>
                     `)}
@@ -736,7 +739,7 @@ export class SongContextMenu extends Component {
                     <hr class="separator">
 
                     <button class="menu-item" on-click="handleShowInfo">
-                        <span class="icon">ℹ️</span>
+                        <i class="mi mi-info icon"></i>
                         <span class="label">Info...</span>
                     </button>
                 `)}
@@ -756,13 +759,17 @@ export class SongContextMenu extends Component {
         .context-menu {
             pointer-events: auto;
             position: fixed;
-            min-width: 200px;
-            background: var(--surface-100, #1e1e1e);
-            border: 1px solid var(--surface-300, #404040);
-            border-radius: 8px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
-            padding: 4px 0;
+            min-width: 220px;
+            background: var(--surface-100);
+            border: 1px solid var(--surface-300);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-pop);
+            padding: 4px;
             overflow: visible;
+        }
+
+        .menu-backdrop {
+            display: none;
         }
 
         .context-menu.hidden {
@@ -794,24 +801,24 @@ export class SongContextMenu extends Component {
         }
 
         .separator {
-            margin: 4px 0;
+            margin: 4px 8px;
             border: none;
-            border-top: 1px solid var(--surface-300, #404040);
+            border-top: 1px solid var(--surface-300);
         }
 
         .menu-item {
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 12px;
             width: 100%;
-            padding: 8px 12px;
+            padding: 8px 10px;
             background: none;
             border: none;
+            border-radius: 6px;
             cursor: pointer;
             font-size: 0.875rem;
-            color: var(--text-primary, #e0e0e0);
+            color: var(--text-primary);
             text-align: left;
-            transition: background 0.15s;
         }
 
         .menu-item:hover:not(:disabled) {
@@ -825,9 +832,7 @@ export class SongContextMenu extends Component {
         }
 
         .menu-item .icon {
-            width: 18px;
-            text-align: center;
-            opacity: 0.7;
+            color: var(--text-secondary);
         }
 
         .menu-item .label {
@@ -835,8 +840,8 @@ export class SongContextMenu extends Component {
         }
 
         .menu-item .arrow {
-            font-size: 0.625rem;
-            opacity: 0.5;
+            font-size: 0.75rem;
+            color: var(--text-muted);
         }
 
         .menu-item-with-submenu {
@@ -893,6 +898,55 @@ export class SongContextMenu extends Component {
 
         .submenu-item:only-child {
             border-radius: 5px;
+        }
+
+        /* Phone: a sheet at the thumb instead of a popup at the finger. The inline position is
+           computed for the popup, hence !important. */
+        @media (max-width: 767px) {
+            .menu-backdrop {
+                display: block;
+                position: fixed;
+                inset: 0;
+                background: rgba(0, 0, 0, 0.6);
+                pointer-events: auto;
+            }
+
+            .context-menu {
+                left: 0 !important;
+                right: 0;
+                top: auto !important;
+                bottom: 0;
+                max-height: 85vh;
+                overflow-y: auto;
+                padding: 0.5rem 0.5rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
+                border: none;
+                border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+            }
+
+            .song-title,
+            .song-artist {
+                max-width: none;
+            }
+
+            .menu-item {
+                min-height: 44px;
+                font-size: 0.9375rem;
+            }
+
+            .submenu {
+                left: 0.5rem !important;
+                right: 0.5rem;
+                top: auto !important;
+                bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+                max-width: none;
+                max-height: 60vh;
+                background: var(--surface-200);
+            }
+
+            .submenu-item {
+                min-height: 44px;
+                font-size: 0.9375rem;
+            }
         }
     `
 }

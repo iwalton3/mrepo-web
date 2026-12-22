@@ -61,7 +61,7 @@ export default defineComponent('login-page', {
             <div class="login-container">
                 <div class="login-card">
                     <div class="login-header">
-                        <span class="login-icon">🎵</span>
+                        <i class="mi mi-disc login-icon"></i>
                         <h1>${setupRequired ? 'Welcome to mrepo' : 'Sign In'}</h1>
                         ${when(setupRequired, html`
                             <p class="setup-subtitle">Create your admin account to get started</p>
@@ -129,7 +129,6 @@ export default defineComponent('login-page', {
             justify-content: center;
             min-height: 100%;
             padding: 1rem;
-            background: var(--shell-bg, #0d0d0d);
         }
 
         .login-card {
@@ -147,8 +146,8 @@ export default defineComponent('login-page', {
         }
 
         .login-icon {
-            font-size: 3rem;
-            display: block;
+            font-size: 2.5rem;
+            color: var(--primary-400);
             margin-bottom: 1rem;
         }
 
@@ -207,6 +206,11 @@ export default defineComponent('login-page', {
 
         cl-button {
             margin-top: 0.5rem;
+        }
+
+        cl-button .cl-button {
+            width: 100%;
+            min-height: 46px;
         }
     `
 });

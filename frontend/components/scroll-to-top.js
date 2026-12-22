@@ -72,32 +72,26 @@ export class ScrollToTop extends Component {
 
         .scroll-to-top-btn {
             position: fixed;
-            bottom: 24px;
-            right: 24px;
-            width: 48px;
-            height: 48px;
+            bottom: calc(var(--dock-h) + 16px);
+            right: 20px;
+            width: 40px;
+            height: 40px;
             border-radius: 50%;
-            background: var(--primary-500, #0066cc);
-            color: white;
+            background: var(--surface-300);
+            color: var(--text-primary);
             border: none;
             cursor: pointer;
             display: flex;
             align-items: center;
             justify-content: center;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-            transition: all 0.2s ease;
-            z-index: 1000;
+            box-shadow: var(--shadow-pop);
+            transition: background 0.15s;
+            z-index: 90;
             animation: fadeIn 0.2s ease-out;
         }
 
         .scroll-to-top-btn:hover {
-            background: var(--primary-400, #3399ff);
-            transform: translateY(-2px);
-            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
-        }
-
-        .scroll-to-top-btn:active {
-            transform: translateY(0);
+            background: var(--surface-400);
         }
 
         @keyframes fadeIn {
@@ -111,19 +105,6 @@ export class ScrollToTop extends Component {
             }
         }
 
-        @media (max-width: 767px) {
-            .scroll-to-top-btn {
-                bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-                right: 12px;
-                width: 40px;
-                height: 40px;
-            }
-
-            .scroll-to-top-btn svg {
-                width: 20px;
-                height: 20px;
-            }
-        }
     `
 }
 

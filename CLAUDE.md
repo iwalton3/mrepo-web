@@ -58,6 +58,14 @@ Zero-dependency reactive framework. **[frontend/lib/FRAMEWORK.md](frontend/lib/F
 - Use `untracked()` for large arrays to avoid performance issues
 - Array `.sort()` and `.reverse()` are safe (made atomic automatically)
 
+## Look and Layout
+
+- `frontend/theme.css` - colour tokens, icons, styling of the vendored `cl-*` controls (never edit `componentlib/` for looks)
+- Icons are `<i class="mi mi-play"></i>` (names in `theme.css`), not emoji
+- `frontend/components/music-shell.js` - sidebar / tablet rail / phone tabs, and the docked player
+- `position: fixed` bars sit above the player: `bottom: calc(var(--dock-h) + 1rem)`
+- `tests/e2e/layout.e2e.js` checks every page at phone, tablet and desktop widths
+
 ## Database
 
 SQLite with WAL mode. Migrations run automatically on startup (`db.py:_run_migrations`).

@@ -4,13 +4,12 @@
  * Main application shell with responsive layout and routing.
  */
 
-import { defineComponent, html, when, each, Component } from 'vdx/framework.js';
+import { defineComponent, html, Component } from 'vdx/framework.js';
 import { enableRouting, getRouter } from 'vdx/router.js';
 import { auth, playlists as playlistsApi } from './offline/offline-api.js';
-import { player, playerStore } from './stores/player-store.js';
 import { initializeOfflineStore } from './offline/offline-store.js';
 import { profile } from '#profile';
-import 'vdxui/layout/shell.js';
+import './components/music-shell.js';
 import 'vdxui/overlay/toast.js';
 
 // Import pages (lazy loaded). Deployment-specific pages (login, admin) are NOT
@@ -28,12 +27,7 @@ const loadEQ = () => import('./pages/eq-page.js');
 const loadLoopSong = () => import('./pages/loopsong-page.js');
 const loadNotFound = () => import('./pages/not-found-page.js');
 
-// Import mini player
-import './components/mini-player.js';
-
 export class MusicApp extends Component {
-    static stores = { player: playerStore }
-
     constructor(props) {
         super(props);
 
@@ -41,64 +35,28 @@ export class MusicApp extends Component {
             user: null,
             authenticated: false,
             isAdmin: false,
+            // tab: label on the phone tab bar; items without one go in its "More" sheet
             menuItems: [
-                {
-                    key: 'now-playing',
-                    label: 'Now Playing',
-                    icon: '▶️',
-                    route: '/'
-                },
-                {
-                    key: 'visualizer',
-                    label: 'Visualizer',
-                    icon: '🌈',
-                    route: '/visualizer/'
-                },
-                {
-                    key: 'browse',
-                    label: 'Browse',
-                    icon: '📁',
-                    route: '/browse/'
-                },
-                {
-                    key: 'search',
-                    label: 'Search',
-                    icon: '🔍',
-                    route: '/search/'
-                },
-                {
-                    key: 'radio',
-                    label: 'Radio',
-                    icon: '📻',
-                    route: '/radio/'
-                },
-                {
-                    key: 'playlists',
-                    label: 'Playlists',
-                    icon: '📋',
-                    route: '/playlists/'
-                },
-                {
-                    key: 'history',
-                    label: 'History',
-                    icon: '🕐',
-                    route: '/history/'
-                },
-                {
-                    key: 'eq',
-                    label: 'Equalizer',
-                    icon: '🎛️',
-                    route: '/eq/'
-                },
-                {
-                    key: 'settings',
-                    label: 'Settings',
-                    icon: '⚙️',
-                    route: '/settings/'
-                }
+                { key: 'now-playing', label: 'Now Playing', icon: 'disc', route: '/', tab: 'Playing' },
+                { key: 'search', label: 'Search', icon: 'search', route: '/search/', tab: 'Search' },
+                { key: 'browse', label: 'Browse', icon: 'library', route: '/browse/', tab: 'Browse' },
+                { key: 'playlists', label: 'Playlists', icon: 'playlist', route: '/playlists/', tab: 'Playlists' },
+                { key: 'radio', label: 'Radio', icon: 'radio', route: '/radio/' },
+                { key: 'history', label: 'History', icon: 'history', route: '/history/' },
+                { key: 'visualizer', label: 'Visualizer', icon: 'wave', route: '/visualizer/', group: 'Sound' },
+                { key: 'eq', label: 'Equalizer', icon: 'eq', route: '/eq/', group: 'Sound' },
+                { key: 'settings', label: 'Settings', icon: 'settings', route: '/settings/', group: 'System' }
             ],
-            activeItem: 'now-playing'
+            route: '/'
         };
+    }
+
+    // Null on pages that are not in the menu (login, loopsong, 404)
+    get activeItem() {
+        const route = this.state.route;
+        const item = this.state.menuItems.find(i =>
+            i.route === '/' ? route === '/' : route.startsWith(i.route));
+        return item ? item.key : null;
     }
 
     async mounted() {
@@ -120,8 +78,8 @@ export class MusicApp extends Component {
         this._setupRouting();
 
         // Set initial active item based on hash
-        this._updateActiveFromHash();
-        window.addEventListener('hashchange', () => this._updateActiveFromHash());
+        this._updateRoute();
+        window.addEventListener('hashchange', this._updateRoute);
 
         // Check authentication AFTER routing is live. This only populates the
         // user badge/admin menu and warms the playlist/favorites cache - pages
@@ -154,8 +112,9 @@ export class MusicApp extends Component {
                     items.splice(settingsIndex, 0, {
                         key: 'admin',
                         label: 'Admin',
-                        icon: '🔧',
-                        route: '/admin/'
+                        icon: 'shield',
+                        route: '/admin/',
+                        group: 'System'
                     });
                     this.state.menuItems = items;
                 }
@@ -281,18 +240,12 @@ export class MusicApp extends Component {
         });
     }
 
-    _updateActiveFromHash() {
-        const hash = window.location.hash || '#/';
-        // Sort by route length descending to match most specific route first
-        const sortedItems = [...this.state.menuItems].sort(
-            (a, b) => b.route.length - a.route.length
-        );
-        for (const item of sortedItems) {
-            if (hash.startsWith('#' + item.route)) {
-                this.state.activeItem = item.key;
-                break;
-            }
-        }
+    _updateRoute() {
+        this.state.route = (window.location.hash.slice(1) || '/').split('?')[0];
+    }
+
+    unmounted() {
+        window.removeEventListener('hashchange', this._updateRoute);
     }
 
     async handleLogout() {
@@ -314,46 +267,27 @@ export class MusicApp extends Component {
         const item = this.state.menuItems.find(m => m.key === key);
         if (item?.route) {
             window.location.hash = item.route;
-            this.state.activeItem = key;
         }
     }
 
-    formatTime(seconds) {
-        if (!seconds || isNaN(seconds)) return '0:00';
-        const mins = Math.floor(seconds / 60);
-        const secs = Math.floor(seconds % 60);
-        return `${mins}:${secs.toString().padStart(2, '0')}`;
-    }
-
     template() {
-        const currentSong = this.stores.player.currentSong;
+        const active = this.activeItem;
 
         return html`
-            <cl-shell
-                title="Music"
-                subtitle="${currentSong ? currentSong.title : ''}"
+            <music-shell
                 menuItems="${this.state.menuItems}"
-                activeItem="${this.state.activeItem}"
-                sidebarWidth="240px"
+                activeItem="${active}"
+                user="${this.state.user}"
+                authenticated="${this.state.authenticated}"
+                loginUrl="${profile.auth.loginUrl}"
+                canLogout="${!!profile.auth.supportsLogout}"
+                immersive="${active === 'now-playing' || active === 'visualizer'}"
+                on-logout="handleLogout"
                 on-change="handleActiveItemChange">
-
-                <div slot="topbar" class="topbar-content">
-                    ${when(this.state.authenticated,
-                        () => html`<span class="user-badge">${this.state.user}</span>${when(profile.auth.supportsLogout,
-                            html`<button class="logout-btn" on-click="handleLogout" title="Log out">Logout</button>`
-                        )}`,
-                        html`<a href="${profile.auth.loginUrl}" class="login-link">Login</a>`
-                    )}
-                </div>
-
-                <div slot="sidebarFooter">
-                    <mini-player></mini-player>
-                </div>
-
-                <div class="router-wrapper">
+                <div class="router-wrapper ${active === 'now-playing' || active === 'visualizer' ? 'immersive' : ''}">
                     <router-outlet></router-outlet>
                 </div>
-            </cl-shell>
+            </music-shell>
 
             <cl-toast position="top-right"></cl-toast>
         `;
@@ -364,58 +298,16 @@ export class MusicApp extends Component {
             display: block;
             height: 100%;
             width: 100%;
-            background: var(--shell-bg, #0d0d0d);
-            color: var(--text-primary, #e0e0e0);
-        }
-
-        .topbar-content {
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-        }
-
-        .user-badge {
-            background: var(--surface-300, #404040);
-            color: var(--text-primary, #e0e0e0);
-            padding: 0.25rem 0.75rem;
-            border-radius: 1rem;
-            font-size: 0.875rem;
-        }
-
-        .login-link {
-            color: var(--primary-400, #42a5f5);
-            text-decoration: none;
-        }
-
-        .login-link:hover {
-            text-decoration: underline;
-        }
-
-        .logout-btn {
-            background: none;
-            border: 1px solid var(--surface-300, #404040);
-            color: var(--text-secondary, #a0a0a0);
-            padding: 0.25rem 0.75rem;
-            border-radius: 1rem;
-            font-size: 0.875rem;
-            cursor: pointer;
-        }
-
-        .logout-btn:hover {
-            color: var(--text-primary, #e0e0e0);
-            border-color: var(--text-secondary, #a0a0a0);
-        }
-
-        .sidebar-footer {
-            padding: 0.5rem;
-            border-top: 1px solid var(--surface-300, #404040);
-            background: var(--sidebar-bg, #1a1a1a);
+            background: var(--shell-bg);
+            color: var(--text-primary);
         }
 
         .router-wrapper {
             height: 100%;
             overflow: auto;
-            background: var(--shell-bg, #0d0d0d);
+            --page-pad-bottom: 2rem;
+            padding: 1.25rem 1rem var(--page-pad-bottom);
+            background: var(--shell-bg);
             /* This is the app's scroll container, and pages windowed with
                createWindowing replace batches of rows inside it. Chrome's
                scroll anchoring (notably on Android) compensates for replaced
@@ -426,9 +318,14 @@ export class MusicApp extends Component {
             overflow-anchor: none;
         }
 
+        .router-wrapper.immersive {
+            padding: 0;
+        }
+
         @media (max-width: 767px) {
-            .sidebar-footer {
-                padding: 0.25rem;
+            .router-wrapper {
+                --page-pad-bottom: 1.5rem;
+                padding: 0.75rem 0.5rem var(--page-pad-bottom);
             }
         }
     `

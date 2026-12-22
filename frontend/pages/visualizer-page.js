@@ -69,13 +69,6 @@ export class VisualizerPage extends Component {
     }
 
     async mounted() {
-        // Remove shell padding for fullscreen visualizer
-        this._shell = this.closest('cl-shell');
-        if (this._shell) {
-            this._shell.style.setProperty('--shell-content-padding', '0');
-            this._shell.style.setProperty('--shell-content-padding-bottom', '0');
-        }
-
         // Register removable listeners BEFORE the first await so navigating away
         // mid-mount can't register them post-unmount and leak them permanently
         // (unmounted() removes each of these symmetrically).
@@ -111,12 +104,6 @@ export class VisualizerPage extends Component {
 
     unmounted() {
         this._stopRenderLoop();
-
-        // Restore shell padding
-        if (this._shell) {
-            this._shell.style.removeProperty('--shell-content-padding');
-            this._shell.style.removeProperty('--shell-content-padding-bottom');
-        }
 
         if (this._resizeHandler) {
             window.removeEventListener('resize', this._resizeHandler);
@@ -770,8 +757,8 @@ export class VisualizerPage extends Component {
             playBtn.title = isPlaying ? 'Pause' : 'Play';
             // Update icon
             const iconHtml = isPlaying
-                ? '<span class="pause-icon"></span>'
-                : '<span class="play-icon"></span>';
+                ? '<i class="mi mi-pause"></i>'
+                : '<i class="mi mi-play"></i>';
             if (playBtn.innerHTML !== iconHtml) {
                 playBtn.innerHTML = iconHtml;
             }
@@ -865,7 +852,7 @@ export class VisualizerPage extends Component {
 
                 ${when(error, () => html`
                     <div class="error-overlay">
-                        <div class="error-icon">⚠️</div>
+                        <div class="error-icon"><i class="mi mi-warn"></i></div>
                         <h2>Visualizer Unavailable</h2>
                         <p>${error}</p>
                         <p class="error-hint">Try using a browser with WebGL support.</p>
@@ -884,7 +871,7 @@ export class VisualizerPage extends Component {
                         <div class="preset-menu" on-click="${(e) => e.stopPropagation()}">
                             <div class="preset-header">
                                 <h3>Select Preset</h3>
-                                <button class="close-btn" on-click="${() => this.state.showPresetMenu = false}">×</button>
+                                <button class="close-btn" on-click="${() => this.state.showPresetMenu = false}"><i class="mi mi-x"></i></button>
                             </div>
                             <div class="preset-options">
                                 <div class="preset-option-row">
@@ -926,25 +913,25 @@ export class VisualizerPage extends Component {
                         <!-- Mode selector dropdown -->
                         <div class="mode-dropdown">
                             <button class="toolbar-btn" on-click="${() => this.state.showModeMenu = !this.state.showModeMenu}" title="Visualizer mode">
-                                ${mode === 'butterchurn' ? '🎆' : mode === 'spectrogram' ? '📊' : mode === 'waveform' ? '〰️' : '⚡'}
+                                <i class="mi mi-${mode === 'butterchurn' ? 'sparkle' : mode === 'spectrogram' ? 'grid' : mode === 'waveform' ? 'wave' : 'layers'}"></i>
                             </button>
                             ${when(showModeMenu, () => html`
                                 <div class="mode-menu" on-click-outside-stop="closeModeMenu">
                                     <button class="mode-item ${mode === 'butterchurn' ? 'active' : ''}"
                                             on-click="${() => this.setMode('butterchurn')}">
-                                        <span>🎆</span> Milkdrop
+                                        <i class="mi mi-sparkle"></i> Milkdrop
                                     </button>
                                     <button class="mode-item ${mode === 'spectrogram' ? 'active' : ''}"
                                             on-click="${() => this.setMode('spectrogram')}">
-                                        <span>📊</span> Spectrogram
+                                        <i class="mi mi-grid"></i> Spectrogram
                                     </button>
                                     <button class="mode-item ${mode === 'waveform' ? 'active' : ''}"
                                             on-click="${() => this.setMode('waveform')}">
-                                        <span>〰️</span> Waveform
+                                        <i class="mi mi-wave"></i> Waveform
                                     </button>
                                     <button class="mode-item ${mode === 'both' ? 'active' : ''}"
                                             on-click="${() => this.setMode('both')}">
-                                        <span>⚡</span> Both
+                                        <i class="mi mi-layers"></i> Both
                                     </button>
                                 </div>
                             `)}
@@ -953,10 +940,10 @@ export class VisualizerPage extends Component {
                         <!-- Butterchurn preset controls (only show in butterchurn mode) -->
                         ${when(mode === 'butterchurn', () => html`
                             <button class="toolbar-btn" on-click="togglePresetMenu" title="Change preset">
-                                🎨
+                                <i class="mi mi-palette"></i>
                             </button>
                             <button class="toolbar-btn" on-click="${() => this._randomPreset()}" title="Random preset">
-                                🎲
+                                <i class="mi mi-dice"></i>
                             </button>
                             <span class="preset-name" title="${currentPreset}">${currentPreset || 'No preset'}</span>
                         `)}
@@ -964,13 +951,13 @@ export class VisualizerPage extends Component {
 
                     <div class="toolbar-center">
                         <button class="ctrl-btn" on-click="handlePrevious" title="Previous">
-                            <span class="icon">⏮</span>
+                            <i class="mi mi-prev"></i>
                         </button>
                         <button class="ctrl-btn play-btn" on-click="handlePlayPause" title="${isPlaying ? 'Pause' : 'Play'}">
-                            ${isPlaying ? html`<span class="pause-icon"></span>` : html`<span class="play-icon"></span>`}
+                            <i class="mi ${isPlaying ? 'mi-pause' : 'mi-play'}"></i>
                         </button>
                         <button class="ctrl-btn" on-click="handleNext" title="Next">
-                            <span class="icon">⏭</span>
+                            <i class="mi mi-next"></i>
                         </button>
                     </div>
 
@@ -980,7 +967,7 @@ export class VisualizerPage extends Component {
                             <span class="song-time">0:00 / 0:00</span>
                         </div>
                         <button class="toolbar-btn" on-click="toggleFullscreen" title="${isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}">
-                            ${isFullscreen ? '⛶' : '⛶'}
+                            <i class="mi mi-fullscreen"></i>
                         </button>
                     </div>
                 </div>
@@ -1096,7 +1083,7 @@ export class VisualizerPage extends Component {
         }
 
         .preset-menu {
-            background: #1a1a1a;
+            background: var(--surface-50);
             border-radius: 8px;
             width: 90%;
             max-width: 500px;
@@ -1161,7 +1148,7 @@ export class VisualizerPage extends Component {
         .pack-option input[type="checkbox"] {
             width: 16px;
             height: 16px;
-            accent-color: #2a4a6a;
+            accent-color: var(--primary-500);
         }
 
         .preset-packs {
@@ -1218,12 +1205,12 @@ export class VisualizerPage extends Component {
         }
 
         .preset-item:hover {
-            background: #333;
+            background: var(--surface-200);
         }
 
         .preset-item.active {
-            background: #2a4a6a;
-            color: #fff;
+            background: var(--primary-900);
+            color: var(--primary-200);
         }
 
         /* Mode Dropdown */
@@ -1236,7 +1223,7 @@ export class VisualizerPage extends Component {
             bottom: 100%;
             left: 0;
             margin-bottom: 8px;
-            background: #1a1a1a;
+            background: var(--surface-50);
             border: 1px solid #333;
             border-radius: 8px;
             padding: 4px;
@@ -1261,13 +1248,13 @@ export class VisualizerPage extends Component {
         }
 
         .mode-item:hover {
-            background: #333;
+            background: var(--surface-200);
             color: #fff;
         }
 
         .mode-item.active {
-            background: #2a4a6a;
-            color: #fff;
+            background: var(--primary-900);
+            color: var(--primary-200);
         }
 
         .mode-item span {
@@ -1306,14 +1293,14 @@ export class VisualizerPage extends Component {
         }
 
         .toolbar-btn {
-            background: rgba(255, 255, 255, 0.1);
+            background: none;
             border: none;
-            color: #fff;
+            color: var(--text-secondary);
             width: 40px;
             height: 40px;
             border-radius: 50%;
             cursor: pointer;
-            font-size: 1.25rem;
+            font-size: 1.0625rem;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -1321,72 +1308,38 @@ export class VisualizerPage extends Component {
         }
 
         .toolbar-btn:hover {
-            background: rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.12);
+            color: #fff;
         }
 
         .ctrl-btn {
-            background: var(--surface-200, #2d2d2d);
-            border: 1px solid var(--surface-300, #404040);
+            background: none;
+            border: none;
+            color: var(--text-secondary);
             cursor: pointer;
-            width: 44px;
-            height: 44px;
+            width: 40px;
+            height: 40px;
             border-radius: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
-            transition: all 0.15s ease;
-        }
-
-        /* Make prev/next emoji icons white */
-        .ctrl-btn .icon {
-            line-height: 1;
-            filter: brightness(0) invert(1);
+            font-size: 1.0625rem;
         }
 
         .ctrl-btn:hover {
-            background: var(--surface-300, #404040);
-            border-color: var(--surface-400, #505050);
-        }
-
-        .ctrl-btn:active {
-            transform: scale(0.95);
+            background: rgba(255, 255, 255, 0.12);
+            color: #fff;
         }
 
         .ctrl-btn.play-btn {
-            width: 52px;
-            height: 52px;
-            background: var(--primary-500, #0066cc);
-            border-color: var(--primary-500, #0066cc);
+            width: 44px;
+            height: 44px;
+            background: var(--text-primary);
+            color: var(--shell-bg);
         }
 
         .ctrl-btn.play-btn:hover {
-            background: var(--primary-400, #3399ff);
-            border-color: var(--primary-400, #3399ff);
-        }
-
-        /* CSS play triangle */
-        .play-icon {
-            width: 0;
-            height: 0;
-            border-style: solid;
-            border-width: 9px 0 9px 15px;
-            border-color: transparent transparent transparent white;
-            margin-left: 4px;
-        }
-
-        /* CSS pause bars */
-        .pause-icon {
-            display: flex;
-            gap: 4px;
-        }
-
-        .pause-icon::before,
-        .pause-icon::after {
-            content: '';
-            width: 5px;
-            height: 18px;
-            background: white;
-            border-radius: 1px;
+            background: #fff;
         }
 
         .preset-name {

@@ -35,7 +35,7 @@ export class NotFoundPage extends Component {
         return html`
             <div class="not-found-page">
                 <div class="not-found-card">
-                    <div class="not-found-icon">🔍</div>
+                    <div class="not-found-icon"><i class="mi mi-search"></i></div>
                     <h1>Page not found</h1>
                     <p class="not-found-path">${this.state.attemptedPath}</p>
                     <p class="not-found-hint">
@@ -63,15 +63,13 @@ export class NotFoundPage extends Component {
         .not-found-card {
             text-align: center;
             max-width: 480px;
-            padding: 2rem;
-            background: var(--surface-100, #242424);
-            border: 1px solid var(--surface-200, #2d2d2d);
-            border-radius: 8px;
         }
 
         .not-found-icon {
             font-size: 2.5rem;
-            margin-bottom: 0.5rem;
+            line-height: 1;
+            margin-bottom: 1rem;
+            color: var(--surface-400);
         }
 
         h1 {
@@ -100,7 +98,8 @@ export class NotFoundPage extends Component {
             background: var(--primary-500, #2196f3);
             color: #fff;
             text-decoration: none;
-            border-radius: 4px;
+            border-radius: 8px;
+            font-weight: 600;
         }
 
         .not-found-home:hover {

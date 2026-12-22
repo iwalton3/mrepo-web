@@ -17,6 +17,7 @@ import { player } from '../stores/player-store.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum } from '../components/song-context-menu.js';
 import '../components/scroll-to-top.js';
 import 'vdxui/button/button.js';
+import { coverStyle } from '../components/cover.js';
 import 'vdxui/overlay/dialog.js';
 import 'vdxui/misc/spinner.js';
 
@@ -448,6 +449,7 @@ export class HistoryPage extends Component {
                      on-click="${() => this.handleItemClick(item)}"
                      on-contextmenu="${(e) => this.handleItemContextMenu(item, e)}">
                     <span class="history-num">${index + 1}</span>
+                    <span class="cover" style="${coverStyle(item)}"></span>
                     <div class="history-info">
                         <div class="song-title">${this.getDisplayTitle(item)}</div>
                         <div class="song-meta">
@@ -478,6 +480,7 @@ export class HistoryPage extends Component {
                      on-click="${() => this.handleItemClick(item)}"
                      on-contextmenu="${(e) => this.handleItemContextMenu(item, e)}">
                     <span class="play-count-badge">${item.play_count}</span>
+                    <span class="cover" style="${coverStyle(item)}"></span>
                     <div class="history-info">
                         <div class="song-title">${this.getDisplayTitle(item)}</div>
                         <div class="song-meta">
@@ -507,7 +510,7 @@ export class HistoryPage extends Component {
 
         return html`
             <div class="history-page">
-                <h1>History</h1>
+                <h1 class="page-title">History</h1>
 
                 ${when(!isAuthenticated, html`
                     <div class="auth-prompt">
@@ -674,15 +677,12 @@ export class HistoryPage extends Component {
         }
 
         .history-page {
-            padding: 1rem;
-            max-width: 800px;
+            max-width: var(--page-max);
             margin: 0 auto;
         }
 
         h1 {
             margin: 0 0 1rem;
-            font-size: 1.5rem;
-            color: var(--text-primary, #e0e0e0);
         }
 
         .auth-prompt,
@@ -705,29 +705,32 @@ export class HistoryPage extends Component {
 
         .view-toggle {
             display: flex;
-            background: var(--surface-100, #242424);
-            border-radius: 6px;
-            padding: 4px;
+            gap: 2px;
+            padding: 3px;
+            background: var(--surface-100);
+            border-radius: var(--radius);
         }
 
         .view-toggle button {
-            padding: 0.5rem 0.75rem;
+            padding: 0.5rem 0.875rem;
             border: none;
-            border-radius: 4px;
-            background: transparent;
-            color: var(--text-secondary, #a0a0a0);
-            cursor: pointer;
+            border-radius: 8px;
+            background: none;
+            color: var(--text-secondary);
             font-size: 0.875rem;
-            transition: background 0.2s, color 0.2s;
+            font-weight: 500;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
         }
 
         .view-toggle button:hover {
-            background: var(--surface-200, #2d2d2d);
+            color: var(--text-primary);
         }
 
         .view-toggle button.active {
-            background: var(--primary-600, #2563eb);
-            color: white;
+            background: var(--surface-300);
+            color: var(--text-primary);
         }
 
         .date-filter select {
@@ -741,14 +744,16 @@ export class HistoryPage extends Component {
         }
 
         .skip-filter {
-            padding: 0.5rem 0.75rem;
-            background: var(--surface-100, #242424);
-            border: 1px solid var(--surface-300, #404040);
-            border-radius: 6px;
-            color: var(--text-secondary, #a0a0a0);
+            height: 38px;
+            padding: 0 0.875rem;
+            background: var(--surface-100);
+            border: none;
+            border-radius: 8px;
+            color: var(--text-secondary);
             font-size: 0.875rem;
+            font-weight: 500;
             cursor: pointer;
-            transition: background 0.2s, color 0.2s;
+            transition: background 0.15s, color 0.15s;
         }
 
         .skip-filter:hover {
@@ -756,9 +761,8 @@ export class HistoryPage extends Component {
         }
 
         .skip-filter.active {
-            background: var(--primary-600, #2563eb);
-            color: white;
-            border-color: var(--primary-600, #2563eb);
+            background: var(--primary-900);
+            color: var(--primary-300);
         }
 
         .custom-dates {
@@ -834,10 +838,10 @@ export class HistoryPage extends Component {
             display: flex;
             align-items: center;
             gap: 0.75rem;
-            padding: 0 0.75rem;
+            padding: 0 0.5rem;
             height: 52px;
             cursor: pointer;
-            border-radius: 6px;
+            border-radius: 8px;
             transition: background 0.15s;
         }
 
@@ -850,20 +854,21 @@ export class HistoryPage extends Component {
         }
 
         .history-num {
-            min-width: 2rem;
-            color: var(--text-secondary, #a0a0a0);
-            font-size: 0.875rem;
+            min-width: 1.75rem;
+            color: var(--text-muted);
+            font-size: 0.8125rem;
+            font-variant-numeric: tabular-nums;
             text-align: right;
         }
 
         .play-count-badge {
-            background: var(--primary-600, #2563eb);
-            color: white;
-            border-radius: 12px;
-            padding: 0.125rem 0.5rem;
-            font-size: 0.75rem;
-            font-weight: 600;
             min-width: 2rem;
+            padding: 0.125rem 0.5rem;
+            border-radius: 12px;
+            background: var(--surface-200);
+            color: var(--text-primary);
+            font-size: 0.8125rem;
+            font-weight: 600;
             text-align: center;
         }
 
@@ -901,10 +906,11 @@ export class HistoryPage extends Component {
 
         .history-meta {
             display: flex;
-            gap: 0.5rem;
+            gap: 0.75rem;
             align-items: center;
-            font-size: 0.75rem;
-            color: var(--text-secondary, #a0a0a0);
+            font-size: 0.8125rem;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-muted);
             flex-shrink: 0;
         }
 
@@ -918,12 +924,11 @@ export class HistoryPage extends Component {
         }
 
         .skipped-badge {
-            background: var(--warning-100, #fef3c7);
-            color: var(--warning-800, #92400e);
             padding: 0.125rem 0.375rem;
             border-radius: 4px;
-            font-size: 0.6875rem;
-            font-weight: 500;
+            background: var(--surface-200);
+            color: var(--text-secondary);
+            font-size: 0.75rem;
         }
 
         /* Loading & Empty States */
@@ -946,31 +951,34 @@ export class HistoryPage extends Component {
 
         .playlist-mode-toggle {
             display: flex;
-            background: var(--surface-100, #242424);
-            border-radius: 6px;
-            padding: 4px;
+            gap: 2px;
+            padding: 3px;
+            background: var(--surface-100);
+            border-radius: var(--radius);
             margin-bottom: 1rem;
         }
 
         .playlist-mode-toggle button {
             flex: 1;
-            padding: 0.5rem 0.75rem;
+            padding: 0.5rem 0.875rem;
             border: none;
-            border-radius: 4px;
-            background: transparent;
-            color: var(--text-secondary, #a0a0a0);
-            cursor: pointer;
+            border-radius: 8px;
+            background: none;
+            color: var(--text-secondary);
             font-size: 0.875rem;
-            transition: background 0.2s, color 0.2s;
+            font-weight: 500;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
         }
 
         .playlist-mode-toggle button:hover {
-            background: var(--surface-200, #2d2d2d);
+            color: var(--text-primary);
         }
 
         .playlist-mode-toggle button.active {
-            background: var(--primary-600, #2563eb);
-            color: white;
+            background: var(--surface-300);
+            color: var(--text-primary);
         }
 
         .new-playlist-form,
@@ -1047,6 +1055,25 @@ export class HistoryPage extends Component {
             .batch-actions {
                 flex-wrap: wrap;
                 gap: 0.5rem;
+            }
+        }
+
+        @media (max-width: 767px) {
+            .history-num,
+            .history-meta .duration {
+                display: none;
+            }
+
+            .history-item {
+                padding: 0 0.25rem;
+            }
+
+            .history-toolbar .view-toggle {
+                width: 100%;
+            }
+
+            .history-toolbar .view-toggle button {
+                flex: 1;
             }
         }
     `

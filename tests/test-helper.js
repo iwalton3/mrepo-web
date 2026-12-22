@@ -274,7 +274,7 @@ class TestHelper {
         }
 
         // Wait for app to fully load with authenticated state
-        await this.page.waitForSelector('cl-shell', { timeout: 10000 });
+        await this.page.waitForSelector('music-shell', { timeout: 10000 });
 
         // Wait for user-badge to confirm login (indicates authenticated)
         try {

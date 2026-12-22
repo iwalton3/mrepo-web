@@ -95,7 +95,7 @@ export class OfflineIndicator extends Component {
         if (isOffline) {
             return html`
                 <span class="offline-indicator available" title="Available offline">
-                    <span class="icon">✓</span>
+                    <i class="mi mi-check"></i>
                 </span>
             `;
         }
@@ -104,7 +104,7 @@ export class OfflineIndicator extends Component {
         if (shouldShowOfflineWarnings()) {
             return html`
                 <span class="offline-indicator unavailable" title="Not available offline">
-                    <span class="icon">☁</span>
+                    <i class="mi mi-offline"></i>
                 </span>
             `;
         }

@@ -171,7 +171,7 @@ export class PlaylistDownloadBtn extends Component {
                         <span class="progress-song">${progress.currentSongName}</span>
                     </div>
                     <button class="cancel-btn" on-click="handleCancel" title="Cancel download">
-                        ✕
+                        <i class="mi mi-x"></i>
                     </button>
                 </div>
             `;
@@ -181,17 +181,17 @@ export class PlaylistDownloadBtn extends Component {
                 content = html`
                     <div class="download-btn offline full">
                         <cl-button severity="success">
-                            ✓ Offline (${formatBytes(storageSize)})
+                            <i class="mi mi-check"></i> Offline (${formatBytes(storageSize)})
                         </cl-button>
                         <cl-button severity="secondary"
                                    on-click="handleDownload"
                                    title="Sync playlist - download new songs">
-                            🔄 Sync
+                            <i class="mi mi-refresh"></i> Sync
                         </cl-button>
                         <cl-button severity="danger"
                                    on-click="handleDelete"
                                    disabled="${isDeleting}">
-                            ${isDeleting ? 'Removing...' : '🗑 Remove'}
+                            <i class="mi mi-trash"></i> ${isDeleting ? 'Removing...' : 'Remove'}
                         </cl-button>
                     </div>
                 `;
@@ -199,7 +199,7 @@ export class PlaylistDownloadBtn extends Component {
                 // Compact variant - indicator only
                 content = html`
                     <div class="download-btn offline">
-                        <span class="offline-badge" title="Available offline (${formatBytes(storageSize)})">✓</span>
+                        <span class="offline-badge" title="Available offline (${formatBytes(storageSize)})"><i class="mi mi-check"></i></span>
                     </div>
                 `;
             }
@@ -207,8 +207,8 @@ export class PlaylistDownloadBtn extends Component {
             // Not offline - show download button (full variant only)
             content = html`
                 <div class="download-btn full">
-                    <cl-button severity="secondary" on-click="handleDownload">
-                        ⬇ Download Offline
+                    <cl-button severity="secondary" on-click="handleDownload" title="Download Offline">
+                        <i class="mi mi-download"></i><span class="act-label">Download</span>
                     </cl-button>
                     ${when(downloadError, html`
                         <span class="error-msg" title="${downloadError}">!</span>

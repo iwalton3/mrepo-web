@@ -20,6 +20,7 @@ import offlineStore, { shouldUseOffline } from '../offline/offline-store.js';
 import eqPresetsStore from '../stores/eq-presets-store.js';
 import { setBiquadQ } from '../stores/biquad-q.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum, navigateToCategory, navigateToGenre, navigateToFolder } from '../components/song-context-menu.js';
+import { coverStyle } from '../components/cover.js';
 import '../components/scroll-to-top.js';
 import 'vdxui/form/slider.js';
 import 'vdxui/button/button.js';
@@ -141,13 +142,6 @@ export class NowPlayingPage extends Component {
     }
 
     async mounted() {
-        // Remove shell padding for full-height queue view
-        this._shell = this.closest('cl-shell');
-        if (this._shell) {
-            this._shell.style.setProperty('--shell-content-padding', '0');
-            this._shell.style.setProperty('--shell-content-padding-bottom', '0');
-        }
-
         // Track last queue interaction time
         this._lastQueueInteraction = 0;
         // Track last known queue index for song change detection
@@ -221,12 +215,6 @@ export class NowPlayingPage extends Component {
     }
 
     unmounted() {
-        // Restore shell padding
-        if (this._shell) {
-            this._shell.style.removeProperty('--shell-content-padding');
-            this._shell.style.removeProperty('--shell-content-padding-bottom');
-        }
-
         // Tear down the windowing controller (owns its own passive scroll +
         // resize listeners for range math)
         if (this._win) {
@@ -526,10 +514,10 @@ export class NowPlayingPage extends Component {
      */
     getPlaybackModeIcon() {
         switch (this.getPlaybackMode()) {
-            case 'shuffle': return '🔀';
-            case 'repeat': return '🔁';
-            case 'repeat-one': return '🔂';
-            default: return '➡️';
+            case 'shuffle': return 'shuffle';
+            case 'repeat': return 'repeat';
+            case 'repeat-one': return 'repeat-one';
+            default: return 'arrow-right';
         }
     }
 
@@ -1268,7 +1256,7 @@ export class NowPlayingPage extends Component {
                     if (!queueLoaded) {
                         return html`
                             <div class="empty-state">
-                                <div class="empty-icon">⏳</div>
+                                <div class="empty-icon"><i class="mi mi-spin"></i></div>
                                 <h2>Loading Queue…</h2>
                                 <p>Fetching your queue…</p>
                             </div>
@@ -1279,7 +1267,7 @@ export class NowPlayingPage extends Component {
                     if (rawQueueLength > 0) {
                         return html`
                             <div class="empty-state">
-                                <div class="empty-icon">📶</div>
+                                <div class="empty-icon"><i class="mi mi-offline"></i></div>
                                 <h2>Nothing Available Offline</h2>
                                 <p>${rawQueueLength} song${rawQueueLength === 1 ? '' : 's'} in queue — none are downloaded for offline playback</p>
                                 <div class="empty-actions">
@@ -1293,7 +1281,7 @@ export class NowPlayingPage extends Component {
                     // Genuinely empty queue - original CTA
                     return html`
                         <div class="empty-state">
-                            <div class="empty-icon">${this.stores.player.tempQueueMode ? '♻️' : '🎵'}</div>
+                            <div class="empty-icon"><i class="mi ${this.stores.player.tempQueueMode ? 'mi-layers' : 'mi-disc'}"></i></div>
                             <h2>${this.stores.player.tempQueueMode ? 'Temp Queue Empty' : 'No Songs in Queue'}</h2>
                             <p>${this.stores.player.tempQueueMode
                                 ? 'Browse your library to add songs, or exit temp queue to restore your synced queue'
@@ -1322,20 +1310,20 @@ export class NowPlayingPage extends Component {
                 ${when(visibleQueueLength > 0, () => html`
                     <!-- Queue Header -->
                         <div class="queue-header">
-                            <h3>📋 <span class="queue-title">${this.stores.player.tempQueueMode ? 'Temp Queue' : 'Queue'}</span><span class="queue-title-short">${this.stores.player.tempQueueMode ? 'Temp' : 'Queue'}</span> (${visibleQueueLength})</h3>
+                            <h3><span class="queue-title">${this.stores.player.tempQueueMode ? 'Temp Queue' : 'Queue'}</span><span class="queue-title-short">${this.stores.player.tempQueueMode ? 'Temp' : 'Queue'}</span> <span class="queue-count">${visibleQueueLength}</span></h3>
                             <div class="queue-actions">
                                 <button class="queue-action-btn temp-queue ${this.stores.player.tempQueueMode ? 'active' : ''}"
                                         on-click="handleToggleTempQueue"
                                         title="${this.stores.player.tempQueueMode ? 'Exit temp queue (restore synced queue)' : 'Enter temp queue (local-only queue)'}">
-                                    ♻️<span class="btn-label">${this.stores.player.tempQueueMode ? 'Exit Temp' : 'Temp'}</span>
+                                    <i class="mi mi-layers"></i><span class="btn-label">${this.stores.player.tempQueueMode ? 'Exit Temp' : 'Temp'}</span>
                                 </button>
                                 ${when(scaEnabled,
-                                    () => html`<button class="queue-action-btn stop-radio" on-click="handleStopRadio" title="Stop Radio">⏹<span class="btn-label">Stop Radio</span></button>${when(this.stores.player.aiRadioAvailable, () => html`<button class="queue-action-btn ai-toggle ${this.stores.player.aiRadioEnabled ? 'active' : ''}" on-click="handleToggleAiRadio" title="${this.stores.player.aiRadioEnabled ? 'AI Radio: ON (uses similarity)' : 'AI Radio: OFF (random selection)'}">🤖<span class="btn-label">${this.stores.player.aiRadioEnabled ? 'AI' : 'AI Off'}</span></button>`)}`,
-                                    () => html`<button class="queue-action-btn" on-click="handleStartRadio" title="Start Radio">📻<span class="btn-label">Radio</span></button>`
+                                    () => html`<button class="queue-action-btn stop-radio" on-click="handleStopRadio" title="Stop Radio"><i class="mi mi-stop"></i><span class="btn-label">Stop Radio</span></button>${when(this.stores.player.aiRadioAvailable, () => html`<button class="queue-action-btn ai-toggle ${this.stores.player.aiRadioEnabled ? 'active' : ''}" on-click="handleToggleAiRadio" title="${this.stores.player.aiRadioEnabled ? 'AI Radio: ON (uses similarity)' : 'AI Radio: OFF (random selection)'}"><i class="mi mi-sparkle"></i><span class="btn-label">${this.stores.player.aiRadioEnabled ? 'AI' : 'AI Off'}</span></button>`)}`,
+                                    () => html`<button class="queue-action-btn" on-click="handleStartRadio" title="Start Radio"><i class="mi mi-radio"></i><span class="btn-label">Radio</span></button>`
                                 )}
                                 <div class="sort-dropdown">
                                     <button class="queue-action-btn" on-click="toggleSortMenu" title="Sort Queue" disabled="${this.state.isSorting}">
-                                        ${this.state.isSorting ? '⏳' : '↕️'}<span class="btn-label">Sort</span>
+                                        <i class="mi ${this.state.isSorting ? 'mi-spin' : 'mi-sort'}"></i><span class="btn-label">Sort</span>
                                     </button>
                                     ${when(this.state.showSortMenu, () => html`
                                         <div class="sort-menu" on-click-outside-stop="closeSortMenu">
@@ -1346,19 +1334,19 @@ export class NowPlayingPage extends Component {
                                             <button class="sort-option" on-click="${() => this.handleSortQueue('year')}">Year (Oldest)</button>
                                             <button class="sort-option" on-click="${() => this.handleSortQueue('year', 'desc')}">Year (Newest)</button>
                                             <button class="sort-option" on-click="${() => this.handleSortQueue('duration')}">Duration (Short)</button>
-                                            <button class="sort-option" on-click="${() => this.handleSortQueue('random')}">🔀 Shuffle</button>
+                                            <button class="sort-option" on-click="${() => this.handleSortQueue('random')}">Shuffle</button>
                                         </div>
                                     `)}
                                 </div>
-                                <button class="queue-action-btn" on-click="handleShowSaveDialog" title="Save as Playlist">💾<span class="btn-label">Save</span></button>
+                                <button class="queue-action-btn" on-click="handleShowSaveDialog" title="Save as Playlist"><i class="mi mi-list-plus"></i><span class="btn-label">Save</span></button>
                                 ${when(this.state.aiEnabled, () => html`
                                 <button class="queue-action-btn extend" on-click="showExtendQueueDialog"
                                         title="${shouldUseOffline() ? 'Requires online' : 'Extend queue with similar songs using AI'}"
-                                        disabled="${shouldUseOffline()}">✨<span class="btn-label">Extend</span></button>
+                                        disabled="${shouldUseOffline()}"><i class="mi mi-sparkle"></i><span class="btn-label">Extend</span></button>
                                 `)}
-                                <button class="queue-action-btn clear" on-click="handleClearQueue" title="Clear Queue">🗑<span class="btn-label">Clear</span></button>
+                                <button class="queue-action-btn clear" on-click="handleClearQueue" title="Clear Queue"><i class="mi mi-trash"></i><span class="btn-label">Clear</span></button>
                                 <button class="queue-action-btn select ${this.state.selectionMode ? 'active' : ''}" on-click="toggleSelectionMode" title="${this.state.selectionMode ? 'Exit selection mode' : 'Select multiple items'}">
-                                    ☑<span class="btn-label">${this.state.selectionMode ? 'Done' : 'Select'}</span>
+                                    <i class="mi mi-select"></i><span class="btn-label">${this.state.selectionMode ? 'Done' : 'Select'}</span>
                                 </button>
                             </div>
                         </div>
@@ -1393,9 +1381,10 @@ export class NowPlayingPage extends Component {
                                         <span class="drag-handle" title="Drag to reorder"
                                               on-touchstart="${(e) => g.handleTouchStart(index, e)}"
                                               on-touchmove="${(e) => g.handleTouchMove(e)}"
-                                              on-touchend="${(e) => g.handleTouchEnd(e)}">⋮⋮</span>
+                                              on-touchend="${(e) => g.handleTouchEnd(e)}"><i class="mi mi-grip"></i></span>
                                     `)}
                                     <span class="queue-index">${index + 1}</span>
+                                    <span class="cover" style="${coverStyle(item)}"></span>
                                     <div class="queue-info">
                                         <div class="queue-title">${item.track_number ? html`<span class="track-number">${String(item.track_number).padStart(2, '0')}</span>` : ''}${this.getDisplayTitle(item)}</div>
                                         <div class="queue-meta">
@@ -1405,8 +1394,10 @@ export class NowPlayingPage extends Component {
                                             )}
                                         </div>
                                     </div>
+                                    <span class="queue-album">${item.album || ''}</span>
+                                    <span class="queue-duration">${item.duration_seconds ? this.formatTime(item.duration_seconds) : ''}</span>
                                     <div class="queue-item-actions">
-                                        <button class="queue-remove" on-click="${(e) => this.handleRemoveFromQueue(index, e)}" title="Remove">✕</button>
+                                        <button class="queue-remove" on-click="${(e) => this.handleRemoveFromQueue(index, e)}" title="Remove" aria-label="Remove from queue"><i class="mi mi-x"></i></button>
                                     </div>
                                 </div>
                             `}, ({ item, index }) => {
@@ -1452,6 +1443,20 @@ export class NowPlayingPage extends Component {
                 <!-- Bottom Control Bar (outside scroll wrapper so it's always visible) -->
                 ${when(visibleQueueLength > 0, () => html`
                     <div class="bottom-bar">
+                        <div class="np-song">
+                            <span class="cover" style="${coverStyle(song)}"></span>
+                            <div class="np-text">
+                                <div class="np-title">${song ? this.getDisplayTitle(song) : 'Nothing playing'}</div>
+                                <div class="np-artist">${song ? (song.artist || 'Unknown') : 'Pick a song from the queue'}</div>
+                            </div>
+                            <button class="ctrl-btn sm fav-btn ${this.isFavorite() ? 'active' : ''}"
+                                    on-click="toggleFavorite"
+                                    aria-label="Favorite"
+                                    title="${this.isFavorite() ? 'Remove from Favorites' : 'Add to Favorites'}">
+                                <i class="mi ${this.isFavorite() ? 'mi-heart-fill' : 'mi-heart'}"></i>
+                            </button>
+                        </div>
+
                         <!-- Row 1: Progress (isolated to prevent queue re-renders on time updates) -->
                         ${contain(() => html`
                             <div class="progress-row">
@@ -1474,49 +1479,44 @@ export class NowPlayingPage extends Component {
                                     <button class="ctrl-btn sm ${this.getPlaybackMode() !== 'default' ? 'active' : ''}"
                                             on-click="togglePlaybackModeMenu"
                                             title="Playback: ${this.getPlaybackModeTitle()}">
-                                        <span class="icon">${this.getPlaybackModeIcon()}</span>
+                                        <i class="mi mi-${this.getPlaybackModeIcon()}"></i>
                                     </button>
                                     ${when(this.state.showPlaybackModeMenu, () => html`
                                         <div class="playback-mode-menu" on-click-outside-stop="closePlaybackModeMenu">
                                             <button class="mode-option ${this.getPlaybackMode() === 'default' ? 'active' : ''}"
                                                     on-click="${() => this.setPlaybackMode('default')}">
-                                                <span class="mode-icon">➡️</span>
+                                                <i class="mi mi-arrow-right mode-icon"></i>
                                                 <span class="mode-label">Default</span>
                                             </button>
                                             <button class="mode-option ${this.getPlaybackMode() === 'shuffle' ? 'active' : ''}"
                                                     on-click="${() => this.setPlaybackMode('shuffle')}">
-                                                <span class="mode-icon">🔀</span>
+                                                <i class="mi mi-shuffle mode-icon"></i>
                                                 <span class="mode-label">Shuffle</span>
                                             </button>
                                             <button class="mode-option ${this.getPlaybackMode() === 'repeat' ? 'active' : ''}"
                                                     on-click="${() => this.setPlaybackMode('repeat')}">
-                                                <span class="mode-icon">🔁</span>
+                                                <i class="mi mi-repeat mode-icon"></i>
                                                 <span class="mode-label">Repeat All</span>
                                             </button>
                                             <button class="mode-option ${this.getPlaybackMode() === 'repeat-one' ? 'active' : ''}"
                                                     on-click="${() => this.setPlaybackMode('repeat-one')}">
-                                                <span class="mode-icon">🔂</span>
+                                                <i class="mi mi-repeat-one mode-icon"></i>
                                                 <span class="mode-label">Repeat One</span>
                                             </button>
                                         </div>
                                     `)}
                                 </div>
-                                <button class="ctrl-btn sm ${this.isFavorite() ? 'active' : ''}"
-                                        on-click="toggleFavorite"
-                                        title="${this.isFavorite() ? 'Remove from Favorites' : 'Add to Favorites'}">
-                                    <span class="icon">${this.isFavorite() ? '❤️' : '🤍'}</span>
-                                </button>
                             </div>
 
                             <div class="controls-center">
                                 <button class="ctrl-btn" on-click="handlePrevious" title="Previous">
-                                    <span class="icon">⏮</span>
+                                    <i class="mi mi-prev"></i>
                                 </button>
                                 <button class="ctrl-btn play-btn ${isLoading ? 'loading' : ''}" on-click="handlePlayPause" title="${isPlaying ? 'Pause' : 'Play'}">
-                                    ${isLoading ? html`<span class="icon">⏳</span>` : (isPlaying ? html`<span class="pause-icon"></span>` : html`<span class="play-icon"></span>`)}
+                                    <i class="mi ${isLoading ? 'mi-spin' : (isPlaying ? 'mi-pause' : 'mi-play')}"></i>
                                 </button>
                                 <button class="ctrl-btn" on-click="${() => scaEnabled ? player.skip() : player.next()}" title="${scaEnabled ? 'Skip' : 'Next'}">
-                                    <span class="icon">⏭</span>
+                                    <i class="mi mi-next"></i>
                                 </button>
                             </div>
 
@@ -1524,7 +1524,7 @@ export class NowPlayingPage extends Component {
                                 <!-- EQ Dropdown -->
                                 <div class="eq-dropdown">
                                     <button class="ctrl-btn sm eq-btn ${eqEnabled ? 'eq-active' : ''}" on-click="toggleEQMenu" title="Equalizer">
-                                        <span class="icon">🎛️</span>
+                                        <i class="mi mi-eq"></i>
                                     </button>
                                     ${when(showEQMenu, () => html`
                                         <div class="eq-menu" on-click-outside-stop="closeEQMenu">
@@ -1549,14 +1549,14 @@ export class NowPlayingPage extends Component {
                                 <!-- Volume Dropdown -->
                                 <div class="volume-dropdown">
                                     <button class="ctrl-btn sm volume-btn" on-click="toggleVolumePopup" title="Volume">
-                                        ${muted ? '🔇' : (volume > 50 ? '🔊' : (volume > 0 ? '🔉' : '🔈'))}
+                                        <i class="mi ${muted || volume === 0 ? 'mi-mute' : (volume > 50 ? 'mi-volume' : 'mi-volume-low')}"></i>
                                     </button>
                                     ${when(showVolumePopup, () => html`
                                         <div class="volume-menu" on-click-outside-stop="closeVolumePopup">
                                             <div class="volume-header">
                                                 <span>Volume</span>
                                                 <button class="mute-btn" on-click="handleToggleMute" title="${muted ? 'Unmute' : 'Mute'}">
-                                                    ${muted ? '🔇' : '🔊'}
+                                                    <i class="mi ${muted ? 'mi-mute' : 'mi-volume'}"></i>
                                                 </button>
                                             </div>
                                             <input type="range"
@@ -1631,7 +1631,7 @@ export class NowPlayingPage extends Component {
                             <div class="playlist-list">
                                 ${each(this.state.userPlaylists, playlist => html`
                                     <button class="playlist-item" on-click="${() => this.addToPlaylist(playlist.id)}" disabled="${this.state.addingToPlaylist}">
-                                        <span class="playlist-icon">${playlist.name === FAVORITES_PLAYLIST_NAME ? '❤️' : '📋'}</span>
+                                        <i class="mi ${playlist.name === FAVORITES_PLAYLIST_NAME ? 'mi-heart-fill' : 'mi-playlist'} playlist-icon"></i>
                                         <span class="playlist-name">${playlist.name}</span>
                                     </button>
                                 `)}
@@ -1669,7 +1669,6 @@ export class NowPlayingPage extends Component {
             flex-direction: column;
             flex: 1;
             min-height: 0; /* Allow flex child to shrink */
-            background: var(--surface-50, #1a1a1a);
             overflow: hidden;
             position: relative;
         }
@@ -1699,9 +1698,10 @@ export class NowPlayingPage extends Component {
         }
 
         .empty-icon {
-            font-size: 4rem;
-            margin-bottom: 1rem;
-            opacity: 0.6;
+            font-size: 2.75rem;
+            line-height: 1;
+            margin-bottom: 1.25rem;
+            color: var(--surface-400);
         }
 
         .empty-state h2 {
@@ -1727,9 +1727,12 @@ export class NowPlayingPage extends Component {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 0.75rem 1rem;
-            background: var(--surface-100, #242424);
-            border-bottom: 1px solid var(--surface-300, #404040);
+            gap: 0.5rem;
+            height: 48px;  /* headerHeight in the scroll math */
+            box-sizing: border-box;
+            padding: 0 0.75rem 0 1rem;
+            background: var(--shell-bg);
+            border-bottom: 1px solid var(--border-color);
             position: sticky;
             top: 0;
             z-index: 10;
@@ -1737,9 +1740,10 @@ export class NowPlayingPage extends Component {
 
         .queue-header h3 {
             margin: 0;
-            font-size: 0.875rem;
-            font-weight: 500;
-            color: var(--text-secondary, #a0a0a0);
+            font-size: 1rem;
+            font-weight: 700;
+            white-space: nowrap;
+            color: var(--text-primary);
         }
 
         .queue-header .queue-title-short {
@@ -1748,22 +1752,28 @@ export class NowPlayingPage extends Component {
 
         .queue-actions {
             display: flex;
-            gap: 0.5rem;
+            gap: 0.125rem;
         }
 
         .queue-action-btn {
-            background: var(--surface-200, #2d2d2d);
+            display: inline-flex;
+            align-items: center;
+            gap: 0.375rem;
+            height: 36px;
+            padding: 0 0.625rem;
+            background: none;
             border: none;
-            border-radius: 6px;
-            padding: 0.375rem 0.5rem;
-            font-size: 0.875rem;
+            border-radius: 8px;
+            font-size: 0.8125rem;
+            font-weight: 500;
             cursor: pointer;
-            color: var(--text-primary, #e0e0e0);
-            transition: all 0.15s;
+            color: var(--text-secondary);
+            transition: background 0.15s, color 0.15s;
         }
 
         .queue-action-btn:hover:not(:disabled) {
-            background: var(--surface-300, #404040);
+            background: var(--surface-200);
+            color: var(--text-primary);
         }
 
         .queue-action-btn:disabled {
@@ -1772,8 +1782,8 @@ export class NowPlayingPage extends Component {
         }
 
         .queue-action-btn.clear:hover {
-            background: var(--danger-500, #dc3545);
-            color: white;
+            background: var(--danger-100);
+            color: var(--danger-300);
         }
 
         .queue-action-btn.stop-radio {
@@ -1782,8 +1792,8 @@ export class NowPlayingPage extends Component {
         }
 
         .queue-action-btn.stop-radio:hover {
-            background: var(--danger-500, #dc3545);
-            color: white;
+            background: var(--danger-100);
+            color: var(--danger-300);
         }
 
         .queue-action-btn.temp-queue.active {
@@ -1796,28 +1806,22 @@ export class NowPlayingPage extends Component {
             color: black;
         }
 
-        .queue-action-btn.ai-toggle {
-            background: var(--surface-300, #404040);
-            color: var(--text-secondary, #a0a0a0);
-        }
-
         .queue-action-btn.ai-toggle.active {
             background: var(--primary-900, #1e3a5f);
             color: var(--primary-400, #60a5fa);
         }
 
         .queue-action-btn.ai-toggle:hover {
-            background: var(--primary-800, #1e40af);
-            color: var(--primary-300, #93c5fd);
+            background: var(--primary-800);
+            color: var(--primary-200);
         }
 
         /* Button labels - hidden on mobile, shown on desktop */
         .btn-label {
             display: none;
-            margin-left: 0.25rem;
         }
 
-        @media (min-width: 850px) {
+        @media (min-width: 1100px) {
             .btn-label {
                 display: inline;
             }
@@ -1834,10 +1838,10 @@ export class NowPlayingPage extends Component {
             right: 0;
             z-index: 100;
             margin-top: 0.25rem;
-            background: var(--surface-100, #242424);
+            background: var(--surface-100);
             border: 1px solid var(--surface-300, #404040);
-            border-radius: 8px;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-pop);
             min-width: 150px;
             overflow: hidden;
         }
@@ -1859,10 +1863,6 @@ export class NowPlayingPage extends Component {
             background: var(--surface-200, #2d2d2d);
         }
 
-        .sort-option:not(:last-child) {
-            border-bottom: 1px solid var(--surface-300, #404040);
-        }
-
         /* Queue Container - explicit height for virtual scroll */
         .queue-container {
             contain: layout style;
@@ -1876,7 +1876,7 @@ export class NowPlayingPage extends Component {
         .queue-item {
             display: flex;
             align-items: center;
-            padding: 0 1rem;
+            padding: 0 1rem 0 0.5rem;
             height: 48px;
             box-sizing: border-box;
             gap: 0.75rem;
@@ -1890,8 +1890,7 @@ export class NowPlayingPage extends Component {
         }
 
         .queue-item.current {
-            background: var(--selected-bg, #1e3a5f);
-            box-shadow: inset 3px 0 0 var(--primary-500, #0066cc);
+            background: var(--selected-bg);
         }
 
         .queue-item.unavailable {
@@ -1903,15 +1902,16 @@ export class NowPlayingPage extends Component {
         }
 
         .queue-index {
-            font-size: 0.75rem;
-            font-family: ui-monospace, monospace;
-            color: var(--text-muted, #707070);
-            min-width: 2rem;
+            font-size: 0.8125rem;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-muted);
+            min-width: 1.75rem;
             text-align: right;
         }
 
         .queue-info {
-            flex: 1;
+            flex: 1.6;
+            min-width: 0;
             overflow: hidden;
         }
 
@@ -1925,6 +1925,7 @@ export class NowPlayingPage extends Component {
 
         .queue-item.current .queue-title {
             font-weight: 600;
+            color: var(--primary-200);
         }
 
         .track-number {
@@ -1935,8 +1936,9 @@ export class NowPlayingPage extends Component {
         }
 
         .queue-meta {
-            font-size: 0.75rem;
-            color: var(--text-secondary, #a0a0a0);
+            margin-top: 1px;
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -1952,6 +1954,30 @@ export class NowPlayingPage extends Component {
         .meta-link:hover {
             color: var(--primary-400, #42a5f5);
             text-decoration: underline;
+        }
+
+        .queue-count {
+            margin-left: 0.25rem;
+            font-weight: 500;
+            color: var(--text-muted);
+        }
+
+        .queue-album {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 0.8125rem;
+            color: var(--text-muted);
+        }
+
+        .queue-duration {
+            min-width: 3rem;
+            text-align: right;
+            font-size: 0.8125rem;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-muted);
         }
 
         /* Queue Item Actions */
@@ -1991,9 +2017,8 @@ export class NowPlayingPage extends Component {
         /* Drag handle */
         .drag-handle {
             cursor: grab;
-            color: var(--text-primary, #e0e0e0);
-            font-size: 0.75rem;
-            padding: 0 0.25rem;
+            color: var(--text-muted);
+            font-size: 0.875rem;
             opacity: 0;
             transition: opacity 0.15s;
             user-select: none;
@@ -2062,18 +2087,19 @@ export class NowPlayingPage extends Component {
         }
 
         .selection-btn {
-            padding: 0.375rem 0.75rem;
-            background: var(--surface-300, #404040);
+            height: 36px;
+            padding: 0 0.75rem;
+            background: var(--surface-300);
             border: none;
-            border-radius: 4px;
-            color: var(--text-primary, #fff);
+            border-radius: 8px;
+            color: var(--text-primary);
             cursor: pointer;
             font-size: 0.875rem;
-            transition: background 0.2s;
+            transition: background 0.15s;
         }
 
         .selection-btn:hover {
-            background: var(--surface-400, #555);
+            background: var(--surface-400);
         }
 
         .selection-btn.danger {
@@ -2085,8 +2111,8 @@ export class NowPlayingPage extends Component {
         }
 
         .queue-action-btn.select.active {
-            background: var(--primary-600, #0052a3);
-            color: white;
+            background: var(--primary-900);
+            color: var(--primary-300);
         }
 
         /* Group drag visual feedback */
@@ -2098,66 +2124,107 @@ export class NowPlayingPage extends Component {
         /* Jump to Current floating button - matches scroll-to-top styling */
         .jump-to-current {
             position: sticky;
-            bottom: 24px;
+            bottom: 16px;
             margin-left: auto;
-            margin-right: 24px;
-            margin-top: -72px; /* Pull up so it doesn't add to scroll height */
+            margin-right: 16px;
+            margin-top: -56px; /* Pull up so it doesn't add to scroll height */
             z-index: 50;
-            width: 48px;
-            height: 48px;
+            width: 40px;
+            height: 40px;
             display: flex;
             align-items: center;
             justify-content: center;
-            background: var(--primary-500, #0066cc);
+            background: var(--surface-300);
             border: none;
-            color: white;
+            color: var(--text-primary);
             border-radius: 50%;
             cursor: pointer;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-            transition: background 0.2s ease, box-shadow 0.2s ease;
+            box-shadow: var(--shadow-pop);
+            transition: background 0.15s;
             flex-shrink: 0;
         }
 
         .jump-to-current:hover {
-            background: var(--primary-400, #3399ff);
-            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
-        }
-
-        .jump-to-current:active {
-            background: var(--primary-600, #0052a3);
+            background: var(--surface-400);
         }
 
         /* Bottom Control Bar */
         .bottom-bar {
             flex-shrink: 0;
-            background: var(--surface-100, #242424);
-            border-top: 1px solid var(--surface-300, #404040);
-            padding: 0.75rem 1rem;
+            display: grid;
+            grid-template: "song controls tools" 44px "song progress tools" 24px
+                / minmax(0, 1fr) minmax(0, 480px) minmax(0, 1fr);
+            column-gap: 1.5rem;
+            align-items: center;
+            padding: 0.5rem 1rem;
+            background: var(--bar-bg);
+            border-top: 1px solid var(--border-color);
         }
 
-        .progress-row {
+        .np-song {
+            grid-area: song;
             display: flex;
             align-items: center;
             gap: 0.75rem;
-            margin-bottom: 0.75rem;
+            min-width: 0;
+        }
+
+        .np-song .cover {
+            width: 52px;
+        }
+
+        .np-text {
+            min-width: 0;
+        }
+
+        .np-title,
+        .np-artist {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .np-title {
+            font-size: 0.875rem;
+            font-weight: 600;
+        }
+
+        .np-artist {
+            margin-top: 2px;
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
+        }
+
+        .fav-btn.active,
+        .fav-btn.active:hover {
+            background: none;
+            color: #f2708a;
+        }
+
+        .progress-row {
+            grid-area: progress;
+            display: flex;
+            align-items: center;
+            gap: 0.625rem;
         }
 
         .time {
-            font-size: 0.75rem;
-            font-family: ui-monospace, monospace;
-            color: var(--text-secondary, #a0a0a0);
             min-width: 2.5rem;
-            text-align: center;
+            font-size: 0.75rem;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-muted);
+        }
+
+        .time:first-child {
+            text-align: right;
         }
 
         .seek-wrapper {
             flex: 1;
             display: flex;
             align-items: center;
-            height: 32px;
+            height: 24px;
             cursor: pointer;
-            padding: 0 4px;
-            margin: 0 -4px;
         }
 
         .seek-slider {
@@ -2200,112 +2267,71 @@ export class NowPlayingPage extends Component {
 
         /* Controls Row */
         .controls-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.5rem;
+            display: contents;
         }
 
         .controls-left,
         .controls-right {
+            grid-area: tools;
+            justify-self: end;
             display: flex;
             align-items: center;
             gap: 0.25rem;
         }
 
         .controls-center {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-        }
-
-        .ctrl-btn {
-            background: var(--surface-200, #2d2d2d);
-            border: 1px solid var(--surface-300, #404040);
-            color: var(--text-primary, #e0e0e0);
-            cursor: pointer;
-            font-size: 1rem;
-            width: 40px;
-            height: 40px;
-            border-radius: 50%;
+            grid-area: controls;
             display: flex;
             align-items: center;
             justify-content: center;
-            transition: all 0.15s ease;
+            gap: 0.75rem;
         }
 
-        .ctrl-btn .icon {
-            line-height: 1;
+        /* Sits left of the two buttons in .controls-right, which share its grid cell */
+        .controls-left {
+            margin-right: 80px;
+        }
+
+        .ctrl-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex: none;
+            width: 36px;
+            height: 36px;
+            border: none;
+            border-radius: 50%;
+            background: none;
+            color: var(--text-secondary);
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
         }
 
         .ctrl-btn:hover {
-            background: var(--surface-300, #404040);
-            border-color: var(--surface-400, #505050);
-        }
-
-        .ctrl-btn:active {
-            transform: scale(0.95);
+            background: var(--surface-200);
+            color: var(--text-primary);
         }
 
         .ctrl-btn.active {
-            background: var(--primary-600, #0052a3);
-            border-color: var(--primary-500, #0066cc);
-            color: white;
+            background: var(--primary-900);
+            color: var(--primary-300);
         }
 
         .ctrl-btn.active:hover {
-            background: var(--primary-500, #0066cc);
+            background: var(--primary-800);
         }
 
         .play-btn {
-            background: var(--primary-500, #0066cc);
-            border-color: var(--primary-500, #0066cc);
-            color: white;
-            width: 52px;
-            height: 52px;
-        }
-
-        .play-btn .icon {
-            filter: brightness(0) invert(1);
-        }
-
-        /* CSS play triangle */
-        .play-icon {
-            width: 0;
-            height: 0;
-            border-style: solid;
-            border-width: 9px 0 9px 14px;
-            border-color: transparent transparent transparent white;
-            margin-left: 3px;
-        }
-
-        /* CSS pause bars */
-        .pause-icon {
-            display: flex;
-            gap: 4px;
-        }
-
-        .pause-icon::before,
-        .pause-icon::after {
-            content: '';
-            width: 5px;
-            height: 16px;
-            background: white;
-            border-radius: 1px;
+            width: 40px;
+            height: 40px;
+            background: var(--text-primary);
+            color: var(--shell-bg);
         }
 
         .play-btn:hover {
-            background: var(--primary-400, #3399ff);
-            border-color: var(--primary-400, #3399ff);
-        }
-
-        .play-btn.loading {
-            animation: pulse 1s infinite;
-        }
-
-        @keyframes pulse {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.6; }
+            background: #fff;
+            color: var(--shell-bg);
         }
 
         /* Playback Mode Dropdown */
@@ -2318,10 +2344,10 @@ export class NowPlayingPage extends Component {
             bottom: 100%;
             left: 0;
             margin-bottom: 0.5rem;
-            background: var(--surface-100, #242424);
+            background: var(--surface-100);
             border: 1px solid var(--surface-300, #404040);
-            border-radius: 8px;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-pop);
             min-width: 140px;
             z-index: 200;
             overflow: hidden;
@@ -2347,12 +2373,8 @@ export class NowPlayingPage extends Component {
         }
 
         .mode-option.active {
-            background: var(--primary-600, #0052a3);
-            color: white;
-        }
-
-        .mode-option:not(:last-child) {
-            border-bottom: 1px solid var(--surface-300, #404040);
+            color: var(--primary-300);
+            font-weight: 600;
         }
 
         .mode-icon {
@@ -2368,18 +2390,13 @@ export class NowPlayingPage extends Component {
             position: relative;
         }
 
-        .eq-btn {
-            color: var(--text-muted, #707070);
-        }
-
         .eq-btn.eq-active {
-            background: var(--primary-600, #0052a3);
-            border-color: var(--primary-500, #0066cc);
-            color: white;
+            background: var(--primary-900);
+            color: var(--primary-300);
         }
 
         .eq-btn.eq-active:hover {
-            background: var(--primary-500, #0066cc);
+            background: var(--primary-800);
         }
 
         .eq-menu {
@@ -2387,10 +2404,10 @@ export class NowPlayingPage extends Component {
             bottom: 100%;
             right: 0;
             margin-bottom: 0.5rem;
-            background: var(--surface-100, #242424);
+            background: var(--surface-100);
             border: 1px solid var(--surface-300, #404040);
-            border-radius: 8px;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-pop);
             min-width: 140px;
             max-height: 300px;
             overflow-y: auto;
@@ -2415,12 +2432,8 @@ export class NowPlayingPage extends Component {
         }
 
         .eq-option.active {
-            background: var(--primary-600, #0052a3);
-            color: white;
-        }
-
-        .eq-option:not(:last-child) {
-            border-bottom: 1px solid var(--surface-300, #404040);
+            color: var(--primary-300);
+            font-weight: 600;
         }
 
         /* Volume Dropdown */
@@ -2428,19 +2441,15 @@ export class NowPlayingPage extends Component {
             position: relative;
         }
 
-        .volume-btn {
-            font-size: 1rem;
-        }
-
         .volume-menu {
             position: absolute;
             bottom: 100%;
             right: 0;
             margin-bottom: 0.5rem;
-            background: var(--surface-100, #242424);
+            background: var(--surface-100);
             border: 1px solid var(--surface-300, #404040);
-            border-radius: 8px;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-pop);
             padding: 1rem;
             min-width: 180px;
             z-index: 200;
@@ -2548,11 +2557,8 @@ export class NowPlayingPage extends Component {
         /* Dialog */
         .dialog-overlay {
             position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(0, 0, 0, 0.7);
+            inset: 0;
+            background: rgba(0, 0, 0, 0.65);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -2661,12 +2667,72 @@ export class NowPlayingPage extends Component {
             .drag-handle {
                 display: flex;
                 touch-action: none;
-                padding: 0.75rem 0.5rem;
+                padding: 0.75rem 0.25rem;
                 opacity: 1;
             }
 
-            .queue-item-actions {
+            .queue-item {
+                gap: 0.625rem;
+                padding: 0 0.25rem;
+            }
+
+            .queue-index,
+            .queue-album,
+            .queue-duration {
+                display: none;
+            }
+
+            .queue-header {
+                padding: 0 0.25rem 0 0.75rem;
+            }
+
+            .queue-action-btn {
+                min-width: 38px;
+                height: 40px;
+                justify-content: center;
+                padding: 0;
+                font-size: 0.9375rem;
+            }
+
+            .queue-item-actions,
+            .queue-item .queue-remove {
                 opacity: 1;
+            }
+
+            .queue-item .queue-remove {
+                width: 40px;
+                height: 44px;
+            }
+
+            .bottom-bar {
+                display: block;
+                padding: 0.625rem 0.75rem 0.5rem;
+            }
+
+            .np-song .cover {
+                width: 44px;
+            }
+
+            .np-text {
+                flex: 1;
+            }
+
+            .progress-row {
+                height: 36px;
+            }
+
+            .seek-wrapper {
+                height: 36px;
+            }
+
+            .controls-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+            }
+
+            .controls-left {
+                margin-right: 44px;  /* Balances the two buttons on the right */
             }
 
             .ctrl-btn {
@@ -2675,38 +2741,32 @@ export class NowPlayingPage extends Component {
                 font-size: 1.125rem;
             }
 
-            .ctrl-btn.sm {
-                width: 36px;
-                height: 36px;
-                font-size: 0.875rem;
-            }
-
             .play-btn {
                 width: 56px;
                 height: 56px;
+                font-size: 1.375rem;
             }
 
-            .play-icon {
-                border-width: 10px 0 10px 16px;
-            }
+        }
 
-            .pause-icon::before,
-            .pause-icon::after {
-                width: 6px;
-                height: 18px;
+        @media (max-width: 1023px) {
+            .queue-album {
+                display: none;
             }
+        }
 
-            .jump-to-current {
-                bottom: 16px;
-                margin-right: 12px;
-                margin-top: -56px;
-                width: 40px;
-                height: 40px;
+        /* Wide bar: the mode button is on the right, so its menu opens leftwards */
+        @media (min-width: 768px) {
+            .playback-mode-menu {
+                left: auto;
+                right: 0;
             }
+        }
 
-            .jump-to-current svg {
-                width: 20px;
-                height: 20px;
+        @media (min-width: 768px) and (max-width: 1023px) {
+            .bottom-bar {
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto;
+                column-gap: 1rem;
             }
         }
     `

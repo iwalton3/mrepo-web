@@ -466,7 +466,7 @@ export class EqPage extends Component {
         return html`
             <div class="eq-page">
                 <div class="eq-header">
-                    <h1>Equalizer</h1>
+                    <h1 class="page-title">Equalizer</h1>
                     <div class="eq-actions">
                         <button class="undo-btn ${canUndo ? '' : 'disabled'}"
                                 on-click="handleUndo"
@@ -725,7 +725,6 @@ export class EqPage extends Component {
         }
 
         .eq-page {
-            padding: 1rem;
             max-width: 800px;
             margin: 0 auto;
         }
@@ -735,11 +734,6 @@ export class EqPage extends Component {
             justify-content: space-between;
             align-items: center;
             margin-bottom: 1.5rem;
-        }
-
-        .eq-header h1 {
-            margin: 0;
-            color: var(--text-primary, #e0e0e0);
         }
 
         .eq-actions {
@@ -754,12 +748,12 @@ export class EqPage extends Component {
             justify-content: center;
             width: 40px;
             height: 40px;
-            border: 1px solid var(--surface-300, #404040);
+            border: none;
             border-radius: 8px;
-            background: var(--surface-100, #242424);
-            color: var(--text-primary, #e0e0e0);
+            background: var(--surface-100);
+            color: var(--text-primary);
             cursor: pointer;
-            transition: background 0.15s, color 0.15s;
+            transition: background 0.15s;
         }
 
         .undo-btn:hover:not(.disabled),
@@ -778,10 +772,10 @@ export class EqPage extends Component {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 1rem;
-            background: var(--surface-100, #242424);
-            border-radius: 8px;
-            margin-bottom: 1rem;
+            background: var(--surface-50);
+            border-radius: var(--radius-lg);
+            margin-bottom: 0.75rem;
+            padding: 1rem 1.125rem;
         }
 
         .eq-enable-row label:first-child {
@@ -862,8 +856,8 @@ export class EqPage extends Component {
         }
 
         .eq-tab.active {
-            background: var(--primary-600, #2563eb);
-            color: white;
+            background: var(--surface-300);
+            color: var(--text-primary);
         }
 
         /* EQ Container */
@@ -980,12 +974,18 @@ export class EqPage extends Component {
             font-family: monospace;
         }
 
+        .eq-container,
+        parametric-eq-editor {
+            display: block;
+            margin-bottom: 0.75rem;
+        }
+
         /* Stereo Image Section */
         .stereo-image-section {
-            background: var(--surface-100, #242424);
-            border-radius: 8px;
-            margin-bottom: 1rem;
-            padding: 1rem;
+            background: var(--surface-50);
+            border-radius: var(--radius-lg);
+            margin-bottom: 0.75rem;
+            padding: 1rem 1.125rem;
         }
 
         .stereo-image-row {
@@ -1055,11 +1055,10 @@ export class EqPage extends Component {
 
         /* Loudness Section */
         .loudness-section {
-            background: var(--surface-100, #242424);
-            border-radius: 8px;
-            margin-top: 1rem;
-            margin-bottom: 1rem;
-            padding: 1rem;
+            background: var(--surface-50);
+            border-radius: var(--radius-lg);
+            margin-bottom: 0.75rem;
+            padding: 1rem 1.125rem;
         }
 
         .loudness-row {
@@ -1121,11 +1120,10 @@ export class EqPage extends Component {
 
         /* Noise Section */
         .noise-section {
-            background: var(--surface-100, #242424);
-            border-radius: 8px;
-            margin-top: 1rem;
-            margin-bottom: 1rem;
-            padding: 1rem;
+            background: var(--surface-50);
+            border-radius: var(--radius-lg);
+            margin-bottom: 0.75rem;
+            padding: 1rem 1.125rem;
         }
 
         .noise-row {
@@ -1201,8 +1199,8 @@ export class EqPage extends Component {
         }
 
         .noise-mode-btn.active {
-            background: var(--primary-600, #2563eb);
-            color: white;
+            background: var(--surface-300);
+            color: var(--text-primary);
         }
 
         .noise-mode-hint {
@@ -1212,16 +1210,6 @@ export class EqPage extends Component {
             font-style: italic;
         }
 
-        /* Mobile */
-        @media (max-width: 767px) {
-            .eq-page {
-                padding: 0.5rem;
-            }
-
-            .eq-header h1 {
-                font-size: 1.25rem;
-            }
-        }
     `
 }
 

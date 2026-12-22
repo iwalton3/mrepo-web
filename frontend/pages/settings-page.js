@@ -388,13 +388,13 @@ export class SettingsPage extends Component {
 
         return html`
             <div class="settings-page">
-                <h1>Settings</h1>
+                <h1 class="page-title">Settings</h1>
 
                 <!-- Update Available Banner -->
                 ${when(updateAvailable, html`
                     <div class="update-available">
                         <div class="update-info">
-                            <span class="update-icon">⬆</span>
+                            <i class="mi mi-download update-icon"></i>
                             <span class="update-text">
                                 Update available: v${cacheVersion || '?'} → v${pendingVersion}
                             </span>
@@ -828,14 +828,12 @@ export class SettingsPage extends Component {
         }
 
         .settings-page {
-            padding: 1rem;
-            max-width: 800px;
+            max-width: 720px;
             margin: 0 auto;
         }
 
         h1 {
-            margin: 0 0 1.5rem;
-            color: var(--text-primary, #e0e0e0);
+            margin: 0 0 1.25rem;
         }
 
         /* Update Available Banner */
@@ -900,37 +898,47 @@ export class SettingsPage extends Component {
 
         /* User Info */
         .user-info {
-            padding: 0.75rem 1rem;
-            background: var(--surface-100, #242424);
-            border-radius: 8px;
-            margin-bottom: 1.5rem;
+            margin-bottom: 1rem;
             font-size: 0.875rem;
-            color: var(--text-primary, #e0e0e0);
+            color: var(--text-secondary);
         }
 
         /* Settings Section */
         .settings-section {
-            margin-bottom: 2rem;
+            margin-bottom: 1rem;
+            padding: 1.125rem 1.25rem;
+            background: var(--surface-50);
+            border-radius: var(--radius-lg);
         }
 
         .settings-section h2 {
-            font-size: 1rem;
-            color: var(--text-secondary, #a0a0a0);
-            margin: 0 0 1rem;
-            padding-bottom: 0.5rem;
-            border-bottom: 1px solid var(--surface-200, #2d2d2d);
+            margin: 0 0 0.25rem;
+            font-size: 1.0625rem;
+            font-weight: 700;
+            color: var(--text-primary);
         }
 
         /* Setting Row */
         .setting-row {
-            margin-bottom: 1.25rem;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: center;
+            column-gap: 1.25rem;
+            row-gap: 0.25rem;
+            padding: 0.75rem 0;
         }
 
         .setting-row > label {
-            display: block;
             font-weight: 500;
-            margin-bottom: 0.5rem;
-            color: var(--text-primary, #e0e0e0);
+            color: var(--text-primary);
+        }
+
+        .setting-row + .setting-row {
+            border-top: 1px solid var(--border-color);
+        }
+
+        .settings-section > .setting-row:last-child {
+            padding-bottom: 0;
         }
 
         .setting-control {
@@ -940,8 +948,7 @@ export class SettingsPage extends Component {
         }
 
         .setting-control input[type="range"] {
-            flex: 1;
-            max-width: 200px;
+            width: 180px;
         }
 
         .setting-control select {
@@ -962,15 +969,17 @@ export class SettingsPage extends Component {
         }
 
         .setting-help {
-            margin: 0.5rem 0 0;
-            font-size: 0.75rem;
-            color: var(--text-muted, #707070);
+            grid-column: 1 / -1;
+            max-width: 34rem;
+            font-size: 0.8125rem;
+            line-height: 1.45;
+            color: var(--text-muted);
         }
 
         .section-help {
-            margin: 0 0 1rem;
-            font-size: 0.8125rem;
-            color: var(--text-secondary, #a0a0a0);
+            margin: 0 0 0.5rem;
+            font-size: 0.875rem;
+            color: var(--text-secondary);
         }
 
         .db-value {
@@ -999,8 +1008,7 @@ export class SettingsPage extends Component {
         }
 
         .slider-control .slider {
-            flex: 1;
-            max-width: 200px;
+            width: 180px;
         }
 
         .slider-value {
@@ -1058,11 +1066,14 @@ export class SettingsPage extends Component {
 
         /* Save Section */
         .save-section {
+            position: sticky;
+            bottom: calc(-1 * var(--page-pad-bottom, 0px));  /* flush with the scroller, under its padding */
+            z-index: 10;
             display: flex;
             align-items: center;
             gap: 1rem;
-            padding-top: 1rem;
-            border-top: 1px solid var(--surface-200, #2d2d2d);
+            padding: 0.75rem 0;
+            background: var(--shell-bg);
         }
 
         .save-status {
@@ -1114,12 +1125,7 @@ export class SettingsPage extends Component {
             gap: 1rem;
         }
 
-        /* Info Section */
-        .info-section {
-            margin-top: 3rem;
-        }
-
-        .info-section p {
+        /* Info Section */        .info-section p {
             margin: 0.25rem 0;
             font-size: 0.875rem;
             color: var(--text-secondary, #a0a0a0);
@@ -1130,10 +1136,8 @@ export class SettingsPage extends Component {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 1rem;
-            background: var(--surface-100, #242424);
-            border-radius: 8px;
             gap: 1rem;
+            padding-top: 0.5rem;
         }
 
         .eq-status {
@@ -1168,14 +1172,20 @@ export class SettingsPage extends Component {
 
         /* Mobile */
         @media (max-width: 767px) {
-            .settings-page {
-                padding: 0.5rem;
+        }
+
+        @media (max-width: 767px) {
+            .settings-section {
+                padding: 1rem;
             }
 
-            .eq-link-row {
-                flex-direction: column;
-                align-items: stretch;
-                gap: 0.75rem;
+            .setting-row {
+                column-gap: 0.75rem;
+            }
+
+            .setting-control input[type="range"],
+            .slider-control .slider {
+                width: 120px;
             }
         }
     `

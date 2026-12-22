@@ -179,7 +179,7 @@ export class VfsFolderManager extends Component {
                                         <button class="remove-mapping-btn"
                                                 on-click="${() => this.handleRemoveMapping(mapping)}"
                                                 title="Remove">
-                                            ✕
+                                            <i class="mi mi-x"></i>
                                         </button>
                                     </div>
                                 `)}
@@ -187,7 +187,7 @@ export class VfsFolderManager extends Component {
                         `)}
                         <p class="help-text">
                             Mappings transform file paths virtually without moving actual files.
-                            Click ✏️ on any folder to create a new mapping.
+                            Click <i class="mi mi-edit"></i> on any folder to create a new mapping.
                             After changes, run <code>rebuild_vfs_cache.py</code> to update the cache.
                         </p>
                     </div>

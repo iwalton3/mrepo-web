@@ -405,7 +405,7 @@ export default defineComponent('admin-page', {
     template() {
         return html`
             <div class="admin-page">
-                <h1>Administration</h1>
+                <h1 class="page-title">Administration</h1>
 
                 ${when(this.state.error, html`
                     <div class="error-banner">${this.state.error}</div>
@@ -448,8 +448,8 @@ export default defineComponent('admin-page', {
                                                 ${user.capabilities || 'user'}
                                             </span>
                                         </td>
-                                        <td>${this.formatDate(user.created_at)}</td>
-                                        <td>${this.formatDate(user.last_login)}</td>
+                                        <td data-label="Created">${this.formatDate(user.created_at)}</td>
+                                        <td data-label="Last login">${this.formatDate(user.last_login)}</td>
                                         <td class="actions">
                                             <button class="btn-small" on-click="${() => this.showEditUser(user)}">
                                                 Edit
@@ -757,11 +757,10 @@ export default defineComponent('admin-page', {
         .admin-page {
             max-width: 900px;
             margin: 0 auto;
-            padding: 1rem;
         }
 
         h1 {
-            margin-bottom: 1.5rem;
+            margin: 0 0 1.25rem;
         }
 
         .error-banner {
@@ -773,11 +772,10 @@ export default defineComponent('admin-page', {
         }
 
         .admin-section {
-            background: var(--surface-100, #1a1a1a);
-            border-radius: 8px;
-            padding: 1.5rem;
-            margin-bottom: 1.5rem;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+            margin-bottom: 1rem;
+            padding: 1.25rem;
+            background: var(--surface-50);
+            border-radius: var(--radius-lg);
         }
 
         .section-header {
@@ -787,9 +785,13 @@ export default defineComponent('admin-page', {
             margin-bottom: 1rem;
         }
 
+        .admin-section h2 {
+            margin: 0 0 0.25rem;
+            font-size: 1.0625rem;
+        }
+
         .section-header h2 {
             margin: 0;
-            font-size: 1.25rem;
         }
 
         .users-table {
@@ -812,21 +814,20 @@ export default defineComponent('admin-page', {
 
         .role-badge {
             display: inline-block;
-            padding: 0.25rem 0.5rem;
-            border-radius: 4px;
-            font-size: 0.75rem;
-            font-weight: 600;
-            text-transform: uppercase;
+            padding: 0.125rem 0.5rem;
+            border-radius: 6px;
+            font-size: 0.8125rem;
+            font-weight: 500;
         }
 
         .role-badge.admin {
-            background: var(--success-900, #14532d);
-            color: var(--success-400, #4ade80);
+            background: var(--success-100);
+            color: var(--success-500);
         }
 
         .role-badge.user {
-            background: var(--primary-900, #1e3a5f);
-            color: var(--primary-400, #60a5fa);
+            background: var(--surface-200);
+            color: var(--text-secondary);
         }
 
         .actions {
@@ -835,17 +836,19 @@ export default defineComponent('admin-page', {
         }
 
         .btn-primary {
-            background: var(--primary-color, #007bff);
-            color: white;
+            height: 38px;
+            padding: 0 1rem;
             border: none;
-            padding: 0.5rem 1rem;
-            border-radius: 4px;
-            cursor: pointer;
+            border-radius: 8px;
             font-size: 0.875rem;
+            font-weight: 600;
+            cursor: pointer;
+            background: var(--primary-500);
+            color: white;
         }
 
         .btn-primary:hover:not(:disabled) {
-            background: var(--primary-hover, #0056b3);
+            background: var(--primary-600);
         }
 
         .btn-primary:disabled {
@@ -854,51 +857,58 @@ export default defineComponent('admin-page', {
         }
 
         .btn-secondary {
-            background: var(--surface-400, #505050);
-            color: var(--text-primary, #e0e0e0);
+            height: 38px;
+            padding: 0 1rem;
             border: none;
-            padding: 0.5rem 1rem;
-            border-radius: 4px;
-            cursor: pointer;
+            border-radius: 8px;
             font-size: 0.875rem;
+            font-weight: 600;
+            cursor: pointer;
+            background: var(--surface-200);
+            color: var(--text-primary);
         }
 
         .btn-secondary:hover {
-            background: var(--surface-500, #606060);
+            background: var(--surface-300);
         }
 
         .btn-small {
-            padding: 0.25rem 0.5rem;
-            font-size: 0.75rem;
-            background: var(--surface-300, #404040);
-            border: 1px solid var(--border-color, #555);
-            border-radius: 4px;
+            height: 34px;
+            padding: 0 0.75rem;
+            border: none;
+            border-radius: 8px;
+            background: var(--surface-200);
+            color: var(--text-primary);
+            font-size: 0.8125rem;
+            font-weight: 500;
             cursor: pointer;
-            color: var(--text-primary, #e0e0e0);
         }
 
         .btn-small:hover {
-            background: var(--surface-400, #505050);
+            background: var(--surface-300);
         }
 
         .btn-danger {
-            background: var(--danger-900, #450a0a);
-            color: var(--danger-400, #f87171);
-            border: 1px solid var(--danger-700, #7f1d1d);
-            padding: 0.5rem 1rem;
-            border-radius: 4px;
-            cursor: pointer;
+            height: 38px;
+            padding: 0 1rem;
+            border: none;
+            border-radius: 8px;
             font-size: 0.875rem;
+            font-weight: 600;
+            cursor: pointer;
+            background: var(--danger-100);
+            color: var(--danger-300);
         }
 
         .btn-danger:hover {
-            background: var(--danger-800, #5c1515);
-            border-color: var(--danger-400, #f87171);
+            background: var(--danger-600);
+            color: white;
         }
 
         .btn-small.btn-danger {
-            padding: 0.25rem 0.5rem;
-            font-size: 0.75rem;
+            height: 34px;
+            padding: 0 0.75rem;
+            font-size: 0.8125rem;
         }
 
         .loading, .empty-state {
@@ -932,12 +942,12 @@ export default defineComponent('admin-page', {
         }
 
         .status-row .value.completed {
-            color: var(--success-color, #2e7d32);
+            color: var(--success-500);
         }
 
         .progress-bar {
             height: 8px;
-            background: var(--progress-bg, #e0e0e0);
+            background: var(--surface-300);
             border-radius: 4px;
             overflow: hidden;
             margin-top: 0.5rem;
@@ -1210,6 +1220,47 @@ export default defineComponent('admin-page', {
 
             .ai-stats {
                 grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        /* Five columns do not fit a phone: each user becomes a card */
+        @media (max-width: 767px) {
+            .users-table thead {
+                display: none;
+            }
+
+            .users-table tr {
+                display: grid;
+                grid-template-columns: 1fr auto;
+                gap: 0.25rem 0.75rem;
+                align-items: center;
+                padding: 0.75rem 0;
+                border-bottom: 1px solid var(--border-color);
+            }
+
+            .users-table td {
+                padding: 0;
+                border: none;
+            }
+
+            .users-table td:first-child {
+                font-weight: 600;
+            }
+
+            .users-table td[data-label] {
+                grid-column: 1 / -1;
+                font-size: 0.8125rem;
+                color: var(--text-secondary);
+            }
+
+            .users-table td[data-label]::before {
+                content: attr(data-label) ": ";
+                color: var(--text-muted);
+            }
+
+            .users-table .actions {
+                grid-column: 1 / -1;
+                margin-top: 0.5rem;
             }
         }
     `

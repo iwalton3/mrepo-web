@@ -21,6 +21,7 @@ import offlineStore from '../offline/offline-store.js';
 import { searchOfflineSongs } from '../offline/offline-db.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum, navigateToFolder } from '../components/song-context-menu.js';
 import 'vdxui/button/button.js';
+import { coverStyle } from '../components/cover.js';
 import 'vdxui/misc/spinner.js';
 
 export class QuickSearchPage extends Component {
@@ -726,7 +727,7 @@ export class QuickSearchPage extends Component {
             <div class="quick-search-page">
                 ${when(this.stores.offline.workOfflineMode || !this.stores.offline.isOnline, () => html`
                     <div class="offline-notice">
-                        📴 Searching downloaded songs only (${this.stores.offline.offlineSongUuids.size} available)
+                        <i class="mi mi-offline"></i> Searching downloaded songs only (${this.stores.offline.offlineSongUuids.size} available)
                     </div>
                 `)}
 
@@ -739,7 +740,7 @@ export class QuickSearchPage extends Component {
                             <span class="similar-song-artist">${similarSong.artist || 'Unknown Artist'}</span>
                         </div>
                         <cl-button severity="secondary" on-click="exitSimilarMode">
-                            ✕ Exit
+                            <i class="mi mi-x"></i> Exit
                         </cl-button>
                     </div>
                 `)}
@@ -748,10 +749,10 @@ export class QuickSearchPage extends Component {
                 ${when(!similarMode, () => html`
                 <div class="search-header">
                     <div class="search-box">
-                        <span class="search-icon">🔍</span>
+                        <i class="mi mi-search search-icon"></i>
                         <input type="text"
                                class="search-input"
-                               placeholder="Search..."
+                               placeholder="Artists, albums, songs, folders"
                                x-model="searchQuery"
                                on-input="${() => this._debouncedSearch()}"
                                on-keydown="handleKeyDown">
@@ -763,7 +764,7 @@ export class QuickSearchPage extends Component {
                         </cl-button>
                     </div>
                     <button class="help-toggle" on-click="toggleHelp">
-                        ${showHelp ? '✕ Close' : '? Syntax'}
+                        <i class="mi ${showHelp ? 'mi-x' : 'mi-help'}"></i> ${showHelp ? 'Close' : 'Syntax'}
                     </button>
                 </div>
 
@@ -844,16 +845,16 @@ export class QuickSearchPage extends Component {
                 <!-- Results -->
                 ${when(!searchPerformed && !showHelp && !similarMode, html`
                     <div class="search-prompt">
-                        <div class="prompt-icon">🎵</div>
-                        <h3>Search</h3>
-                        <p>Start typing to search your music library</p>
-                        <p class="hint">Press Enter for full results with advanced syntax</p>
+                        <div class="prompt-icon"><i class="mi mi-search"></i></div>
+                        <h3>Search your library</h3>
+                        <p>Results appear as you type.</p>
+                        <p class="hint">Press Enter for every match, or use the search syntax to filter by genre, year and more.</p>
                     </div>
                 `)}
 
                 ${when(searchPerformed && advancedMode && advancedResults.length === 0 && !isLoading, html`
                     <div class="no-results">
-                        <div class="no-results-icon">🔍</div>
+                        <div class="no-results-icon"><i class="mi mi-search"></i></div>
                         <h3>No Results</h3>
                         <p>No matches found for "${searchQuery}"</p>
                     </div>
@@ -861,7 +862,7 @@ export class QuickSearchPage extends Component {
 
                 ${when(searchPerformed && !advancedMode && !this.hasResults() && !isLoading, html`
                     <div class="no-results">
-                        <div class="no-results-icon">🔍</div>
+                        <div class="no-results-icon"><i class="mi mi-search"></i></div>
                         <h3>No Results</h3>
                         <p>No matches found for "${searchQuery}"</p>
                     </div>
@@ -879,14 +880,14 @@ export class QuickSearchPage extends Component {
                                 <div class="results-actions">
                                     <button class="results-action-btn" title="Queue All Results"
                                             on-click="handleQueueAllResults">
-                                        + Queue All
+                                        <i class="mi mi-plus"></i> Queue All
                                     </button>
                                     <button class="results-action-btn" title="Start Radio from Search"
                                             on-click="handleRadioFromSearch">
-                                        📻 Radio
+                                        <i class="mi mi-radio"></i> Radio
                                     </button>
                                     <button class="back-to-quick" on-click="backToQuickSearch">
-                                        ← Back
+                                        <i class="mi mi-arrow-left"></i> Back
                                     </button>
                                 </div>
                             </div>
@@ -897,7 +898,7 @@ export class QuickSearchPage extends Component {
                                     ${memoEach(advancedResults.slice(win.visibleStart, win.visibleEnd), (song, idx) => {
                                         if (!song) {
                                             return html`<div class="song-item loading-item">
-                                                <div class="song-icon">⏳</div>
+                                                <div class="song-icon"><i class="mi mi-spin"></i></div>
                                                 <div class="song-info">
                                                     <div class="song-title">Loading...</div>
                                                 </div>
@@ -910,7 +911,7 @@ export class QuickSearchPage extends Component {
                                                  on-touchstart-passive="${(e) => this.handleTouchStart(song, e)}"
                                                  on-touchmove-passive="handleTouchMove"
                                                  on-touchend="handleTouchEnd">
-                                                <div class="song-icon">🎵</div>
+                                                <span class="cover" style="${coverStyle(song)}"></span>
                                                 <div class="song-info">
                                                     <div class="song-title">${this.getDisplayTitle(song)}</div>
                                                     <div class="song-meta">
@@ -921,12 +922,12 @@ export class QuickSearchPage extends Component {
                                                 <button class="add-btn"
                                                         on-click="${(e) => this.handleAddSongToQueue(song, e)}"
                                                         title="Add to Queue">
-                                                    +
+                                                    <i class="mi mi-plus"></i>
                                                 </button>
                                                 <button class="radio-btn"
                                                         on-click="${(e) => this.handleRadioFromSong(song, e)}"
                                                         title="Start Radio">
-                                                    📻
+                                                    <i class="mi mi-radio"></i>
                                                 </button>
                                             </div>
                                         `;
@@ -947,16 +948,16 @@ export class QuickSearchPage extends Component {
                                 <div class="section-items artists-grid">
                                     ${each(results.artists.slice(0, this.state.artistsLimit), artist => html`
                                         <div class="artist-card" on-click="${() => this.handleArtistClick(artist)}">
-                                            <div class="artist-avatar">👤</div>
+                                            <div class="cover plain artist-avatar" style="${coverStyle({ artist: artist.name })}"><i class="mi mi-user"></i></div>
                                             <div class="artist-info">
                                                 <div class="artist-name">${artist.name}</div>
-                                                <div class="artist-count">${artist.song_count} songs</div>
+                                                <div class="artist-count">${artist.song_count} ${artist.song_count === 1 ? 'song' : 'songs'}</div>
                                             </div>
                                             <div class="card-actions">
                                                 <button class="action-btn" title="Queue All"
-                                                        on-click="${(e) => this.handleQueueArtist(artist, e)}">+</button>
+                                                        on-click="${(e) => this.handleQueueArtist(artist, e)}"><i class="mi mi-plus"></i></button>
                                                 <button class="action-btn" title="Start Radio"
-                                                        on-click="${(e) => this.handleRadioArtist(artist, e)}">📻</button>
+                                                        on-click="${(e) => this.handleRadioArtist(artist, e)}"><i class="mi mi-radio"></i></button>
                                             </div>
                                         </div>
                                     `)}
@@ -976,17 +977,17 @@ export class QuickSearchPage extends Component {
                                 <div class="section-items albums-grid">
                                     ${each(results.albums.slice(0, this.state.albumsLimit), album => html`
                                         <div class="album-card" on-click="${() => this.handleAlbumClick(album)}">
-                                            <div class="album-art">💿</div>
+                                            <div class="cover album-art" style="${coverStyle({ album: album.name })}"></div>
                                             <div class="album-info">
                                                 <div class="album-name">${album.name}</div>
                                                 <div class="album-artist">${album.artist || 'Unknown Artist'}</div>
-                                                <div class="album-count">${album.song_count} songs</div>
+                                                <div class="album-count">${album.song_count} ${album.song_count === 1 ? 'song' : 'songs'}</div>
                                             </div>
                                             <div class="card-actions">
                                                 <button class="action-btn" title="Queue All"
-                                                        on-click="${(e) => this.handleQueueAlbum(album, e)}">+</button>
+                                                        on-click="${(e) => this.handleQueueAlbum(album, e)}"><i class="mi mi-plus"></i></button>
                                                 <button class="action-btn" title="Start Radio"
-                                                        on-click="${(e) => this.handleRadioAlbum(album, e)}">📻</button>
+                                                        on-click="${(e) => this.handleRadioAlbum(album, e)}"><i class="mi mi-radio"></i></button>
                                             </div>
                                         </div>
                                     `)}
@@ -1011,7 +1012,7 @@ export class QuickSearchPage extends Component {
                                              on-touchstart-passive="${(e) => this.handleTouchStart(song, e)}"
                                              on-touchmove-passive="handleTouchMove"
                                              on-touchend="handleTouchEnd">
-                                            <div class="song-icon">🎵</div>
+                                            <span class="cover" style="${coverStyle(song)}"></span>
                                             <div class="song-info">
                                                 <div class="song-title">${this.getDisplayTitle(song)}</div>
                                                 <div class="song-meta">
@@ -1022,7 +1023,7 @@ export class QuickSearchPage extends Component {
                                             <button class="add-btn"
                                                     on-click="${(e) => this.handleAddSongToQueue(song, e)}"
                                                     title="Add to Queue">
-                                                +
+                                                <i class="mi mi-plus"></i>
                                             </button>
                                         </div>
                                     `)}
@@ -1042,12 +1043,12 @@ export class QuickSearchPage extends Component {
                                 <div class="section-items folders-list">
                                     ${each(results.folders.slice(0, this.state.foldersLimit), folder => html`
                                         <div class="folder-item" on-click="${() => this.handleFolderClick(folder)}">
-                                            <div class="folder-icon">📁</div>
+                                            <div class="folder-icon"><i class="mi mi-folder"></i></div>
                                             <div class="folder-info">
                                                 <div class="folder-name">${folder.name}</div>
                                                 <div class="folder-path">${folder.path}</div>
                                             </div>
-                                            <div class="folder-count">${folder.song_count} songs</div>
+                                            <div class="folder-count">${folder.song_count} ${folder.song_count === 1 ? 'song' : 'songs'}</div>
                                         </div>
                                     `)}
                                 </div>
@@ -1070,8 +1071,7 @@ export class QuickSearchPage extends Component {
         }
 
         .quick-search-page {
-            padding: 1rem;
-            max-width: 900px;
+            max-width: var(--page-max);
             margin: 0 auto;
         }
 
@@ -1126,28 +1126,26 @@ export class QuickSearchPage extends Component {
 
         /* Search Header */
         .search-header {
-            margin-bottom: 1.5rem;
+            margin-bottom: 1rem;
         }
 
         .search-box {
             display: flex;
             align-items: center;
             gap: 0.75rem;
-            padding: 0.75rem 1rem;
-            background: var(--surface-100, #242424);
-            border: 1px solid var(--surface-300, #404040);
-            border-radius: 12px;
-            margin-bottom: 0.5rem;
+            height: 52px;
+            padding: 0 0.5rem 0 1rem;
+            background: var(--surface-100);
+            border: 1px solid transparent;
+            border-radius: var(--radius-lg);
         }
 
         .search-box:focus-within {
-            border-color: var(--primary-500, #0066cc);
-            box-shadow: 0 0 0 3px var(--selected-bg, #1e3a5f);
+            border-color: var(--primary-400);
         }
 
         .search-icon {
-            font-size: 1.25rem;
-            opacity: 0.6;
+            color: var(--text-muted);
         }
 
         .search-input {
@@ -1168,16 +1166,20 @@ export class QuickSearchPage extends Component {
         }
 
         .help-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.375rem;
+            margin-top: 0.375rem;
+            padding: 0.375rem 0.5rem;
             background: none;
             border: none;
-            color: var(--primary-400, #42a5f5);
+            color: var(--text-secondary);
             cursor: pointer;
-            font-size: 0.875rem;
-            padding: 0.25rem 0.5rem;
+            font-size: 0.8125rem;
         }
 
         .help-toggle:hover {
-            text-decoration: underline;
+            color: var(--text-primary);
         }
 
         /* Help Panel */
@@ -1277,14 +1279,7 @@ export class QuickSearchPage extends Component {
             background: var(--surface-300, #404040);
         }
 
-        /* Advanced Results */
-        .advanced-results {
-            background: var(--surface-50, #1a1a1a);
-            border-radius: 12px;
-            padding: 1rem;
-        }
-
-        .results-header {
+        /* Advanced Results */        .results-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -1302,20 +1297,21 @@ export class QuickSearchPage extends Component {
         }
 
         .results-action-btn {
-            background: var(--surface-200, #2d2d2d);
-            border: 1px solid var(--surface-300, #404040);
-            border-radius: 6px;
-            padding: 0.375rem 0.75rem;
-            color: var(--text-primary, #e0e0e0);
+            height: 36px;
+            padding: 0 0.875rem;
+            background: var(--surface-200);
+            border: none;
+            border-radius: 8px;
+            color: var(--text-primary);
             cursor: pointer;
-            font-size: 0.8125rem;
-            transition: background 0.15s;
+            font-size: 0.875rem;
+            font-weight: 500;
             white-space: nowrap;
+            transition: background 0.15s;
         }
 
         .results-action-btn:hover {
-            background: var(--primary-500, #0066cc);
-            border-color: var(--primary-500, #0066cc);
+            background: var(--surface-300);
         }
 
         .songs-spacer {
@@ -1346,10 +1342,11 @@ export class QuickSearchPage extends Component {
             text-decoration: underline;
         }
 
-        .hint {
+        .search-prompt .hint {
+            max-width: 26rem;
+            margin: 0.5rem auto 0;
             font-size: 0.875rem;
-            margin-top: 1rem !important;
-            color: var(--text-muted, #707070) !important;
+            color: var(--text-muted);
         }
 
         /* Prompts */
@@ -1361,9 +1358,10 @@ export class QuickSearchPage extends Component {
 
         .prompt-icon,
         .no-results-icon {
-            font-size: 3rem;
+            font-size: 2.5rem;
+            line-height: 1;
             margin-bottom: 1rem;
-            opacity: 0.6;
+            color: var(--surface-400);
         }
 
         .search-prompt h3,
@@ -1382,22 +1380,14 @@ export class QuickSearchPage extends Component {
         .results-sections {
             display: flex;
             flex-direction: column;
-            gap: 1.5rem;
-        }
-
-        .results-section {
-            background: var(--surface-50, #1a1a1a);
-            border-radius: 12px;
-            padding: 1rem;
+            gap: 2rem;
         }
 
         .section-title {
-            font-size: 0.875rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: var(--text-secondary, #a0a0a0);
-            margin: 0 0 0.75rem;
+            font-size: 1.125rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin: 0 0 0.5rem;
         }
 
         /* Artists Grid */
@@ -1409,48 +1399,39 @@ export class QuickSearchPage extends Component {
 
         .load-more-btn {
             display: block;
-            width: 100%;
-            padding: 0.75rem;
             margin-top: 0.5rem;
-            background: var(--surface-secondary, #2a2a2a);
-            border: 1px solid var(--border-color, #3a3a3a);
-            border-radius: 6px;
-            color: var(--text-secondary, #a0a0a0);
+            height: 38px;
+            padding: 0 1rem;
+            background: var(--surface-200);
+            border: none;
+            border-radius: 8px;
+            color: var(--text-primary);
             cursor: pointer;
             font-size: 0.875rem;
-            transition: all 0.15s ease;
+            font-weight: 500;
         }
 
         .load-more-btn:hover {
-            background: var(--surface-hover, #3a3a3a);
-            color: var(--text-primary, #e0e0e0);
+            background: var(--surface-300);
         }
 
         .artist-card {
             display: flex;
             align-items: center;
             gap: 0.75rem;
-            padding: 0.75rem;
-            background: var(--surface-100, #242424);
-            border-radius: 8px;
+            padding: 0.5rem;
+            border-radius: var(--radius);
             cursor: pointer;
-            transition: background 0.15s, transform 0.15s;
+            transition: background 0.15s;
         }
 
         .artist-card:hover {
-            background: var(--surface-200, #2d2d2d);
-            transform: translateY(-2px);
+            background: var(--surface-100);
         }
 
         .artist-avatar {
             width: 48px;
-            height: 48px;
-            background: linear-gradient(135deg, var(--primary-400, #3399ff), var(--primary-600, #0052a3));
             border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.5rem;
         }
 
         .artist-info {
@@ -1486,22 +1467,22 @@ export class QuickSearchPage extends Component {
         }
 
         .action-btn {
-            background: var(--surface-200, #2d2d2d);
-            border: none;
-            border-radius: 50%;
-            width: 28px;
-            height: 28px;
-            cursor: pointer;
-            font-size: 0.875rem;
             display: flex;
             align-items: center;
             justify-content: center;
-            color: var(--text-primary, #e0e0e0);
+            width: 34px;
+            height: 34px;
+            background: var(--surface-300);
+            border: none;
+            border-radius: 50%;
+            color: var(--text-primary);
+            font-size: 0.9375rem;
+            cursor: pointer;
             transition: background 0.15s;
         }
 
         .action-btn:hover {
-            background: var(--primary-500, #0066cc);
+            background: var(--surface-400);
         }
 
         /* Albums Grid */
@@ -1514,35 +1495,27 @@ export class QuickSearchPage extends Component {
         .album-card {
             display: flex;
             flex-direction: column;
-            padding: 0.75rem;
-            background: var(--surface-100, #242424);
-            border-radius: 8px;
+            padding: 0.5rem;
+            border-radius: var(--radius);
             cursor: pointer;
-            transition: background 0.15s, transform 0.15s;
+            transition: background 0.15s;
             position: relative;
         }
 
         .album-card .card-actions {
             position: absolute;
-            top: 0.5rem;
-            right: 0.5rem;
+            top: 0.875rem;
+            right: 0.875rem;
         }
 
         .album-card:hover {
-            background: var(--surface-200, #2d2d2d);
-            transform: translateY(-2px);
+            background: var(--surface-100);
         }
 
         .album-art {
             width: 100%;
-            aspect-ratio: 1;
-            background: linear-gradient(135deg, var(--surface-300, #404040), var(--surface-200, #2d2d2d));
-            border-radius: 6px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 2.5rem;
-            margin-bottom: 0.5rem;
+            border-radius: var(--radius);
+            margin-bottom: 0.625rem;
         }
 
         .album-info {
@@ -1566,9 +1539,9 @@ export class QuickSearchPage extends Component {
         }
 
         .album-count {
-            font-size: 0.625rem;
-            color: var(--text-muted, #707070);
-            margin-top: 0.25rem;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-top: 0.125rem;
         }
 
         /* Songs List */
@@ -1586,9 +1559,8 @@ export class QuickSearchPage extends Component {
             display: flex;
             align-items: center;
             gap: 0.75rem;
-            padding: 0.5rem 0.75rem;
-            background: var(--surface-100, #242424);
-            border-radius: 6px;
+            padding: 0 0.5rem;
+            border-radius: 8px;
             cursor: pointer;
             transition: background 0.15s;
             height: 52px;
@@ -1598,7 +1570,7 @@ export class QuickSearchPage extends Component {
         }
 
         .song-item:hover {
-            background: var(--surface-200, #2d2d2d);
+            background: var(--surface-100);
         }
 
         .song-icon {
@@ -1620,8 +1592,9 @@ export class QuickSearchPage extends Component {
         }
 
         .song-meta {
-            font-size: 0.75rem;
-            color: var(--text-secondary, #a0a0a0);
+            margin-top: 1px;
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -1629,23 +1602,20 @@ export class QuickSearchPage extends Component {
 
         .add-btn,
         .radio-btn {
-            background: var(--surface-200, #2d2d2d);
-            border: none;
-            border-radius: 50%;
-            width: 28px;
-            height: 28px;
-            cursor: pointer;
-            font-size: 1rem;
             display: flex;
             align-items: center;
             justify-content: center;
+            flex: none;
+            width: 36px;
+            height: 36px;
+            border: none;
+            border-radius: 8px;
+            background: none;
+            color: var(--text-secondary);
+            font-size: 1rem;
+            cursor: pointer;
             opacity: 0;
-            transition: opacity 0.15s, background 0.15s;
-            color: var(--text-primary, #e0e0e0);
-        }
-
-        .radio-btn {
-            font-size: 0.875rem;
+            transition: opacity 0.15s, background 0.15s, color 0.15s;
         }
 
         .song-item:hover .add-btn,
@@ -1655,7 +1625,8 @@ export class QuickSearchPage extends Component {
 
         .add-btn:hover,
         .radio-btn:hover {
-            background: var(--primary-500, #0066cc);
+            background: var(--surface-300);
+            color: var(--text-primary);
         }
 
         /* Folders List */
@@ -1669,19 +1640,26 @@ export class QuickSearchPage extends Component {
             display: flex;
             align-items: center;
             gap: 0.75rem;
-            padding: 0.5rem 0.75rem;
-            background: var(--surface-100, #242424);
-            border-radius: 6px;
+            min-height: 52px;
+            padding: 0 0.5rem;
+            border-radius: 8px;
             cursor: pointer;
             transition: background 0.15s;
         }
 
         .folder-item:hover {
-            background: var(--surface-200, #2d2d2d);
+            background: var(--surface-100);
         }
 
         .folder-icon {
-            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 38px;
+            height: 38px;
+            border-radius: 8px;
+            background: var(--surface-100);
+            color: var(--text-secondary);
         }
 
         .folder-info {
@@ -1718,15 +1696,6 @@ export class QuickSearchPage extends Component {
                 -webkit-user-select: none;
             }
 
-            .quick-search-page {
-                padding: 0.5rem;
-            }
-
-            .search-box {
-                gap: 0.5rem;
-                padding: 0.5rem 0.75rem;
-            }
-
             .search-input {
                 font-size: 1rem;
                 min-width: 0;
@@ -1741,13 +1710,45 @@ export class QuickSearchPage extends Component {
             }
 
             .albums-grid {
-                grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+                gap: 0.25rem;
+                grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
             }
 
             .add-btn,
             .radio-btn,
             .card-actions {
                 opacity: 1;
+            }
+        }
+
+        @media (max-width: 767px) {
+            .song-item,
+            .folder-item,
+            .artist-card {
+                padding: 0 0.25rem;
+            }
+
+            .artists-grid {
+                grid-template-columns: 1fr;
+                gap: 0.25rem;
+            }
+
+            .add-btn,
+            .radio-btn {
+                width: 40px;
+                height: 44px;
+            }
+
+            /* Enter / the keyboard's search key does the same */
+            .search-box cl-button {
+                display: none;
+            }
+        }
+
+        /* Out of the flow until wanted, so a hidden pair of buttons does not truncate the name */
+        @media (min-width: 768px) {
+            .artist-card:not(:hover) .card-actions {
+                display: none;
             }
         }
     `

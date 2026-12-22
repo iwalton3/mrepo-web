@@ -4,8 +4,8 @@
     "description": "A web-based music player",
     "start_url": "./index.html",
     "display": "standalone",
-    "background_color": "#0d0d0d",
-    "theme_color": "#1a1a2e",
+    "background_color": "#0e1114",
+    "theme_color": "#0e1114",
     "icons": [
         {
             "src": "https://iwalton.com/theme/audio.svg",

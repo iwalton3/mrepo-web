@@ -102,7 +102,7 @@ const test = new TestHelper();
         await test.goto('/');
         await test.wait(300);
 
-        await test.assertExists('cl-shell', 'Shell component should exist');
+        await test.assertExists('music-shell', 'Shell component should exist');
     });
 
     await test.test('Menu items are visible', async () => {

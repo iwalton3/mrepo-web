@@ -118,7 +118,7 @@ const test = new TestHelper();
         }
 
         // Wait for app shell to load
-        await test.page.waitForSelector('cl-shell', { timeout: 10000 });
+        await test.page.waitForSelector('music-shell', { timeout: 10000 });
         await test.wait(500);
 
         const route = await test.getRoute();
@@ -131,7 +131,7 @@ const test = new TestHelper();
         await test.wait(1000);
 
         // Wait for app shell and user badge
-        await test.page.waitForSelector('cl-shell', { timeout: 5000 });
+        await test.page.waitForSelector('music-shell', { timeout: 5000 });
 
         // Check for user badge in shell
         const hasBadge = await test.page.evaluate(() => {

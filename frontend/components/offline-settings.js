@@ -307,7 +307,7 @@ export class OfflineSettings extends Component {
     }
 
     getFolderIcon(folder) {
-        return folder.type === 'path' ? '📁' : '🏷️';
+        return folder.type === 'path' ? 'folder' : 'tag';
     }
 
     async handleCleanup() {
@@ -508,7 +508,7 @@ export class OfflineSettings extends Component {
                     <div class="status-item">
                         <span class="status-label">Status</span>
                         <span class="status-value ${workOfflineMode ? 'offline' : (isOnline ? 'online' : 'offline')}">
-                            ${workOfflineMode ? '○ Work Offline' : (isOnline ? '● Online' : '○ Offline')}
+                            ${workOfflineMode ? 'Work Offline' : (isOnline ? 'Online' : 'Offline')}
                         </span>
                     </div>
                     <div class="status-item">
@@ -544,7 +544,7 @@ export class OfflineSettings extends Component {
                         <div class="pending-writes ${syncFailed ? 'sync-failed' : ''}">
                             ${when(syncFailed, html`
                                 <div class="sync-error-banner">
-                                    <span class="error-icon">⚠</span>
+                                    <i class="mi mi-warn error-icon"></i>
                                     <span class="error-text">Sync failed${syncError ? `: ${syncError}` : ''}</span>
                                 </div>
                             `)}
@@ -582,7 +582,7 @@ export class OfflineSettings extends Component {
 
                     <div class="persist-row">
                         <span class="persist-status">
-                            ${isPersisted ? '🔒 Storage is persistent' : '⚠️ Storage may be cleared by browser'}
+                            <i class="mi ${isPersisted ? 'mi-lock' : 'mi-warn'}"></i> ${isPersisted ? 'Storage is persistent' : 'Storage may be cleared by browser'}
                         </span>
                         ${when(canRequestPersist, html`
                             <button class="persist-btn" on-click="handleRequestPersist">
@@ -618,12 +618,12 @@ export class OfflineSettings extends Component {
                                                     on-click="${() => this.handleRefreshPlaylistMetadata(playlist)}"
                                                     disabled="${refreshingPlaylistId === playlist.id || !isOnline}"
                                                     title="Refresh metadata from server">
-                                                ${refreshingPlaylistId === playlist.id ? '⟳' : '↻'}
+                                                <i class="mi ${refreshingPlaylistId === playlist.id ? 'mi-spin' : 'mi-refresh'}"></i>
                                             </button>
                                             <button class="delete-btn"
                                                     on-click="${() => this.handleDeletePlaylist(playlist)}"
                                                     title="Remove from offline">
-                                                🗑
+                                                <i class="mi mi-trash"></i>
                                             </button>
                                         </div>
                                     </li>
@@ -641,7 +641,7 @@ export class OfflineSettings extends Component {
                             ${each(offlineFolders, (folder) => html`
                                 <li class="folder-item">
                                     <div class="folder-info">
-                                        <span class="folder-icon">${this.getFolderIcon(folder)}</span>
+                                        <i class="mi mi-${this.getFolderIcon(folder)} folder-icon"></i>
                                         <div class="folder-details">
                                             <span class="folder-name">${folder.name}</span>
                                             <span class="folder-meta">
@@ -655,7 +655,7 @@ export class OfflineSettings extends Component {
                                                 on-click="${() => this.handleDeleteFolder(folder)}"
                                                 disabled="${deletingFolderId === folder.id}"
                                                 title="Remove from offline">
-                                            ${deletingFolderId === folder.id ? '...' : '🗑'}
+                                            <i class="mi ${deletingFolderId === folder.id ? 'mi-spin' : 'mi-trash'}"></i>
                                         </button>
                                     </div>
                                 </li>
@@ -678,7 +678,7 @@ export class OfflineSettings extends Component {
                                 return html`
                                     <div class="download-group ${isExpanded ? 'expanded' : ''}">
                                         <div class="group-header" on-click="${() => this.toggleGroupExpanded(group.path)}">
-                                            <span class="expand-icon">${isExpanded ? '▼' : '▶'}</span>
+                                            <span class="expand-icon"><i class="mi ${isExpanded ? 'mi-chev-down' : 'mi-chev-right'}"></i></span>
                                             <span class="group-path">${group.path}</span>
                                             <span class="group-info">
                                                 <span class="group-count">${group.songs.length} song${group.songs.length === 1 ? '' : 's'}</span>
@@ -704,7 +704,7 @@ export class OfflineSettings extends Component {
                                                                     on-click="${() => this.handleDeleteIndividualSong(song)}"
                                                                     disabled="${deletingIndividualUuid === song.uuid}"
                                                                     title="Remove from offline">
-                                                                ${deletingIndividualUuid === song.uuid ? '...' : '🗑'}
+                                                                <i class="mi ${deletingIndividualUuid === song.uuid ? 'mi-spin' : 'mi-trash'}"></i>
                                                             </button>
                                                         </div>
                                                     </li>
@@ -792,14 +792,16 @@ export class OfflineSettings extends Component {
 
         /* Setting Row */
         .setting-row {
-            margin-bottom: 1rem;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: center;
+            column-gap: 1.25rem;
+            row-gap: 0.25rem;
         }
 
         .setting-row > label {
-            display: block;
             font-weight: 500;
-            margin-bottom: 0.5rem;
-            color: var(--text-primary, #e0e0e0);
+            color: var(--text-primary);
         }
 
         .setting-control {
@@ -809,9 +811,10 @@ export class OfflineSettings extends Component {
         }
 
         .setting-help {
-            margin: 0.5rem 0 0;
-            font-size: 0.75rem;
-            color: var(--text-muted, #707070);
+            grid-column: 1 / -1;
+            max-width: 34rem;
+            font-size: 0.8125rem;
+            color: var(--text-muted);
         }
 
         /* Toggle Switch */
@@ -981,7 +984,7 @@ export class OfflineSettings extends Component {
         }
 
         .storage-stat.total {
-            background: var(--primary-500, #2196f3);
+            background: var(--primary-900);
         }
 
         .storage-stat.total .stat-label,
@@ -1110,12 +1113,12 @@ export class OfflineSettings extends Component {
         }
 
         .delete-btn {
-            padding: 0.25rem 0.5rem;
+            padding: 0.5rem;
             border: none;
             background: transparent;
-            color: var(--text-primary, #ffffff);
+            color: var(--text-muted);
             cursor: pointer;
-            font-size: 1.25rem;
+            font-size: 1rem;
         }
 
         .delete-btn:hover {

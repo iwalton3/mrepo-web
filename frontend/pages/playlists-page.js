@@ -17,6 +17,7 @@ import offlineStore, { shouldShowOfflineWarnings, setDownloadProgress, computeOf
 import { downloadSong, canCacheOffline } from '../offline/offline-audio.js';
 import { player } from '../stores/player-store.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum } from '../components/song-context-menu.js';
+import { coverStyle } from '../components/cover.js';
 import '../components/scroll-to-top.js';
 import '../components/playlist-download-btn.js';
 import 'vdxui/button/button.js';
@@ -135,6 +136,7 @@ export class PlaylistsPage extends Component {
             // Sorting state
             isSorting: false,
             showSortMenu: false,
+            showMoreMenu: false,
             // Selection mode
             selectionMode: false,
             selectedIndices: new Set(),
@@ -931,6 +933,14 @@ export class PlaylistsPage extends Component {
         this.state.showSortMenu = !this.state.showSortMenu;
     }
 
+    toggleMoreMenu() {
+        this.state.showMoreMenu = !this.state.showMoreMenu;
+    }
+
+    closeMoreMenu() {
+        this.state.showMoreMenu = false;
+    }
+
     closeSortMenu() {
         this.state.showSortMenu = false;
     }
@@ -1161,6 +1171,11 @@ export class PlaylistsPage extends Component {
     }
 
     // Render function for song list item
+    formatDuration(seconds) {
+        if (!seconds) return '';
+        return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+    }
+
     renderSongItem(song, index) {
         const view = this.state.view;
         const playlistSongs = this.state.playlistSongs;
@@ -1201,9 +1216,10 @@ export class PlaylistsPage extends Component {
                         <span class="drag-handle" title="Drag to reorder"
                               on-touchstart="${(e) => g.handleTouchStart(index, e)}"
                               on-touchmove="${(e) => g.handleTouchMove(e)}"
-                              on-touchend="${(e) => g.handleTouchEnd(e)}">⋮⋮</span>
+                              on-touchend="${(e) => g.handleTouchEnd(e)}"><i class="mi mi-grip"></i></span>
                     `))}
                     <span class="song-num">${index + 1}</span>
+                    <span class="cover" style="${coverStyle(song)}"></span>
                     <div class="song-info">
                         <div class="song-title">${song.disc_number > 1 || song.track_number ? html`<span class="track-number">${song.disc_number > 1 ? `${song.disc_number}-` : ''}${song.track_number ? String(song.track_number).padStart(2, '0') : ''}</span>` : ''}${this.getDisplayTitle(song)}</div>
                         <div class="song-meta">
@@ -1217,12 +1233,13 @@ export class PlaylistsPage extends Component {
                             `)}
                         </div>
                     </div>
+                    <span class="song-duration">${this.formatDuration(song.duration_seconds)}</span>
                     ${when(view !== 'shared', html`
                         <div class="song-item-actions">
                             <button class="remove-btn"
                                     on-click="${(e) => this.handleRemoveSong(song, index, e)}"
                                     title="Remove">
-                                ✕
+                                <i class="mi mi-x"></i>
                             </button>
                         </div>
                     `)}
@@ -1391,8 +1408,9 @@ export class PlaylistsPage extends Component {
         if (view === 'list') {
             return html`
                 <div class="playlists-page">
+                    <h1 class="page-title">Playlists</h1>
                     <!-- Tabs -->
-                    <div class="tabs">
+                    <div class="tabs seg">
                         <button class="tab ${tab === 'my' ? 'active' : ''}"
                                 on-click="${() => this.handleTabChange('my')}">
                             My Playlists
@@ -1410,10 +1428,12 @@ export class PlaylistsPage extends Component {
                             </div>
                         `, html`
                             <div class="create-section">
-                                <cl-button severity="primary" icon="+" on-click="openCreateDialog">
+                                <cl-button severity="primary" on-click="openCreateDialog">
+                                    <i class="mi mi-plus"></i>
                                     Create Playlist
                                 </cl-button>
-                                <cl-button severity="secondary" icon="📥" on-click="openImportDialog">
+                                <cl-button severity="secondary" on-click="openImportDialog">
+                                    <i class="mi mi-upload"></i>
                                     Import
                                 </cl-button>
                             </div>
@@ -1429,7 +1449,9 @@ export class PlaylistsPage extends Component {
                                     <div class="playlist-list">
                                         ${each(myPlaylists, playlist => html`
                                             <div class="playlist-item" on-click="${() => this.handlePlaylistClick(playlist)}">
-                                                <div class="playlist-icon">📋</div>
+                                                <span class="cover plain" style="${coverStyle(playlist)}">
+                                                    <i class="mi ${playlist.name === 'Favorites' ? 'mi-heart-fill' : 'mi-playlist'}"></i>
+                                                </span>
                                                 <div class="playlist-info">
                                                     <div class="playlist-name">${playlist.name}</div>
                                                     <div class="playlist-meta">
@@ -1446,7 +1468,7 @@ export class PlaylistsPage extends Component {
                                                 <button class="delete-btn"
                                                         on-click="${(e) => this.handleDeletePlaylist(playlist, e)}"
                                                         title="Delete">
-                                                    ✕
+                                                    <i class="mi mi-trash"></i>
                                                 </button>
                                             </div>
                                         `)}
@@ -1467,7 +1489,9 @@ export class PlaylistsPage extends Component {
                                 <div class="playlist-list">
                                     ${each(publicPlaylists, playlist => html`
                                         <div class="playlist-item" on-click="${() => this.handlePlaylistClick(playlist)}">
-                                            <div class="playlist-icon">📋</div>
+                                            <span class="cover plain" style="${coverStyle(playlist)}">
+                                                    <i class="mi ${playlist.name === 'Favorites' ? 'mi-heart-fill' : 'mi-playlist'}"></i>
+                                                </span>
                                             <div class="playlist-info">
                                                 <div class="playlist-name">${playlist.name}</div>
                                                 <div class="playlist-meta">
@@ -1601,32 +1625,37 @@ export class PlaylistsPage extends Component {
         const hasSelection = this.state.selectionMode && this.state.selectedIndices.size > 0;
         return html`
             <div class="playlists-page detail-view ${hasSelection ? 'has-selection' : ''}">
-                <button class="back-btn" on-click="handleBackToList">← Back to Playlists</button>
+                <button class="back-btn" on-click="handleBackToList"><i class="mi mi-arrow-left"></i> Playlists</button>
 
                 ${when(currentPlaylist, () => html`
-                    <div class="playlist-header">
-                        <h1>${currentPlaylist.name}</h1>
-                        ${when(currentPlaylist.description, html`
-                            <p class="description">${currentPlaylist.description}</p>
-                        `)}
-                        <div class="playlist-stats">
-                            ${this.getSongCountDisplay(totalCount, currentPlaylist)}
-                            ${currentPlaylist.is_public ? ' • Public' : ''}
+                        <div class="playlist-header">
+                            <span class="cover plain" style="${coverStyle(currentPlaylist)}">
+                                <i class="mi ${currentPlaylist.name === 'Favorites' ? 'mi-heart-fill' : 'mi-playlist'}"></i>
+                            </span>
+                            <div class="playlist-heading">
+                                <h1>${currentPlaylist.name}</h1>
+                                ${when(currentPlaylist.description, html`
+                                    <p class="description">${currentPlaylist.description}</p>
+                                `)}
+                                <div class="playlist-stats">
+                                    ${this.getSongCountDisplay(totalCount, currentPlaylist)}
+                                    ${currentPlaylist.is_public ? ' • Public' : ''}
+                                </div>
+                            </div>
                         </div>
-                    </div>
 
-                    <div class="playlist-actions detail-actions">
-                        <cl-button severity="primary" icon="▶️" on-click="handlePlayAll">Play All</cl-button>
-                        <cl-button severity="secondary" icon="🔀" on-click="handleShuffleAll">Shuffle</cl-button>
-                        <cl-button severity="secondary" icon="📻" on-click="handleStartRadio">Radio</cl-button>
+                    <div class="playlist-actions detail-actions ${this.state.selectionMode ? 'selecting' : ''}">
+                        <cl-button severity="primary" title="Play All" on-click="handlePlayAll"><i class="mi mi-play"></i><span class="act-label">Play All</span></cl-button>
+                        <cl-button severity="secondary" title="Shuffle" on-click="handleShuffleAll"><i class="mi mi-shuffle"></i><span class="act-label">Shuffle</span></cl-button>
+                        <cl-button severity="secondary" class="radio-action" title="Start radio" on-click="handleStartRadio"><i class="mi mi-radio"></i><span class="act-label">Radio</span></cl-button>
                         ${when(view !== 'shared' && isAuthenticated, () => html`
-                            <cl-button severity="secondary" icon="➕" on-click="toggleAddSongs">
-                                ${showAddSongs ? 'Done Adding' : 'Add Songs'}
+                            <cl-button severity="${showAddSongs ? 'primary' : 'secondary'}" title="Add songs" on-click="toggleAddSongs">
+                                <i class="mi ${showAddSongs ? 'mi-check' : 'mi-plus'}"></i><span class="act-label">${showAddSongs ? 'Done Adding' : 'Add Songs'}</span>
                             </cl-button>
                             <div class="sort-dropdown">
-                                <cl-button severity="secondary" on-click="toggleSortMenu"
+                                <cl-button severity="secondary" title="Sort playlist" on-click="toggleSortMenu"
                                            disabled="${isSorting}">
-                                    ${isSorting ? '⏳' : '↕️'} Sort
+                                    <i class="mi ${isSorting ? 'mi-spin' : 'mi-sort'}"></i><span class="act-label">Sort</span>
                                 </cl-button>
                                 ${when(showSortMenu, () => html`
                                     <div class="sort-menu" on-click-outside-stop="closeSortMenu">
@@ -1652,38 +1681,50 @@ export class PlaylistsPage extends Component {
                                             Duration (Short)
                                         </button>
                                         <button class="sort-option" on-click="${() => this.handleSortPlaylist('random')}">
-                                            🔀 Shuffle
+                                            Shuffle
                                         </button>
                                     </div>
                                 `)}
                             </div>
-                            <cl-button severity="secondary" icon="🔗" on-click="handleShare"
-                                       disabled="${shouldUseOffline()}" title="${shouldUseOffline() ? 'Requires online' : 'Share playlist'}">Share</cl-button>
-                            ${when(this.state.aiEnabled, () => html`
-                            <cl-button severity="secondary" icon="✨" on-click="showExtendDialog"
-                                       disabled="${shouldUseOffline()}" title="${shouldUseOffline() ? 'Requires online' : 'Extend with AI'}">Extend AI</cl-button>
+                            ${when(this.state.selectionMode, () => html`
+                                <cl-button severity="primary" title="Leave selection mode" on-click="toggleSelectionMode">Done</cl-button>
                             `)}
-                            <cl-button severity="secondary" icon="✏️" on-click="showRenamePlaylistDialog"
-                                       disabled="${shouldUseOffline()}" title="${shouldUseOffline() ? 'Requires online' : 'Rename playlist'}">Rename</cl-button>
-                            <cl-button severity="secondary" icon="📋" on-click="showClonePlaylistDialog"
-                                       disabled="${shouldUseOffline()}" title="${shouldUseOffline() ? 'Requires online' : 'Clone playlist'}">Clone</cl-button>
-                            <cl-button severity="${this.state.selectionMode ? 'primary' : 'secondary'}"
-                                       on-click="toggleSelectionMode">
-                                ${this.state.selectionMode ? '☑ Done' : '☑ Select'}
-                            </cl-button>
-                            <cl-button severity="${currentPlaylist.is_public ? 'success' : 'secondary'}"
-                                       on-click="handleTogglePublic">
-                                ${currentPlaylist.is_public ? '🌐 Public' : '🔒 Private'}
-                            </cl-button>
                         `)}
                         ${when(view === 'shared' && isAuthenticated, html`
-                            <cl-button severity="secondary" icon="📥" on-click="handleClone">Clone to My Playlists</cl-button>
+                            <cl-button severity="secondary" on-click="handleClone"><i class="mi mi-copy"></i>Clone to My Playlists</cl-button>
                         `)}
                         <playlist-download-btn
                             playlistId="${currentPlaylist.id}"
                             playlistName="${currentPlaylist.name}"
                             variant="full">
                         </playlist-download-btn>
+                        ${when(view !== 'shared' && isAuthenticated, () => html`
+                            <div class="sort-dropdown more-dropdown" on-click-outside="closeMoreMenu">
+                                <cl-button severity="secondary" title="More actions" on-click="toggleMoreMenu"><i class="mi mi-more"></i></cl-button>
+                                <div class="sort-menu more-menu ${this.state.showMoreMenu ? '' : 'closed'}" on-click="closeMoreMenu">
+                                    <button class="sort-option" on-click="toggleSelectionMode">
+                                        <i class="mi mi-select"></i>${this.state.selectionMode ? 'Done Selecting' : 'Select'}
+                                    </button>
+                                    <button class="sort-option" on-click="handleShare" disabled="${shouldUseOffline()}">
+                                        <i class="mi mi-link"></i>Share
+                                    </button>
+                                    <button class="sort-option" on-click="handleTogglePublic">
+                                        <i class="mi ${currentPlaylist.is_public ? 'mi-lock' : 'mi-globe'}"></i>${currentPlaylist.is_public ? 'Make Private' : 'Make Public'}
+                                    </button>
+                                    <button class="sort-option" on-click="showRenamePlaylistDialog" disabled="${shouldUseOffline()}">
+                                        <i class="mi mi-edit"></i>Rename
+                                    </button>
+                                    <button class="sort-option" on-click="showClonePlaylistDialog" disabled="${shouldUseOffline()}">
+                                        <i class="mi mi-copy"></i>Clone
+                                    </button>
+                                    ${when(this.state.aiEnabled, () => html`
+                                        <button class="sort-option" on-click="showExtendDialog" disabled="${shouldUseOffline()}">
+                                            <i class="mi mi-sparkle"></i>Extend AI
+                                        </button>
+                                    `)}
+                                </div>
+                            </div>
+                        `)}
                     </div>
 
                     <!-- Add Songs Search Panel -->
@@ -1715,7 +1756,7 @@ export class PlaylistsPage extends Component {
                                             </div>
                                             <div class="add-song-controls">
                                                 ${when(this.isSongInPlaylist(song),
-                                                    html`<span class="added-badge">✓ In playlist</span>`
+                                                    html`<span class="added-badge"><i class="mi mi-check"></i> In playlist</span>`
                                                 )}
                                                 <button class="add-song-btn"
                                                         on-click="${(e) => this.handleAddSongToPlaylist(song, e)}">
@@ -1772,16 +1813,16 @@ export class PlaylistsPage extends Component {
                     <!-- Selection Action Bar -->
                     ${when(this.state.selectionMode && this.state.selectedIndices.size > 0, () => html`
                         <div class="selection-bar">
-                            <span class="selection-count">${this.state.selectedIndices.size}</span>
+                            <span class="selection-count">${this.state.selectedIndices.size} selected</span>
                             <div class="selection-actions">
                                 <button class="selection-btn" on-click="selectAll">All</button>
                                 <button class="selection-btn" on-click="clearSelection">None</button>
                                 <button class="selection-btn" on-click="handleAddSelectedToQueue">Queue</button>
                                 <button class="selection-btn" on-click="handleDownloadSelected"
                                         disabled="${this.state.isDownloadingSelection}">
-                                    ${this.state.isDownloadingSelection ? '...' : 'DL'}
+                                    ${this.state.isDownloadingSelection ? 'Downloading…' : 'Download'}
                                 </button>
-                                <button class="selection-btn danger" on-click="handleDeleteSelected">Del</button>
+                                <button class="selection-btn danger" on-click="handleDeleteSelected">Remove</button>
                             </div>
                         </div>
                     `)}
@@ -1920,37 +1961,36 @@ export class PlaylistsPage extends Component {
         }
 
         .playlists-page {
-            padding: 1rem;
-            max-width: 800px;
+            max-width: var(--page-max);
             margin: 0 auto;
         }
 
         /* Tabs */
         .tabs {
-            display: flex;
-            gap: 0.5rem;
-            margin-bottom: 1rem;
+            margin: 1rem 0;
         }
 
         .tab {
             flex: 1;
-            padding: 0.75rem 1rem;
-            background: var(--surface-100, #242424);
-            border: 1px solid var(--surface-300, #404040);
+            padding: 0.5rem 0.875rem;
+            border: none;
             border-radius: 8px;
-            cursor: pointer;
+            background: none;
+            color: var(--text-secondary);
             font-size: 0.875rem;
-            color: var(--text-primary, #e0e0e0);
-            transition: background 0.2s;
+            font-weight: 500;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
         }
 
         .tab:hover {
-            background: var(--surface-200, #2d2d2d);
+            color: var(--text-primary);
         }
 
         .tab.active {
-            background: var(--selected-bg, #1e3a5f);
-            border-color: var(--primary-400, #42a5f5);
+            background: var(--surface-300);
+            color: var(--text-primary);
         }
 
         /* Auth Prompt */
@@ -1988,31 +2028,35 @@ export class PlaylistsPage extends Component {
         .playlist-list {
             display: flex;
             flex-direction: column;
-            gap: 0.5rem;
         }
 
         .playlist-item {
             display: flex;
             align-items: center;
-            gap: 0.75rem;
-            padding: 0.5rem 0.75rem;
-            background: var(--surface-50, #1a1a1a);
-            border: 1px solid var(--surface-200, #2d2d2d);
-            border-radius: 8px;
+            gap: 0.875rem;
+            min-height: 64px;
+            padding: 0 0.5rem;
+            border-radius: var(--radius);
             cursor: pointer;
-            transition: background 0.2s;
+            transition: background 0.15s;
         }
 
         .playlist-item:hover {
-            background: var(--surface-100, #242424);
+            background: var(--surface-100);
         }
 
         .playlist-icon {
-            font-size: 1.5rem;
+            font-size: 1.25rem;
+        }
+
+        .playlist-item .cover {
+            width: 48px;
+            font-size: 1.125rem;
         }
 
         .playlist-info {
             flex: 1;
+            min-width: 0;
         }
 
         .playlist-name {
@@ -2021,8 +2065,9 @@ export class PlaylistsPage extends Component {
         }
 
         .playlist-meta {
-            font-size: 0.75rem;
-            color: var(--text-secondary, #a0a0a0);
+            margin-top: 2px;
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
         }
 
         .playlist-actions {
@@ -2036,22 +2081,26 @@ export class PlaylistsPage extends Component {
             display: flex;
             gap: 0.5rem;
             flex-wrap: wrap;
-            margin: 0.5rem 0;
-            margin-left: 0;
-            margin-right: 0;
+            margin: 0 0 1rem;
         }
 
         .delete-btn {
-            background: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 40px;
+            height: 40px;
             border: none;
+            border-radius: 8px;
+            background: none;
             cursor: pointer;
-            padding: 0.5rem;
-            color: var(--text-primary, #ffffff);
-            font-size: 1.25rem;
+            color: var(--text-muted);
+            font-size: 1rem;
         }
 
         .delete-btn:hover {
-            color: var(--danger-500, #ef4444);
+            background: var(--danger-100);
+            color: var(--danger-300);
         }
 
         /* Dialog Form */
@@ -2088,22 +2137,48 @@ export class PlaylistsPage extends Component {
 
         /* Detail View */
         .detail-view .back-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.375rem;
             background: none;
             border: none;
-            color: var(--primary-400, #42a5f5);
+            color: var(--text-secondary);
+            font-size: 0.875rem;
             cursor: pointer;
-            padding: 0.5rem 0;
-            margin-bottom: 1rem;
+            padding: 0.375rem 0;
+            margin-bottom: 0.75rem;
+        }
+
+        .detail-view .back-btn:hover {
+            color: var(--text-primary);
+        }
+
+        .playlist-header {
+            display: flex;
+            align-items: center;
+            gap: 1.25rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .playlist-header .cover {
+            width: 112px;
+            font-size: 2rem;
+        }
+
+        .playlist-heading {
+            min-width: 0;
         }
 
         .playlist-header h1 {
-            margin: 0 0 0.5rem;
-            color: var(--text-primary, #e0e0e0);
+            margin: 0 0 0.25rem;
+            font-size: 1.75rem;
+            letter-spacing: -0.02em;
+            overflow-wrap: anywhere;
         }
 
         .playlist-header .description {
-            color: var(--text-secondary, #a0a0a0);
-            margin: 0 0 0.5rem;
+            color: var(--text-secondary);
+            margin: 0 0 0.25rem;
         }
 
         .playlist-stats {
@@ -2129,33 +2204,50 @@ export class PlaylistsPage extends Component {
             left: 0;
             z-index: 100;
             margin-top: 0.25rem;
-            background: var(--surface-100, #242424);
-            border: 1px solid var(--surface-300, #404040);
-            border-radius: 8px;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-            min-width: 150px;
-            overflow: hidden;
+            padding: 0.25rem;
+            background: var(--surface-100);
+            border: 1px solid var(--surface-300);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-pop);
+            min-width: 180px;
         }
 
         .sort-option {
-            display: block;
+            display: flex;
+            align-items: center;
+            gap: 0.625rem;
             width: 100%;
-            padding: 0.625rem 1rem;
+            min-height: 38px;
+            padding: 0 0.75rem;
             border: none;
+            border-radius: 6px;
             background: none;
-            color: var(--text-primary, #e0e0e0);
-            font-size: 0.8125rem;
+            color: var(--text-primary);
+            font-size: 0.875rem;
             text-align: left;
             cursor: pointer;
-            transition: background 0.15s;
         }
 
         .sort-option:hover {
             background: var(--surface-200, #2d2d2d);
         }
 
-        .sort-option:not(:last-child) {
-            border-bottom: 1px solid var(--surface-300, #404040);
+        .sort-option:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .sort-option .mi {
+            color: var(--text-secondary);
+        }
+
+        .more-menu {
+            left: auto;
+            right: 0;
+        }
+
+        .more-menu.closed {
+            display: none;
         }
 
         /* Songs List */
@@ -2163,12 +2255,6 @@ export class PlaylistsPage extends Component {
             display: flex;
             flex-direction: column;
             gap: 2px;
-        }
-
-        /* Songs container - spacer for virtual scroll */
-        .songs-container {
-            border-radius: 8px;
-            background: var(--surface-50, #1a1a1a);
         }
 
         .songs-list {
@@ -2199,16 +2285,16 @@ export class PlaylistsPage extends Component {
             display: flex;
             align-items: center;
             gap: 0.75rem;
-            padding: 0 0.75rem;
+            padding: 0 0.5rem;
             height: 52px;  /* Must match itemHeight in JS */
             box-sizing: border-box;
-            background: var(--surface-50, #1a1a1a);
+            border-radius: 8px;
             cursor: pointer;
-            transition: background 0.2s;
+            transition: background 0.15s;
         }
 
         .song-item:hover {
-            background: var(--surface-100, #242424);
+            background: var(--surface-100);
         }
 
         .song-item.unavailable {
@@ -2220,10 +2306,11 @@ export class PlaylistsPage extends Component {
         }
 
         .song-num {
-            width: 2rem;
-            text-align: center;
-            color: var(--text-muted, #707070);
-            font-size: 0.875rem;
+            width: 1.75rem;
+            text-align: right;
+            color: var(--text-muted);
+            font-size: 0.8125rem;
+            font-variant-numeric: tabular-nums;
         }
 
         .song-info {
@@ -2236,7 +2323,8 @@ export class PlaylistsPage extends Component {
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            color: var(--text-primary, #e0e0e0);
+            font-size: 0.9375rem;
+            color: var(--text-primary);
         }
 
         .track-number {
@@ -2253,8 +2341,9 @@ export class PlaylistsPage extends Component {
 
         .song-meta {
             display: block;
-            font-size: 0.75rem;
-            color: var(--text-secondary, #a0a0a0);
+            margin-top: 1px;
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -2277,14 +2366,29 @@ export class PlaylistsPage extends Component {
             text-decoration: underline;
         }
 
+        .song-duration {
+            min-width: 3rem;
+            text-align: right;
+            font-size: 0.8125rem;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-muted);
+        }
+
         .remove-btn {
-            background: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex: none;
+            width: 36px;
+            height: 36px;
             border: none;
+            border-radius: 8px;
+            background: none;
+            color: var(--text-secondary);
+            font-size: 1rem;
             cursor: pointer;
             opacity: 0;
-            padding: 0.5rem;
-            color: var(--text-muted, #707070);
-            transition: opacity 0.2s;
+            transition: opacity 0.15s, background 0.15s, color 0.15s;
         }
 
         .song-item:hover .remove-btn {
@@ -2298,9 +2402,8 @@ export class PlaylistsPage extends Component {
         /* Drag handle */
         .drag-handle {
             cursor: grab;
-            color: var(--text-primary, #e0e0e0);
-            font-size: 0.75rem;
-            padding: 0 0.25rem;
+            color: var(--text-muted);
+            font-size: 0.875rem;
             opacity: 0;
             transition: opacity 0.15s;
             user-select: none;
@@ -2350,19 +2453,18 @@ export class PlaylistsPage extends Component {
 
         .selection-bar {
             position: fixed;
-            bottom: 1rem;
+            bottom: calc(var(--dock-h) + 1rem);
             left: 50%;
             transform: translateX(-50%);
             display: flex;
             align-items: center;
-            justify-content: space-between;
             gap: 1rem;
-            padding: 0.75rem 1.5rem;
-            background: var(--surface-200, #2d2d2d);
-            border-radius: 8px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            padding: 0.625rem 0.625rem 0.625rem 1.125rem;
+            background: var(--surface-200);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-pop);
             z-index: 100;
-            max-width: calc(100% - 2rem);
+            max-width: calc(100% - 1rem);
         }
 
         /* Add bottom padding when selection bar is visible */
@@ -2383,14 +2485,17 @@ export class PlaylistsPage extends Component {
         }
 
         .selection-btn {
-            padding: 0.375rem 0.75rem;
-            background: var(--surface-300, #404040);
+            height: 36px;
+            padding: 0 0.875rem;
+            background: var(--surface-300);
             border: none;
-            border-radius: 4px;
-            color: var(--text-primary, #fff);
+            border-radius: 8px;
+            color: var(--text-primary);
             cursor: pointer;
             font-size: 0.875rem;
-            transition: background 0.2s;
+            font-weight: 500;
+            white-space: nowrap;
+            transition: background 0.15s;
         }
 
         .selection-btn:hover {
@@ -2440,7 +2545,7 @@ export class PlaylistsPage extends Component {
             .drag-handle {
                 display: flex;
                 touch-action: none;
-                padding: 0.75rem 0.5rem;
+                padding: 0.75rem 0.25rem;
                 opacity: 1;
             }
 
@@ -2534,9 +2639,8 @@ export class PlaylistsPage extends Component {
 
         /* Add Songs Panel */
         .add-songs-panel {
-            background: var(--surface-100, #242424);
-            border: 1px solid var(--surface-300, #404040);
-            border-radius: 8px;
+            background: var(--surface-50);
+            border-radius: var(--radius);
             padding: 1rem;
             margin-bottom: 1rem;
         }
@@ -2566,9 +2670,7 @@ export class PlaylistsPage extends Component {
             display: flex;
             align-items: center;
             gap: 0.75rem;
-            padding: 0.5rem 0.75rem;
-            background: var(--surface-50, #1a1a1a);
-            border-radius: 4px;
+            padding: 0.5rem 0.25rem;
         }
 
         .search-result-item .song-info {
@@ -2593,17 +2695,20 @@ export class PlaylistsPage extends Component {
         }
 
         .add-song-btn {
-            background: var(--primary-500, #2196f3);
-            color: white;
+            height: 36px;
+            padding: 0 0.875rem;
+            background: var(--surface-200);
+            color: var(--text-primary);
             border: none;
-            border-radius: 4px;
-            padding: 0.25rem 0.75rem;
+            border-radius: 8px;
             cursor: pointer;
             font-size: 0.875rem;
+            font-weight: 500;
+            white-space: nowrap;
         }
 
         .add-song-btn:hover {
-            background: var(--primary-600, #1e88e5);
+            background: var(--surface-300);
         }
 
         .added-badge {
@@ -2697,13 +2802,98 @@ export class PlaylistsPage extends Component {
 
         /* Mobile */
         @media (max-width: 767px) {
-            .playlists-page {
-                padding: 0.5rem;
+            .remove-btn {
+                width: 40px;
+                height: 44px;
+                opacity: 1;
             }
 
-            .delete-btn,
-            .remove-btn {
-                opacity: 1;
+            .playlists-page:not(.detail-view) .page-title,
+            .song-num,
+            .song-duration {
+                display: none;
+            }
+
+            .tabs {
+                margin-top: 0;
+            }
+
+            .song-item {
+                gap: 0.625rem;
+                padding: 0;
+            }
+
+            .playlist-item {
+                padding: 0 0.25rem;
+            }
+
+            .playlist-header {
+                gap: 1rem;
+                margin-bottom: 1rem;
+            }
+
+            .playlist-header .cover {
+                width: 80px;
+            }
+
+            .playlist-header h1 {
+                font-size: 1.375rem;
+            }
+
+            /* One row: Play All labelled, the rest as icons */
+            .playlist-actions.detail-actions {
+                flex-wrap: nowrap;
+                gap: 0.25rem;
+            }
+
+            .detail-actions > cl-button:first-child {
+                flex: 1;
+            }
+
+            .detail-actions > cl-button:first-child .cl-button {
+                width: 100%;
+            }
+
+            .detail-actions > :not(:first-child) .act-label {
+                display: none;
+            }
+
+            .detail-actions .cl-button {
+                padding: 8px 10px;
+            }
+
+            .selection-bar {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 0.5rem;
+                width: calc(100% - 1rem);
+                padding: 0.75rem;
+            }
+        }
+
+        @media (max-width: 767px) {
+            /* Room for "Done" */
+            .selecting .radio-action,
+            .selecting .sort-dropdown:not(.more-dropdown) {
+                display: none;
+            }
+        }
+
+        @media (min-width: 768px) and (max-width: 1023px) {
+            .detail-actions .cl-button {
+                padding: 8px 11px;
+            }
+        }
+
+        @media (max-width: 767px) {
+            .selection-actions {
+                flex-wrap: nowrap;
+                gap: 0.375rem;
+            }
+
+            .selection-btn {
+                flex: 1 1 auto;
+                padding: 0 0.5rem;
             }
         }
     `

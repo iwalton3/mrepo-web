@@ -388,7 +388,7 @@ export class SongInfoModal extends Component {
                 <div class="modal-dialog">
                     <div class="modal-header">
                         <span class="modal-title">Song Info</span>
-                        <button class="close-btn" on-click="hide" aria-label="Close">×</button>
+                        <button class="close-btn" on-click="hide" aria-label="Close"><i class="mi mi-x"></i></button>
                     </div>
 
                     <div class="modal-content">
@@ -412,7 +412,7 @@ export class SongInfoModal extends Component {
                                         </div>
                                         ${when(field.navigable, html`
                                             <button class="nav-btn" on-click="${field.onNavigate}" title="${field.navigateLabel || `Go to ${field.label}`}">
-                                                →
+                                                <i class="mi mi-arrow-right"></i>
                                             </button>
                                         `)}
                                     </div>

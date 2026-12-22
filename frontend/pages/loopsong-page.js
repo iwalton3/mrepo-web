@@ -9,6 +9,7 @@
  */
 
 import { defineComponent, html, when, Component } from 'vdx/framework.js';
+import { coverStyle } from '../components/cover.js';
 import { songs as songsApi, getStreamUrl } from '../offline/offline-api.js';
 import { getAudioUrl } from '../offline/offline-audio.js';
 import { player } from '../stores/player-store.js';
@@ -1525,6 +1526,7 @@ export class LoopsongPage extends Component {
                     <div class="loop-badge">${analyzing ? 'Analyzing...' : 'Loop Mode'}</div>
 
                     <div class="song-info">
+                        <span class="cover" style="${coverStyle(song)}"></span>
                         <h1 class="song-title">${song?.title || 'Unknown'}</h1>
                         <div class="song-artist">${song?.artist || 'Unknown Artist'}</div>
                         ${when(song?.album, html`
@@ -1535,10 +1537,10 @@ export class LoopsongPage extends Component {
                     <div class="player-controls">
                         <button class="play-btn ${this.state.bufferLoading ? 'loading' : ''}" on-click="togglePlay">
                             ${this.state.bufferLoading
-                                ? html`<span class="icon">\u23F3</span>`
+                                ? html`<i class="mi mi-spin"></i>`
                                 : isPlaying
-                                    ? html`<span class="pause-icon"></span>`
-                                    : html`<span class="play-icon"></span>`}
+                                    ? html`<i class="mi mi-pause"></i>`
+                                    : html`<i class="mi mi-play"></i>`}
                         </button>
                     </div>
 
@@ -1553,7 +1555,7 @@ export class LoopsongPage extends Component {
                     </div>
 
                     <div class="volume-section">
-                        <span class="volume-icon">${volume === 0 ? '\uD83D\uDD07' : volume < 0.5 ? '\uD83D\uDD09' : '\uD83D\uDD0A'}</span>
+                        <i class="mi mi-${volume === 0 ? 'mute' : volume < 0.5 ? 'volume-low' : 'volume'} volume-icon"></i>
                         <input type="range" class="volume-slider"
                             min="0" max="1" step="0.01"
                             value="${volume}"
@@ -1581,7 +1583,6 @@ export class LoopsongPage extends Component {
         :host {
             display: block;
             height: 100%;
-            background: var(--surface-100, #1e1e1e);
         }
 
         .loop-page {
@@ -1634,23 +1635,18 @@ export class LoopsongPage extends Component {
         .loop-container {
             max-width: 400px;
             width: 100%;
-            background: var(--surface-200, #2a2a2a);
-            border-radius: 16px;
-            padding: 32px;
             text-align: center;
         }
 
         .loop-badge {
             display: inline-block;
-            background: var(--primary-500, #3b82f6);
-            color: white;
-            font-size: 0.75rem;
-            font-weight: 600;
+            background: var(--surface-200);
+            color: var(--text-secondary);
+            font-size: 0.8125rem;
+            font-weight: 500;
             padding: 4px 12px;
             border-radius: 12px;
             margin-bottom: 24px;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
         }
 
         .song-info {
@@ -1681,14 +1677,14 @@ export class LoopsongPage extends Component {
         }
 
         .play-btn {
-            width: 80px;
-            height: 80px;
+            width: 72px;
+            height: 72px;
             border-radius: 50%;
-            background: var(--primary-500, #3b82f6);
+            background: var(--text-primary);
             border: none;
-            color: white;
+            color: var(--shell-bg);
+            font-size: 1.75rem;
             cursor: pointer;
-            transition: all 0.2s;
             margin: 0 auto;
             padding: 0;
             display: flex;
@@ -1697,48 +1693,13 @@ export class LoopsongPage extends Component {
         }
 
         .play-btn:hover {
-            background: var(--primary-600, #2563eb);
-            transform: scale(1.05);
-        }
-
-        .play-btn:active {
-            transform: scale(0.95);
-        }
-
-        /* CSS play triangle */
-        .play-icon {
-            width: 0;
-            height: 0;
-            border-style: solid;
-            border-width: 14px 0 14px 22px;
-            border-color: transparent transparent transparent white;
-            margin-left: 6px;
-        }
-
-        /* CSS pause bars */
-        .pause-icon {
-            display: flex;
-            gap: 6px;
-        }
-
-        .pause-icon::before,
-        .pause-icon::after {
-            content: '';
-            width: 8px;
-            height: 26px;
-            background: white;
-            border-radius: 2px;
+            background: #fff;
         }
 
         /* Loading state */
         .play-btn.loading {
             cursor: wait;
             animation: pulse 1s infinite;
-        }
-
-        .play-btn .icon {
-            font-size: 32px;
-            filter: brightness(0) invert(1);
         }
 
         @keyframes pulse {
@@ -1878,6 +1839,16 @@ export class LoopsongPage extends Component {
         }
 
         @media (max-width: 480px) {
+            .song-info .cover {
+                width: 120px;
+                margin-bottom: 1rem;
+            }
+
+            .song-info,
+            .loop-badge {
+                margin-bottom: 1rem;
+            }
+
             .loop-container {
                 padding: 24px 20px;
             }
@@ -1886,25 +1857,15 @@ export class LoopsongPage extends Component {
                 font-size: 1.25rem;
             }
 
-            .play-btn {
-                width: 72px;
-                height: 72px;
-            }
-
-            .play-icon {
-                border-width: 12px 0 12px 18px;
-                margin-left: 5px;
-            }
-
-            .pause-icon::before,
-            .pause-icon::after {
-                width: 7px;
-                height: 22px;
-            }
-
             .actions {
                 flex-direction: column;
             }
+        }
+
+        .song-info .cover {
+            width: 180px;
+            margin: 0 auto 1.5rem;
+            border-radius: var(--radius-lg);
         }
     `
 }

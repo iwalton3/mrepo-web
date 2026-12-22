@@ -22,8 +22,12 @@ AI-search + auth convergence round) - now including ALL of `pages/`
 and the stores in full (`player-store.js` byte-identical - AI radio
 behind `profile.radio`).
 
+`theme.css` is shared too: it holds the colour tokens, the icon set and the look of the
+vendored `cl-*` controls. Each `index.html` must link it and must not define tokens of its own.
+
 **Intentionally divergent, by design (never sync these):**
-- `index.html` - title, icons, per-repo import map, public `config.js`
+- `index.html` - title, icons, per-repo import map, public `config.js`,
+  the `theme.css` link
 - `profile.js` - THE divergence seam: per-repo endpoints AND feature
   adapters. Now exposes: `endpoints` (apiBase/audioUrl/basePath - the
   RPC transport endpoint and stream URLs), `radio` (AI-radio capability

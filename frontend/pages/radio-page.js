@@ -12,6 +12,7 @@ import { browse } from '../offline/offline-api.js';
 import { player, playerStore } from '../stores/player-store.js';
 import offlineStore from '../offline/offline-store.js';
 import 'vdxui/button/button.js';
+import { coverStyle } from '../components/cover.js';
 import 'vdxui/selection/dropdown.js';
 import 'vdxui/misc/spinner.js';
 
@@ -153,7 +154,7 @@ export class RadioPage extends Component {
             <div class="radio-page">
                 ${when(this.stores.offline.workOfflineMode || !this.stores.offline.isOnline, () => html`
                     <div class="offline-warning">
-                        <span class="warning-icon">⚠️</span>
+                        <i class="mi mi-warn warning-icon"></i>
                         <span>Radio requires network connection. ${this.stores.offline.workOfflineMode
                             ? 'Disable "Work Offline" in Settings to use radio.'
                             : 'Connect to the internet to use radio.'}</span>
@@ -168,24 +169,24 @@ export class RadioPage extends Component {
                     <!-- Radio Setup -->
                     <div class="radio-setup">
                         <div class="setup-header">
-                            <div class="radio-icon">📻</div>
-                            <h1>Start Radio</h1>
-                            <p>Let the Song Continuity Algorithm create a continuous mix based on your selection</p>
+                            <h1 class="page-title">Radio</h1>
+                            <p>An endless queue that keeps drifting through your library. Start anywhere, or narrow it down first.</p>
                         </div>
 
                         <!-- Quick Start -->
                         <div class="quick-start">
-                            <cl-button severity="primary" icon="🎲" on-click="startRandomRadio"
+                            <cl-button severity="primary" on-click="startRandomRadio"
                                        loading="${isLoading}"
                                        disabled="${isOffline}">
-                                Random Radio
+                                <i class="mi mi-dice"></i>Random Radio
                             </cl-button>
                         </div>
 
-                        <div class="divider">or filter by</div>
+                        
 
                         <!-- Category/Genre Selection -->
                         <div class="filter-section">
+                            <h2>Narrow it down</h2>
                             <div class="filter-row">
                                 <label>Category</label>
                                 <select class="filter-select" value="${selectedCategory}"
@@ -212,7 +213,7 @@ export class RadioPage extends Component {
 
                             <!-- Advanced Filter -->
                             <button class="advanced-toggle" on-click="toggleAdvanced">
-                                ${showAdvanced ? '▼ Hide Advanced' : '▶ Advanced Filter'}
+                                <i class="mi ${showAdvanced ? 'mi-chev-down' : 'mi-chev-right'}"></i> ${showAdvanced ? 'Hide Advanced' : 'Advanced Filter'}
                             </button>
 
                             ${when(showAdvanced, () => html`
@@ -226,10 +227,10 @@ export class RadioPage extends Component {
                                 </div>
                             `)}
 
-                            <cl-button severity="primary" icon="📻" on-click="startRadio"
+                            <cl-button severity="primary" on-click="startRadio"
                                        loading="${isLoading}"
                                        disabled="${isOffline}">
-                                Start Filtered Radio
+                                <i class="mi mi-radio"></i>Start Filtered Radio
                             </cl-button>
                         </div>
                     </div>
@@ -237,7 +238,7 @@ export class RadioPage extends Component {
                     <!-- Radio Playing -->
                     <div class="radio-playing">
                         <div class="radio-header">
-                            <span class="radio-badge">📻 Radio Mode</span>
+                            <span class="radio-badge"><i class="mi mi-radio"></i> Radio Mode</span>
                             <cl-button severity="danger" outlined="true" on-click="stopRadio">
                                 Stop Radio
                             </cl-button>
@@ -247,9 +248,7 @@ export class RadioPage extends Component {
                             <!-- Now Playing -->
                             <div class="now-playing">
                                 <div class="album-art">
-                                    <div class="art-placeholder ${isPlaying ? 'playing' : ''}">
-                                        🎵
-                                    </div>
+                                    <div class="cover art-placeholder ${isPlaying ? 'playing' : ''}" style="${coverStyle(currentSong)}"></div>
                                 </div>
 
                                 <div class="song-info">
@@ -274,12 +273,12 @@ export class RadioPage extends Component {
 
                                 <!-- Controls -->
                                 <div class="radio-controls">
-                                    <cl-button severity="primary" icon="${isPlaying ? '⏸' : '▶'}"
+                                    <cl-button severity="primary"
                                                on-click="${() => player.togglePlayPause()}">
-                                        ${isPlaying ? 'Pause' : 'Play'}
+                                        <i class="mi ${isPlaying ? 'mi-pause' : 'mi-play'}"></i>${isPlaying ? 'Pause' : 'Play'}
                                     </cl-button>
-                                    <cl-button severity="secondary" icon="⏭" on-click="handleSkip">
-                                        Skip
+                                    <cl-button severity="secondary" on-click="handleSkip">
+                                        <i class="mi mi-next"></i>Skip
                                     </cl-button>
                                 </div>
                             </div>
@@ -293,6 +292,7 @@ export class RadioPage extends Component {
                                     ${each(queue.slice(0, 10), (song, index) => html`
                                         <div class="queue-item">
                                             <span class="queue-num">${index + 1}</span>
+                                                <span class="cover" style="${coverStyle(song)}"></span>
                                             <div class="queue-info">
                                                 <div class="queue-title">${song.title}</div>
                                                 <div class="queue-artist">${song.artist || 'Unknown'}</div>
@@ -314,8 +314,7 @@ export class RadioPage extends Component {
         }
 
         .radio-page {
-            padding: 1rem;
-            max-width: 600px;
+            max-width: 560px;
             margin: 0 auto;
         }
 
@@ -345,21 +344,12 @@ export class RadioPage extends Component {
         }
 
         /* Setup */
-        .radio-setup {
-            text-align: center;
-        }
-
         .setup-header {
-            margin-bottom: 2rem;
-        }
-
-        .radio-icon {
-            font-size: 4rem;
-            margin-bottom: 1rem;
+            margin-bottom: 1.25rem;
         }
 
         .setup-header h1 {
-            margin: 0 0 0.5rem;
+            margin: 0 0 0.375rem;
         }
 
         .setup-header h1 {
@@ -372,40 +362,28 @@ export class RadioPage extends Component {
         }
 
         .quick-start {
-            margin-bottom: 1.5rem;
-        }
-
-        .divider {
-            color: var(--text-muted, #707070);
-            font-size: 0.875rem;
-            margin: 1.5rem 0;
-            position: relative;
-        }
-
-        .divider::before,
-        .divider::after {
-            content: '';
-            position: absolute;
-            top: 50%;
-            width: 40%;
-            height: 1px;
-            background: var(--surface-300, #404040);
-        }
-
-        .divider::before {
-            left: 0;
-        }
-
-        .divider::after {
-            right: 0;
+            margin-bottom: 2rem;
         }
 
         /* Filters */
         .filter-section {
-            text-align: left;
-            background: var(--surface-100, #242424);
-            border-radius: 12px;
-            padding: 1.5rem;
+            padding: 1.25rem;
+            background: var(--surface-50);
+            border-radius: var(--radius-lg);
+        }
+
+        .filter-section h2 {
+            margin: 0 0 1rem;
+            font-size: 1.0625rem;
+        }
+
+        .radio-setup cl-button,
+        .radio-setup .cl-button {
+            width: 100%;
+        }
+
+        .radio-setup .cl-button {
+            min-height: 46px;
         }
 
         .filter-row {
@@ -439,17 +417,20 @@ export class RadioPage extends Component {
         }
 
         .advanced-toggle {
+            display: flex;
+            align-items: center;
+            gap: 0.25rem;
+            padding: 0.5rem 0;
+            margin-bottom: 0.75rem;
             background: none;
             border: none;
-            color: var(--primary-400, #42a5f5);
+            color: var(--text-secondary);
             cursor: pointer;
             font-size: 0.875rem;
-            padding: 0.5rem 0;
-            margin-bottom: 1rem;
         }
 
         .advanced-toggle:hover {
-            text-decoration: underline;
+            color: var(--text-primary);
         }
 
         /* Radio Playing */
@@ -491,14 +472,7 @@ export class RadioPage extends Component {
 
         .art-placeholder {
             width: 100%;
-            height: 100%;
-            background: linear-gradient(135deg, var(--primary-400, #3399ff) 0%, var(--primary-600, #0052a3) 100%);
-            border-radius: 12px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 4rem;
-            color: white;
+            border-radius: var(--radius-lg);
         }
 
         .art-placeholder.playing {
@@ -562,9 +536,7 @@ export class RadioPage extends Component {
 
         /* Up Next */
         .up-next {
-            background: var(--surface-100, #242424);
-            border-radius: 12px;
-            padding: 1rem;
+            margin-top: 2rem;
         }
 
         .up-next h3 {
@@ -576,16 +548,13 @@ export class RadioPage extends Component {
         .queue-list {
             display: flex;
             flex-direction: column;
-            gap: 0.5rem;
         }
 
         .queue-item {
             display: flex;
             align-items: center;
             gap: 0.75rem;
-            padding: 0.5rem;
-            background: var(--surface-50, #1a1a1a);
-            border-radius: 8px;
+            padding: 0.375rem 0;
         }
 
         .queue-num {
@@ -618,10 +587,6 @@ export class RadioPage extends Component {
 
         /* Mobile */
         @media (max-width: 767px) {
-            .radio-page {
-                padding: 0.5rem;
-            }
-
             .album-art {
                 width: 140px;
                 height: 140px;
