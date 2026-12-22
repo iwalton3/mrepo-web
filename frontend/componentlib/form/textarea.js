@@ -77,6 +77,7 @@ export class ClTextarea extends Component {
         this.nextRender().then(() => {
             const field = this.querySelector('textarea');
             if (field && field.value !== String(this.state.value ?? '')) field.value = this.state.value ?? '';
+            if (field && boolProp(this.props.autoresize)) this.resizeTextarea(field);
         });
     }
 

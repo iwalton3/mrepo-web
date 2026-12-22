@@ -64,6 +64,12 @@ export default defineComponent('todo-list', TodoList);   // import the class to 
   write back synchronously, in the event handler (a child's props are committed from the page's
   latest state, so a synchronous write-back is never stale). See
   docs/components.md#values-the-user-and-the-page-share-linked.
+- **A heavy reader of a value that changes often follows a `debounced()` copy**: `state = { q: '',
+  shown: debounced(() => this.state.q, { delay: 150 }) }` (from `lib/utils.js`) lands after the
+  next paint, or `delay` ms after `q` last changed; filter from `this.state.shown`. In a store or
+  module it is read as `.value` and `dispose()`d; in a component use the state field (a standalone
+  one is created in `mounted()`, disposed in `unmounted()`), and never write it in the constructor -
+  that leaves plain state. See docs/performance.md#heavy-readers-a-lagging-copy.
 - **Timing**: after a state or prop write, `await this.nextRender()` - `propsChanged` has run and
   the DOM is current, every component level deep (unless a loop was stopped first: see
   reactivity.md, **The loop stop**). Commits run on a microtask, before paint - unless the task
@@ -141,7 +147,7 @@ If you actually want the raw bubbled native events, opt in per-handler with `-de
 ## Template Helpers
 
 ```javascript
-// Conditional (function form preferred - caches by condition)
+// Conditional (function form preferred). A switch replaces the branch, its fields and components too
 ${when(condition, () => html`<p>Yes</p>`, () => html`<p>No</p>`)}
 
 // Lists
@@ -150,9 +156,9 @@ ${each(items, item => html`<li>${item.name}</li>`)}
 // Keyed lists (preserves DOM state)
 ${each(items, item => html`<li>${item.name}</li>`, item => item.id)}
 
-// Memoized lists (performance). Windowed slices need trustKey; external
-// state affecting all rows needs deps - see docs/performance.md
-${memoEach(items.slice(a, b), item => html`<div>${item.name}</div>`, item => item.id, { trustKey: true })}
+// Memoized lists (performance). A row renders again when its item object changes; external
+// state needs memo (some rows) or deps (all rows) - see docs/performance.md
+${memoEach(items.slice(a, b), item => html`<div>${item.name}</div>`, item => item.id)}
 
 // Reactive boundary (isolates high-frequency updates from parent)
 ${contain(() => html`<div>${this.state.timer}</div>`)}
@@ -163,11 +169,11 @@ ${awaitThen(promise, data => html`<p>${data}</p>`, html`<p>Loading...</p>`)}
 // Trusted HTML only
 ${raw(trustedHtml)}
 
-// Fine-grained reactivity (auto-contain all expressions) - opt() is DEPRECATED (still works in
-// 1.x): use the build-time optimizer, tools/optimize.js (docs/optimization.md)
+// A contain() around each ${} of one template - opt() is DEPRECATED (still works in 1.x): split
+// into components or use contain() (docs/templates.md)
 import { opt } from './vdx/lib/opt.js';
 template: eval(opt(function() {
-    return html`<p>${this.state.count}</p>`;  // Each ${} is isolated
+    return html`<p>${this.state.count}</p>`;  // State a ${} reads directly re-runs only it
 }))
 ```
 
@@ -217,6 +223,9 @@ In static HTML (outside templates), camelCase props are set via kebab-case attri
 <unit-converter from-unit="liters" initial-value="10"></unit-converter>
 <!-- from-unit="..." sets this.props.fromUnit (always a string) -->
 ```
+A native element takes the platform's spelling (`tabindex`, `for`, `aria-label`) in a template as on
+a page: the runtime converts nothing, and `t16-native-case` reports the DOM-property and React
+spellings it knows (`tabIndex`, `className`, `ariaLabel`).
 
 ### Boolean props: use `${}`, and read with `boolProp()`
 
@@ -357,37 +366,36 @@ this.state.scores.setAll([['a', 1], ['b', 2]]);
 each(this.state.items, item => html`<div>${item.name}</div>`)
 ```
 
-**contain()/opt() require reactive access INSIDE the closure:**
+**`contain()` requires reactive access INSIDE the closure** - it re-runs without the template:
 ```javascript
-// ❌ BAD - Variable captured before template, won't update
+// ❌ BAD - captured outside the boundary, never updates (--lint-only: error)
 const count = this.state.count;
-return html`<p>${count}</p>`;  // contain(() => count) has no dependencies!
+return html`${contain(() => html`<p>${count}</p>`)}`;
 
-// ✅ GOOD - Reactive access inside template
-return html`<p>${this.state.count}</p>`;  // contain(() => this.state.count) works
+// ✅ GOOD - read inside it
+return html`${contain(() => html`<p>${this.state.count}</p>`)}`;
 
-// ✅ GOOD - Use a getter (computed: lazy, cached, auto-disposed; read as a property)
+// ✅ GOOD - a getter (computed: lazy, cached, auto-disposed; read as a property)
 get doubled() { return this.state.count * 2; }
 template() {
-    return html`<p>${this.doubled}</p>`;  // Tracked inside contain()
+    return html`${contain(() => html`<p>${this.doubled}</p>`)}`;
 }
 
-// ✅ ALSO GOOD - Plain method (recomputed on every call, not cached)
-doubled() { return this.state.count * 2; }
-template() {
-    return html`<p>${this.doubled()}</p>`;  // Called inside contain()
-}
+// ✅ ALSO GOOD - a plain method (recomputed on every call, not cached): ${this.doubled()}
 ```
 
-**when()/each() do NOT create boundaries** — captured variables work fine there (the
-template's own effect re-runs); this rule is specific to `contain()`/`opt()`. Function-form
-`when()` branches exist for lazy evaluation, not tracking:
+**Anywhere else a captured name is fine** - an ordinary slot, a `when()` or `each()` callback: the
+template re-runs and passes the new value. (Exception: a `memoEach()` row keeps the names it
+captured until it renders again: its key, item, `memo` or `deps` changed.)
+
+**Function-form `when()` isolates its branch** - state read in the branch re-runs only that slot, not
+the template. The condition, the value form and `each()` do not isolate:
 ```javascript
-// ✅ FINE - when/each have no boundary; isAdmin still updates
+// isAdmin still updates: the template reads it
 const isAdmin = this.stores.auth.isAdmin;
 ${when(isAdmin, () => html`<admin-panel></admin-panel>`)}
 
-// Function-form branch: only evaluated when shown, so this is null-safe
+// Only the active branch is evaluated, so this is null-safe; a new name re-runs only this slot
 ${when(this.state.user, () => html`<p>${this.state.user.name}</p>`)}
 ```
 
@@ -574,7 +582,7 @@ template() {
         <div class="spacer" style="height: ${win.totalHeight}px;"></div>
         <div class="window" style="transform: translateY(${win.offsetY}px);">
             ${memoEach(this.state.items.slice(win.visibleStart, win.visibleEnd),
-                item => html`...`, item => item.id, { trustKey: true })}
+                item => html`...`, item => item.id)}
         </div>
     `;
 }
@@ -695,38 +703,42 @@ template() {
 **When to use reactive boundaries:**
 - `contain()` - Isolate frequently updating values (timers, progress, animations)
 - Child components - Moving content to a child naturally isolates its updates
+- Function-form `when(cond, () => ...)` - Already isolates the state its branch reads, not its condition
 
-**Note:** `when()` and `each()` do NOT create boundaries by default - they work like regular JavaScript.
+The value form of `when()` and `each()` do not isolate.
 
 **The rule:** If a template has both high-frequency updates AND expensive content (large lists, complex rendering), use `contain()` or move content to child components.
 
 For virtual scrolling, memoEach invalidation strategies (composite keys, deps, version counters), and 60fps non-reactive islands, see [docs/performance.md](docs/performance.md). For drag-reorder/long-press/touch-drag list gestures, use `createRowGestures` from `lib/gestures.js` (composes with `createWindowing`).
 
-## Build-Time Optimizer
+## Build and Lint
 
-The optimizer applies fine-grained reactivity transformations at build time:
+`optimize.js` writes a minified copy of your source, or with `--lint-only` lints it. The copy does not
+change when anything re-renders. See [docs/optimization.md](docs/optimization.md).
 
 ```bash
-# Optimize for production
-node vdx/tools/optimize.js -i ./app -o ./dist
+# Production build
+node vdx/tools/optimize.js -i ./app -o ./dist -m -s
 
-# Check for issues the optimizer CAN'T fix (CI integration)
+# Lint (CI: exit code 2 on an error)
 node vdx/tools/optimize.js -i ./app --lint-only
 ```
 
-**Lint mode (`--lint-only`)** - Detects patterns that break reactivity inside `contain()`:
+**Lint mode (`--lint-only`)** reports, beside the template checks, a name captured by `contain()`:
 ```javascript
-// ❌ DETECTED: contain() callback captures dead value
+// ❌ ERROR: state copied outside the contain(), used inside it: the copy can be old there
 const { count } = this.state;
-${contain(() => html`<p>${count}</p>`)}  // count never updates!
+${contain(() => html`<p>${count}</p>`)}
 
-// ✅ SAFE: Access state inside contain()
+// ✅ Read state inside contain()
 ${contain(() => html`<p>${this.state.count}</p>`)}
 
-// ✅ SAFE: when/each work fine with captured variables (no boundaries)
+// ✅ Captured names are fine in when()/each() callbacks
 const { items } = this.state;
-${each(items, item => html`...`)}  // works - parent re-renders when items change
+${each(items, item => html`...`)}  // the template re-runs when items changes
 ```
+
+Weaker cases are warnings: [docs/optimization.md](docs/optimization.md#captured-names).
 
 **Coding assistants should run lint mode to verify contain() callbacks access state correctly.**
 
@@ -740,7 +752,8 @@ node vdx/tools/template-lint.js ./src     # or: node vdx/tools/optimize.js -i ./
 ```
 
 The lint id is named on each entry; suppress a deliberate one with
-`<!-- vdx-lint-disable-next-line <id> -->` on the line above.
+`// vdx-lint-disable-next-line <id>` on the line above. Further down in a template's text it is
+`${/* vdx-lint-disable-next-line <id> */ ''}`, which between a component's tags counts as one more child.
 
 ```javascript
 // DON'T use inline DOM handlers - use on-* [t10-inline-events]
@@ -776,11 +789,11 @@ dismiss() { ... }       // CORRECT
 <input .value="${v}">       // WRONG -> value="${v}"
 <a :href="${u}">            // WRONG -> href="${u}"
 
-// DON'T put a raw array / .map() of templates or an inline ternary in a slot -
-// they build no keyed placeholder and the renderer THROWS on a template array.
-// [t8-list-control]
+// DON'T put a raw array / .map() of templates in a slot - it builds no keyed
+// placeholder and the renderer THROWS. [t8-list-control]
+// (An inline ternary renders correctly, but re-runs the whole template - the same
+// lint warns; see docs/performance.md, "Inline ternaries".)
 ${items.map(i => html`<li>${i}</li>`)}          // WRONG -> each(items, ...)
-${cond ? html`<a>` : html`<b>`}                 // WRONG -> when(cond, ..., ...)
 
 // DON'T return contain()/memoEach(), or a non-template value, as a whole
 // each() item - contain/memoEach keep their state on the slot they occupy and

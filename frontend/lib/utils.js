@@ -1,4 +1,4 @@
-/*! VDX utils v1.3.0 | MIT | https://vanilladx.dev | https://github.com/iwalton3/vdx-web */
+/*! VDX utils v1.4.0 | MIT | https://vanilladx.dev | https://github.com/iwalton3/vdx-web */
 import{createStore,withoutTracking,boolProp,reactive,STATE_FIELD,createEffect}from'./framework.js';export{boolProp};export function memoize(fn){let cache=null;let deps=[];let hasCache=false;return function(...currentDeps){if (hasCache&&depsEqual(deps,currentDeps)){return cache;}
 deps=currentDeps.map(d=>Array.isArray(d)?[...d]:(d&&Object.getPrototypeOf(d)===Object.prototype?{...d}:d));cache=fn.apply(this,currentDeps);hasCache=true;return cache;};}
 function depsEqual(a,b){if (a.length!==b.length) return false;for (let i=0;i<a.length;i++){if (!shallowEqual(a[i],b[i])) return false;}
@@ -73,4 +73,14 @@ const rec=linkedRecord(state,key);if (!rec) throw new Error(`state.${String(key)
 export function isWritten(state,key){const rec=linkedRecord(state,key);if (!rec) throw new Error(`state.${String(key)} is not a linked() field`);return rec.written();}
 export function keepScroll(nodes){const saved=[];for (const n of nodes){if (n.nodeType!==1) continue;for (const el of[n,...n.querySelectorAll('*')]){if (el.scrollTop||el.scrollLeft) saved.push([el,el.scrollTop,el.scrollLeft]);}}
 return ()=>{for (const[el,top,left]of saved){if (el.scrollTop!==top) el.scrollTop=top;if (el.scrollLeft!==left) el.scrollLeft=left;}};}
+let paintBatch=null;function landAfterPaint(land){if (!paintBatch){const b=paintBatch={lands:new Set(),raf:0,timer:0};const close=()=>{paintBatch=null;for (const l of b.lands) l(b);};b.raf=requestAnimationFrame(()=>{clearTimeout(b.timer);const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();close();};c.port2.postMessage(0);});b.timer=setTimeout(()=>{cancelAnimationFrame(b.raf);close();},250);}
+paintBatch.lands.add(land);return paintBatch;}
+function debouncedCell(read,delay,name){const cell=reactive({v:undefined});let on=false,fx=null,seen,owner=0,at=null;const start=()=>{if (on) return;on=true;const me=++owner;let first=true;const land=(p)=>{if (owner===me&&at===p){at=null;cell.v=seen;}};const f=withoutTracking(()=>createEffect(()=>{const v=read();if (owner!==me) return;if (first){first=false;seen=v;cell.v=v;return;}
+if (sameRaw(v,seen)) return;seen=v;if (delay==null) at=landAfterPaint(land);else{clearTimeout(at);const t=setTimeout(()=>land(t),delay);at=t;}},{label:`debounced:${name}`,onError:(e)=>console.error(`[VDX] debounced ${name}: read() threw - keeping the previous value`,e)})).effect;if (owner!==me){f.dispose();return;}
+fx=f;};const stop=()=>{on=false;owner++;if (fx){const f=fx;fx=null;f.dispose();}};return{cell,start,stop,running:()=>on};}
+export function debounced(read,{delay}={}){let solo=null,disposed=false;return{get value(){if (!solo){if (disposed) return undefined;solo=debouncedCell(read,delay,'(.value)');solo.start();}
+return solo.cell.v;},dispose(){disposed=true;if (solo) solo.stop();},[STATE_FIELD](raw,key,host){const follow=()=>{host.track();return read();};const l=debouncedCell(follow,delay,`"${String(key)}"`);let resume=false;host.onConnect((connected)=>{if (!connected){resume=resume||l.running();l.stop();}
+else if (resume){resume=false;l.start();}});function get(){if (!l.running()){if (!host.mounted()) return follow();l.start();}
+return l.cell.v;}
+get[STATE_FIELD]=()=>{};Object.defineProperty(raw,key,{get,set(){throw new TypeError(`state.${String(key)} is a debounced() field: it follows its function and cannot be written`);},enumerable:true,configurable:true,});},};}
 //# sourceMappingURL=utils.js.map

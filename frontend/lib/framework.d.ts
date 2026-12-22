@@ -214,14 +214,14 @@ export interface ComponentOptions<
   methods?: Record<string, (this: ComponentInstance<P, S, St>, ...args: any[]) => any>;
 
   /**
-   * Template function returning html`` tagged template.
-   * Called on every render.
+   * Template function returning html`` tagged template, or what stands for one
+   * (see WholeTemplate). Called on every render.
    * @example
    * template() {
    *   return html`<div>${this.state.message}</div>`;
    * }
    */
-  template(this: ComponentInstance<P, S, St>): HtmlTemplate;
+  template(this: ComponentInstance<P, S, St>): WholeTemplate;
 
   /**
    * Scoped CSS styles for the component.
@@ -475,8 +475,8 @@ export abstract class Component<P = any, S = any, St = any> extends HTMLElement 
     fn: (signal: AbortSignal, ...args: any[]) => Promise<T> | T
   ): Task<T>;
 
-  /** Template function returning an html`` tagged template */
-  abstract template(): HtmlTemplate;
+  /** Template function returning an html`` tagged template, or what stands for one (see WholeTemplate) */
+  abstract template(): WholeTemplate;
 
   // The four lifecycle hooks below are optional, as in 1.2. Component has them as
   // empty methods, so `super.mounted()` runs at runtime from any subclass; under
@@ -491,7 +491,8 @@ export abstract class Component<P = any, S = any, St = any> extends HTMLElement 
   /** Called after each render (before browser layout/paint) */
   afterRender?(): void;
 
-  /** Called when a prop value changes - use newValue, not this.props */
+  /** Called when a prop changes, after every prop of the update is stored: this.props is current
+   *  here, sibling props included; newValue/oldValue are given as well */
   propsChanged?(prop: string, newValue: unknown, oldValue: unknown): void;
 
   /** Error boundary - return a fallback template when template() throws */
@@ -879,12 +880,13 @@ export type VersionedList<T> = T[] & {
  * length writes) bump one reactive version cell; reads of length, numeric
  * indices, and iteration subscribe to it. Items are returned RAW - the same
  * performance contract as untracked() - so in-place item-field edits are NOT
- * tracked (use `.touch()` for those).
+ * tracked (use `.touch()` for those). Read methods run on the backing array -
+ * see "Differences from a plain array" in docs/reactivity.md.
  *
  * Windowing integration is automatic: `count: () => list.length` becomes a
  * reactive read, so createWindowing refreshes with no manual refresh() call.
  *
- * @param initialArray - Backing array (used directly, not copied)
+ * @param initialArray - Initial items, copied (later writes to it are not seen)
  * @returns The array wrapper with touch()/replace()/version
  *
  * @example
@@ -962,6 +964,12 @@ export function createTask<T = unknown>(
 export function html(strings: TemplateStringsArray, ...values: unknown[]): HtmlTemplate;
 
 /**
+ * What template() may return: a template, a helper (when(), contain(), each(), memoEach()),
+ * text, or nothing for a component that shows nothing yet.
+ */
+export type WholeTemplate = HtmlTemplate | string | number | null | undefined;
+
+/**
  * Render trusted HTML without escaping.
  * WARNING: Only use for content you absolutely trust!
  *
@@ -976,12 +984,15 @@ export function raw(htmlString: string): { toString(): string };
 
 /**
  * Conditional rendering helper.
- * Use instead of ternaries for cleaner templates.
+ * An inline ternary re-runs the whole template when state read in its branches changes;
+ * the function form of when() re-runs only its slot.
  *
  * @param condition - Condition to evaluate
  * @param thenValue - Value/template to return if true (or function returning it)
  * @param elseValue - Value/template to return if false (optional)
- * @returns The appropriate value based on condition
+ * @returns The chosen value; with a function branch, or a template as the chosen one, a marker the slot resolves when it renders
+ *
+ * The condition is still read by the template (docs/templates.md, when()).
  *
  * @example
  * when(isLoggedIn,
@@ -1008,7 +1019,7 @@ export function when<T, E = null>(
  * @param array - Array to iterate over
  * @param mapFn - Function that returns template for each item
  * @param keyFn - Optional function to extract unique key (recommended for lists that reorder)
- * @returns Array of rendered templates
+ * @returns A fragment for one slot, not an array
  *
  * @example
  * each(items, item => html`<li>${item.name}</li>`)
@@ -1022,6 +1033,18 @@ export function each<T>(
   keyFn?: (item: T, index: number) => string | number,
   options?: ListOptions
 ): HtmlTemplate;
+
+/**
+ * A boundary that re-runs apart from the template around it: only state read inside
+ * `renderFn` re-runs it, and that state does not re-run the template.
+ * Keep an html`` inside for a list (docs/optimization.md).
+ *
+ * @param renderFn - Returns what the boundary shows
+ *
+ * @example
+ * html`<div class="time">${contain(() => html`<b>${this.stores.player.currentTime}</b>`)}</div>`
+ */
+export function contain(renderFn: () => unknown): HtmlTemplate;
 
 /**
  * Options for a keyed list (each() with a keyFn, memoEach()).
@@ -1055,6 +1078,13 @@ export interface MemoEachOptions extends ListOptions {
    * Useful when item rendering depends on state outside the item itself.
    */
   deps?: unknown[];
+  /**
+   * Per-row value, called with (item, index) each render and compared with Object.is:
+   * a row whose value changed re-renders, keeping its DOM node in an ordinary slot with the
+   * same template shape (not inside contain(): docs/performance.md). Return a primitive.
+   * Runs deferred like mapFn: read component state outside and close over it.
+   */
+  memo?: (item: any, index: number) => unknown;
   /**
    * Explicit cache Map (for advanced use cases).
    * @deprecated Not needed: memoEach() manages its cache. Kept for all of 1.x.
@@ -1095,7 +1125,7 @@ export function createMemoCache(): MemoCache;
  * // With explicit cache (backward compatible)
  * memoEach(songs, song => html`<div>${song.title}</div>`, song => song.uuid, this._cache)
  *
- * // With trustKey for virtual scroll (items may be different object refs with same key)
+ * // With trustKey, for item objects rebuilt on every render (an item edited under the same key keeps its old row)
  * memoEach(songs, song => html`<div>${song.title}</div>`, song => song.uuid, { trustKey: true })
  *
  * // With deps for external state (busts ALL item caches when selection changes)

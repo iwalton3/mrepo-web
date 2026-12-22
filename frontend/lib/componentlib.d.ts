@@ -38,6 +38,15 @@ export interface ChangeEventDetail<T = unknown> {
   value: T;
 }
 
+/** The cl-* components that have reset(name?) (componentlib.md, "Values the user and the page share"). */
+export interface ClResettable {
+  /** Drop the user's value for `name` (all of them when omitted) and show the page's again. */
+  reset(name?: string): void;
+  /** The component's state. Where the value is a linked() field, `el.state.<prop>` is the
+   *  user's value, or the page's; cl-checkbox and cl-input-number keep theirs elsewhere. */
+  readonly state: Record<string, any>;
+}
+
 // =============================================================================
 // Button Components
 // =============================================================================
@@ -227,7 +236,7 @@ export interface ClInputMaskProps {
   /** Mask pattern (e.g., '(999) 999-9999') */
   mask?: string;
   /** Placeholder character */
-  slotchar?: string;
+  slotChar?: string;
   /** Disabled state */
   disabled?: boolean;
   /** Field label */
@@ -245,7 +254,7 @@ export interface ClTextareaProps {
   /** Number of visible rows */
   rows?: number;
   /** Auto-resize based on content */
-  autoResize?: boolean;
+  autoresize?: boolean;
   /** Disabled state */
   disabled?: boolean;
   /** Field label */
@@ -253,7 +262,7 @@ export interface ClTextareaProps {
   /** Maximum character count */
   maxlength?: number;
   /** Show character counter */
-  showCount?: boolean;
+  showcount?: boolean;
 }
 
 /**
@@ -290,14 +299,10 @@ export interface ClToggleProps {
  * cl-radio-button - Radio button group
  */
 export interface ClRadioButtonProps {
-  /** Selected value */
+  /** This radio's value */
   value?: unknown;
-  /** Available options */
-  options?: SelectOption[];
-  /** Option label field */
-  optionlabel?: string;
-  /** Option value field */
-  optionvalue?: string;
+  /** The group's selected value (x-model) */
+  modelvalue?: unknown;
   /** Group name */
   name?: string;
   /** Disabled state */
@@ -330,10 +335,10 @@ export interface ClSliderProps {
  * cl-calendar - Date picker
  */
 export interface ClCalendarProps {
-  /** Selected date(s) */
+  /** Selected date. A `Date[]` type-checks but selects nothing (BACKLOG.md) */
   value?: Date | Date[] | null;
   /** Selection mode */
-  selectionmode?: 'single' | 'multiple' | 'range';
+  selectionMode?: 'single' | 'range';
   /** Show time picker */
   showtime?: boolean;
   /** Time only mode */
@@ -347,11 +352,85 @@ export interface ClCalendarProps {
   /** Maximum selectable date */
   maxdate?: Date;
   /** Date format string */
-  dateformat?: string;
+  dateFormat?: string;
   /** Field label */
   label?: string;
   /** Placeholder text */
   placeholder?: string;
+}
+
+/**
+ * cl-code-editor - Code editor with VDX-aware syntax highlighting
+ */
+export interface ClCodeEditorProps {
+  /** Current text */
+  value?: string;
+  /** Field label */
+  label?: string;
+  /** Placeholder text */
+  placeholder?: string;
+  /** Read-only state */
+  readonly?: boolean;
+  /** Disabled state */
+  disabled?: boolean;
+  /** Spaces inserted by Tab */
+  tabSize?: number;
+  /** CSS height; empty is resizable with a min-height */
+  height?: string;
+  /** Browser spellcheck on the text */
+  spellcheck?: boolean;
+}
+
+/**
+ * cl-inplace - Click-to-edit text field
+ */
+export interface ClInplaceProps {
+  /** Current value */
+  value?: string;
+  /** Placeholder in the open editor */
+  placeholder?: string;
+  /** Disabled state */
+  disabled?: boolean;
+  /** The editor input's type ('text', 'number', 'email', ...) */
+  type?: string;
+  /** Shown when the value is empty */
+  emptyText?: string;
+}
+
+/**
+ * cl-otp - One-time-code / PIN input
+ */
+export interface ClOtpProps {
+  /** Number of boxes */
+  length?: number;
+  /** Current value */
+  value?: string;
+  /** Box input type */
+  type?: 'text' | 'number';
+  /** Render as password dots */
+  mask?: boolean;
+  /** Disabled state */
+  disabled?: boolean;
+  /** Focus the first box at first mount */
+  autofocus?: boolean;
+}
+
+/**
+ * cl-rating - Star rating
+ */
+export interface ClRatingProps {
+  /** Current rating */
+  value?: number;
+  /** Number of stars */
+  max?: number;
+  /** 1 = whole stars, 0.5 = half stars */
+  precision?: 1 | 0.5;
+  /** Read-only state */
+  readonly?: boolean;
+  /** Disabled state */
+  disabled?: boolean;
+  /** Star character */
+  icon?: string;
 }
 
 // =============================================================================
@@ -371,8 +450,9 @@ export interface ClCalendarProps {
  * </cl-dropdown>
  */
 export interface ClDropdownProps {
-  /** Available options */
-  options?: Array<SelectOption | string>;
+  /** Available options: strings, SelectOption, or objects whose fields optionlabel/optionvalue name.
+   *  `object`, not Record<string, unknown>: an app's interface has no index signature */
+  options?: Array<SelectOption | object | string>;
   /** Selected value */
   value?: unknown;
   /** Placeholder text when no selection */
@@ -393,8 +473,9 @@ export interface ClDropdownProps {
  * cl-multiselect - Multiple selection dropdown
  */
 export interface ClMultiselectProps {
-  /** Available options */
-  options?: Array<SelectOption | string>;
+  /** Available options: strings, SelectOption, or objects whose fields optionlabel/optionvalue name.
+   *  `object`, not Record<string, unknown>: an app's interface has no index signature */
+  options?: Array<SelectOption | object | string>;
   /** Selected values */
   value?: unknown[];
   /** Placeholder text when no selection */
@@ -453,6 +534,29 @@ export interface ClChipsProps {
   label?: string;
   /** Separator character for adding chips */
   separator?: string;
+}
+
+/**
+ * cl-segmented - Segmented control for one of a few options
+ */
+export interface ClSegmentedOption<T = unknown> {
+  value: T;
+  /** Falls back to the value */
+  label?: string;
+  icon?: string;
+}
+
+export interface ClSegmentedProps {
+  /** Options; a string or number is its own label and value */
+  options?: Array<ClSegmentedOption | string | number>;
+  /** Selected value */
+  value?: unknown;
+  /** Disabled state */
+  disabled?: boolean;
+  /** Size */
+  size?: 'small' | 'medium' | 'large';
+  /** Stretch to fill the container width */
+  fluid?: boolean;
 }
 
 // =============================================================================
@@ -522,7 +626,7 @@ export interface ClSplitterProps {
  */
 export interface ClStepperProps {
   /** Current step index */
-  activeindex?: number;
+  activeIndex?: number;
   /** Linear mode (must complete steps in order) */
   linear?: boolean;
   /** Orientation */
@@ -755,25 +859,25 @@ export interface ClVirtualListProps {
   /** List items */
   items?: unknown[];
   /** Item height in pixels (default: 50) */
-  itemheight?: number;
+  itemHeight?: number;
   /** Number of extra items to render above/below viewport (default: 10) */
-  buffersize?: number;
+  bufferSize?: number;
   /** Render function for each item */
-  renderitem?: (item: unknown, index: number) => HtmlTemplate;
+  renderItem?: (item: unknown, key: string | number) => HtmlTemplate;
   /** Function to get unique key for memoization */
-  keyfn?: (item: unknown) => string | number;
+  keyFn?: (item: unknown) => string | number;
   /** Container height (only for scrollContainer="self") */
   height?: string;
   /** Message when list is empty */
-  emptymessage?: string;
+  emptyMessage?: string;
   /** Show loading spinner */
   loading?: boolean;
   /** Enable selection */
   selectable?: boolean;
   /** Currently selected index */
-  selectedindex?: number;
+  selectedIndex?: number;
   /** Scroll mode: 'self' | 'parent' | 'window' | CSS selector */
-  scrollcontainer?: 'self' | 'parent' | 'window' | string;
+  scrollContainer?: 'self' | 'parent' | 'window' | string;
 }
 
 /**
@@ -880,6 +984,30 @@ export interface ClFileUploadProps {
   disabled?: boolean;
 }
 
+/**
+ * cl-code-runner - Editable multi-file VDX project with a live preview
+ */
+export interface ClCodeRunnerProps {
+  /** Files: a name-to-code map, a list of { name, code }, or either as a JSON string */
+  files?: Record<string, string> | Array<{ name: string; code: string }> | string | null;
+  /** HTML entry filename (default: the first *.html) */
+  entry?: string;
+  /** Filename to open first (default: the first file) */
+  activeFile?: string;
+  /** Label above the preview pane */
+  previewLabel?: string;
+  /** Editor height (ignored when fill) */
+  height?: string;
+  /** Preview pane height */
+  previewHeight?: string;
+  /** Fill the container height; the editor flexes, the preview stays previewHeight */
+  fill?: boolean;
+  /** Show + / x to add and remove files */
+  allowAddFiles?: boolean;
+  /** If set, edits are saved to localStorage under this key */
+  persistKey?: string;
+}
+
 // =============================================================================
 // Layout Components
 // =============================================================================
@@ -895,7 +1023,7 @@ export interface ClShellProps {
   /** Header height */
   headerheight?: string;
   /** Sidebar width */
-  sidebarwidth?: string;
+  sidebarWidth?: string;
 }
 
 // =============================================================================
@@ -911,31 +1039,36 @@ declare global {
     'cl-breadcrumb': HTMLElement & ClBreadcrumbProps;
 
     // Form components
-    'cl-input-text': HTMLElement & ClInputTextProps;
-    'cl-input-number': HTMLElement & ClInputNumberProps;
-    'cl-input-password': HTMLElement & ClInputPasswordProps;
-    'cl-input-search': HTMLElement & ClInputSearchProps;
-    'cl-input-mask': HTMLElement & ClInputMaskProps;
-    'cl-textarea': HTMLElement & ClTextareaProps;
-    'cl-checkbox': HTMLElement & ClCheckboxProps;
-    'cl-toggle': HTMLElement & ClToggleProps;
+    'cl-input-text': HTMLElement & ClInputTextProps & ClResettable;
+    'cl-input-number': HTMLElement & ClInputNumberProps & ClResettable;
+    'cl-input-password': HTMLElement & ClInputPasswordProps & ClResettable;
+    'cl-input-search': HTMLElement & ClInputSearchProps & ClResettable;
+    'cl-input-mask': HTMLElement & ClInputMaskProps & ClResettable;
+    'cl-textarea': HTMLElement & ClTextareaProps & ClResettable;
+    'cl-checkbox': HTMLElement & ClCheckboxProps & ClResettable;
+    'cl-toggle': HTMLElement & ClToggleProps & ClResettable;
     'cl-radio-button': HTMLElement & ClRadioButtonProps;
-    'cl-slider': HTMLElement & ClSliderProps;
-    'cl-calendar': HTMLElement & ClCalendarProps;
+    'cl-slider': HTMLElement & ClSliderProps & ClResettable;
+    'cl-calendar': HTMLElement & ClCalendarProps & ClResettable;
+    'cl-code-editor': HTMLElement & ClCodeEditorProps & ClResettable;
+    'cl-inplace': HTMLElement & ClInplaceProps & ClResettable;
+    'cl-otp': HTMLElement & ClOtpProps & ClResettable;
+    'cl-rating': HTMLElement & ClRatingProps & ClResettable;
 
     // Selection components
     'cl-dropdown': HTMLElement & ClDropdownProps;
     'cl-multiselect': HTMLElement & ClMultiselectProps;
-    'cl-autocomplete': HTMLElement & ClAutocompleteProps;
-    'cl-chips': HTMLElement & ClChipsProps;
+    'cl-autocomplete': HTMLElement & ClAutocompleteProps & ClResettable;
+    'cl-chips': HTMLElement & ClChipsProps & ClResettable;
+    'cl-segmented': HTMLElement & ClSegmentedProps & ClResettable;
 
     // Panel components
-    'cl-accordion': HTMLElement & ClAccordionProps;
+    'cl-accordion': HTMLElement & ClAccordionProps & ClResettable;
     'cl-card': HTMLElement & ClCardProps;
-    'cl-tabview': HTMLElement & ClTabviewProps;
-    'cl-fieldset': HTMLElement & ClFieldsetProps;
+    'cl-tabview': HTMLElement & ClTabviewProps & ClResettable;
+    'cl-fieldset': HTMLElement & ClFieldsetProps & ClResettable;
     'cl-splitter': HTMLElement & ClSplitterProps;
-    'cl-stepper': HTMLElement & ClStepperProps;
+    'cl-stepper': HTMLElement & ClStepperProps & ClResettable;
 
     // Overlay components
     'cl-dialog': HTMLElement & ClDialogProps;
@@ -945,10 +1078,10 @@ declare global {
     'cl-action-menu': HTMLElement & ClActionMenuProps;
 
     // Data components
-    'cl-datatable': HTMLElement & ClDatatableProps;
-    'cl-tree': HTMLElement & ClTreeProps;
+    'cl-datatable': HTMLElement & ClDatatableProps & ClResettable;
+    'cl-tree': HTMLElement & ClTreeProps & ClResettable;
     'cl-paginator': HTMLElement & ClPaginatorProps;
-    'cl-virtual-list': HTMLElement & ClVirtualListProps;
+    'cl-virtual-list': HTMLElement & ClVirtualListProps & ClResettable;
     'cl-orderable-list': HTMLElement & ClOrderableListProps;
 
     // Misc components
@@ -956,8 +1089,9 @@ declare global {
     'cl-progressbar': HTMLElement & ClProgressbarProps;
     'cl-badge': HTMLElement & ClBadgeProps;
     'cl-alert': HTMLElement & ClAlertProps;
-    'cl-colorpicker': HTMLElement & ClColorPickerProps;
+    'cl-colorpicker': HTMLElement & ClColorPickerProps & ClResettable;
     'cl-fileupload': HTMLElement & ClFileUploadProps;
+    'cl-code-runner': HTMLElement & ClCodeRunnerProps & ClResettable;
 
     // Layout components
     'cl-shell': HTMLElement & ClShellProps;

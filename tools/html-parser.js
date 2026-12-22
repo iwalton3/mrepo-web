@@ -13,6 +13,9 @@
  * @module core/html-parser
  */
 
+// HTML's whitespace (not \s: a nonbreaking space is text)
+const isHtmlSpace = (ch) => ch === ' ' || ch === '\t' || ch === '\n' || ch === '\f' || ch === '\r';
+
 // Parser states
 const State = {
     TEXT: 0,
@@ -200,6 +203,11 @@ class Parser {
         this.pos = 0;
     }
 
+    peekAt(n) {
+        const ch = this.strings[this.stringIndex][this.pos + n];
+        return ch === undefined ? null : ch;
+    }
+
     /**
      * Lookahead to check for a sequence
      */
@@ -331,7 +339,7 @@ class Parser {
         if (str.slice(this.pos + 2, nameEnd).toLowerCase() !== tag) return false;
         const after = str[nameEnd];
         return after === undefined || after === '>' || after === '/' ||
-            after === ' ' || after === '\t' || after === '\n' || after === '\r';
+            isHtmlSpace(after);
     }
 
     /**
@@ -339,7 +347,11 @@ class Parser {
      */
     parseText() {
         const ch = this.peek();
-        if (ch === '<') {
+        // HTML: '<' opens a tag only before a letter, '/', '!' or '?'; `1 < 2` is text. At the end of a
+        // static string (a ${} or the template's end next) no tag can start: no dynamic tag names
+        if (ch === '<' && /[^A-Za-z/!?]/.test(this.peekAt(1) ?? ' ')) {
+            this.textBuffer += this.consume();
+        } else if (ch === '<') {
             this.flushText();
             this.consume();
             this.state = State.TAG_OPEN;
@@ -387,7 +399,7 @@ class Parser {
     parseTagName() {
         const ch = this.peek();
 
-        if (ch === null || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+        if (ch === null || isHtmlSpace(ch)) {
             this.finishTagName();
             this.state = State.TAG_SPACE;
             if (ch !== null) this.consume();
@@ -426,7 +438,7 @@ class Parser {
 
         if (ch === null) {
             return;
-        } else if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+        } else if (isHtmlSpace(ch)) {
             this.consume();
         } else if (ch === '>') {
             this.consume();
@@ -456,7 +468,7 @@ class Parser {
         } else if (ch === '=') {
             this.consume();
             this.state = State.ATTR_VALUE_START;
-        } else if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+        } else if (isHtmlSpace(ch)) {
             this.consume();
             this.state = State.ATTR_EQ;
         } else if (ch === '>') {
@@ -485,7 +497,7 @@ class Parser {
         } else if (ch === '=') {
             this.consume();
             this.state = State.ATTR_VALUE_START;
-        } else if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+        } else if (isHtmlSpace(ch)) {
             this.consume();
         } else if (ch === '>') {
             // Boolean attribute
@@ -520,7 +532,7 @@ class Parser {
             this.attrQuote = ch;
             this.consume();
             this.state = State.ATTR_VALUE;
-        } else if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+        } else if (isHtmlSpace(ch)) {
             if (this.attrHasSlot) {
                 // An unquoted slot value (attr=${x}) ends at whitespace like
                 // any unquoted value - without this, the NEXT attribute was
@@ -536,14 +548,15 @@ class Parser {
             this.finishAttr(false);
             this.consume();
             this.openElement();
-        } else if (ch === '/') {
-            // Unquoted slot value before self-close: <input value=${x}/>
+        } else if (ch === '/' && this.peekAt(1) === '>') {
+            // `/>` closes, also right after = (<a href=/> reads href="")
             this.finishAttr(false);
             this.consume();
             this.state = State.TAG_SELF_CLOSE;
         } else {
-            // Unquoted value
+            // Unquoted value. Its first character is value, '/' too (<a href=/docs>)
             this.attrQuote = '';
+            if (ch === '/' && !this.attrHasSlot) this.attrValue += this.consume();
             this.state = State.ATTR_VALUE;
         }
     }
@@ -569,7 +582,7 @@ class Parser {
             }
         } else {
             // Unquoted value
-            if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+            if (isHtmlSpace(ch)) {
                 this.finishAttr(false);
                 this.consume();
                 this.state = State.TAG_SPACE;
@@ -577,11 +590,13 @@ class Parser {
                 this.finishAttr(false);
                 this.consume();
                 this.openElement();
-            } else if (ch === '/') {
+            } else if (ch === '/' && this.peekAt(1) === '>') {
+                // `/>` ends any unquoted value and self-closes (owner); HTML would keep the '/'
                 this.finishAttr(false);
                 this.consume();
                 this.state = State.TAG_SELF_CLOSE;
             } else {
+                // a '/' elsewhere is value text: HTML ends an unquoted value only at whitespace or '>'
                 this.attrValue += this.consume();
             }
         }
@@ -617,7 +632,7 @@ class Parser {
             this.state = State.TEXT;
         } else if (ch === null) {
             return;
-        } else if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+        } else if (isHtmlSpace(ch)) {
             // Skip whitespace in end tag
             this.consume();
         } else {
@@ -690,17 +705,23 @@ class Parser {
 
             case State.TAG_SPACE:
             case State.ATTR_EQ:
-                // Slot where an attribute value would be (entire value is slot)
-                // This is like: <div class=${foo}>
-                // We're between = and the value, or in tag space
+                // A ${} where an attribute NAME may come: after a bare name and a space (ATTR_EQ,
+                // `<input disabled ${x}>`) or between attributes (TAG_SPACE, `<div ${x}>`). `name=${x}`
+                // takes the ATTR_VALUE_START path instead. HTML gives neither a meaning, VDX has no spread,
+                // and taking the slot as the bare name's value made `<input disabled ${false}>` enabled.
+                // Tolerant parsing (the lint) keeps the old tree: the bare value, or the slot dropped
+                if (!this.tolerant) {
+                    const at = this.attrName
+                        ? `after the bare attribute '${this.attrName}' - write ${this.attrName}="\${value}"`
+                        : 'where an attribute name was expected - interpolated values cannot spread attributes';
+                    throw new Error(`[VDX] a \${...} value ${at} (on <${this.currentElement ? this.currentElement.tag : '?'}>)`);
+                }
                 if (this.attrName) {
                     this.attrHasSlot = true;
                     this.attrSlots.push(slotIndex);
                     this.attrTemplate = `\x00${slotIndex}\x00`;
                     this.finishAttr(false);
                     this.state = State.TAG_SPACE;
-                } else if (typeof console !== 'undefined') {
-                    console.warn('[html] Ignored a ${...} value in a tag where an attribute name was expected - interpolated values cannot spread attributes');
                 }
                 break;
 
@@ -846,6 +867,7 @@ class Parser {
      * Handle on-* event attribute
      */
     handleEvent(name, value) {
+        value = value.trim();   // whitespace beside a handler is not part of its name
         const fullEventName = name.substring(3);
         let eventName;
         const modifiers = [];
@@ -897,8 +919,8 @@ class Parser {
 
         if (this.attrHasSlot) {
             // Dynamic attribute
-            if (this.attrSlots.length === 1 && (this.attrTemplate === `\x00${this.attrSlots[0]}\x00` || !this.attrTemplate) && !(value && value.trim())) {
-                // Single slot, entire value (no static text after it; whitespace is not text)
+            if (this.attrSlots.length === 1 && (this.attrTemplate === `\x00${this.attrSlots[0]}\x00` || !this.attrTemplate) && !(value && /[^ \t\n\f\r]/.test(value))) {
+                // Single slot, entire value (no static text after it; HTML whitespace is not text, a nbsp is)
                 this.currentElement.attrs[name] = {
                     slot: this.attrSlots[0],
                     context,
@@ -1036,7 +1058,8 @@ class Parser {
             // Whitespace handling:
             // - If text is ONLY whitespace, collapse to single space (unless empty)
             // - Otherwise preserve as-is
-            if (/^\s+$/.test(text)) {
+            // (HTML's whitespace, not \s: a nonbreaking space is text)
+            if (/^[ \t\n\f\r]+$/.test(text)) {
                 // Pure whitespace - collapse to single space
                 // But only add if we have non-whitespace siblings
                 if (this.current.children.length > 0 || text.includes('\n')) {

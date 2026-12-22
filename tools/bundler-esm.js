@@ -1,13 +1,21 @@
 #!/usr/bin/env node
 /**
- * ESM Bundler with Tree Shaking
+ * The bundler of this framework's own lib/ into dist/
  *
- * A generic tree-shaking bundler that:
  * - Discovers all dependencies from an entry file
  * - Builds dependency graph with import/export tracking
  * - Performs tree shaking to remove unused exports
  * - Handles circular dependencies
  * - Outputs a single bundle with only the entry file's exports
+ *
+ * It is NOT a general bundler: it finds imports, exports and declarations by pattern, which holds
+ * for lib/ as it is written and not for JavaScript at large. Known not to work, and not used by
+ * lib/: an entry that exports nothing, a module that exports nothing and is imported for its effect,
+ * an imported const under another name, `import (…)` written with a space, a top-level declaration
+ * nothing uses whose initialiser has an effect (it is shaken out), a line of a template's text that
+ * reads like an import or holds only spaces. It refuses a bundle that does not parse; tests/node/dist-check.mjs and the
+ * suite's run through the real bundle say the rest. An application is built with optimize.js, which
+ * leaves modules as they are.
  *
  * Usage:
  *   node tools/bundler-esm.js --entry ./lib/framework.js --output ./dist/framework.js
@@ -29,7 +37,7 @@ import fs from 'fs';
  * hits at load. Refuse loudly, with a non-zero exit.
  */
 function assertParses(content, file) {
-    const why = parseError(content);
+    const why = parseError(content, file);
     if (!why) return;
     console.error(`\n✗ refusing to write ${file}: it does not parse\n  ${why}`);
     process.exit(1);
@@ -37,9 +45,20 @@ function assertParses(content, file) {
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { maskStringsAndComments } from './template-lint.js';
-import { parseError } from './parse-check.js';
+import { minify, minifyEmbedded, TokenizeError } from './js-tokens.js';
+import { parseError, notUtf8 } from './parse-check.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+/** A source file's text. One that is not UTF-8 would be written back with its bytes lost: refused. */
+function readSource(file) {
+    const notText = notUtf8(file);
+    if (notText) {
+        console.error(`\n✗ refusing ${file}: ${notText}`);
+        process.exit(1);
+    }
+    return fs.readFileSync(file, 'utf-8');
+}
 
 // Parse CLI arguments
 function parseArgs() {
@@ -93,7 +112,9 @@ ESM Bundler with Tree Shaking
 
 Usage:
   node bundler-esm.js                              # Default: bundle all (framework, router, utils)
-  node bundler-esm.js -e <file> -o <file> [opts]   # Custom: single file bundle
+  node bundler-esm.js -e <file> -o <file> [opts]   # One of the framework's entry files
+
+For the framework's own lib/, not for an application: build that with optimize.js.
 
 Default mode (no arguments):
   Generates minified bundles in dist/ with source maps:
@@ -343,7 +364,7 @@ function discoverDependencies(entryFile, baseDir, verbose) {
         }
 
         const module = new ModuleInfo(filePath);
-        module.content = fs.readFileSync(absolutePath, 'utf-8');
+        module.content = readSource(absolutePath);
         // Scan code, not prose. A JSDoc `@example` line reading `import { x }
         // from './y.js'` is not a dependency, but both scanners are regexes
         // over the whole file, so it used to become one - and a phantom edge
@@ -351,7 +372,13 @@ function discoverDependencies(entryFile, baseDir, verbose) {
         // thing a concatenator guarantees. Comments are blanked in place
         // (length and newlines preserved), string CONTENTS are not: the module
         // specifier being read is itself a string.
-        const scanned = maskStringsAndComments(module.content, { keepStringContents: true });
+        let scanned;
+        try {
+            scanned = maskStringsAndComments(module.content, { keepStringContents: true });
+        } catch (e) {
+            if (e instanceof TokenizeError) e.file = filePath;
+            throw e;
+        }
         module.imports = parseImports(scanned);
         module.exports = parseExports(scanned);
 
@@ -1187,198 +1214,6 @@ function vlqEncode(value) {
 }
 
 /**
- * Minify CSS by removing comments, collapsing whitespace
- */
-function minifyCSS(css) {
-    let result = css;
-    result = result.replace(/\/\*[\s\S]*?\*\//g, '');  // Remove comments
-    result = result.replace(/\s*([{};:,>+~])\s*/g, '$1');
-    result = result.replace(/\s+/g, ' ');
-    result = result.replace(/\{\s+/g, '{');
-    result = result.replace(/\s+\}/g, '}');
-    result = result.replace(/;}/g, '}');
-    return result.trim();
-}
-
-/**
- * Minify HTML template content for html`` templates.
- * Removes comments, collapses whitespace, preserves pre/code/script/style/textarea.
- */
-function minifyHTMLTemplate(html) {
-    const preserveTags = ['pre', 'code', 'script', 'style', 'textarea'];
-    const preserved = [];
-    let result = html;
-
-    // Extract and preserve content from special tags
-    for (const tag of preserveTags) {
-        const regex = new RegExp(`(<${tag}[^>]*>)([\\s\\S]*?)(</${tag}>)`, 'gi');
-        result = result.replace(regex, (match) => {
-            const placeholder = `__PRESERVE_${preserved.length}__`;
-            preserved.push(match);
-            return placeholder;
-        });
-    }
-
-    // Remove HTML comments
-    result = result.replace(/<!--[\s\S]*?-->/g, '');
-
-    // Collapse whitespace
-    result = result.replace(/\s+/g, ' ');
-    result = result.replace(/>\s+</g, '><');
-    result = result.replace(/>\s+\$/g, '>$');
-    result = result.replace(/\}\s+</g, '}<');
-    result = result.replace(/\}\s+\$/g, '}$');
-    // NOTE: Do NOT trim - trailing space may be significant for expressions in attributes
-
-    // Squash whitespace within opening tags
-    result = result.replace(/<([a-zA-Z][\w-]*)((?:\s+[^>]*?)?)\s*>/g, (match, tag, attrs) => {
-        if (!attrs) return `<${tag}>`;
-        const squashedAttrs = attrs.replace(/\s+/g, ' ').trim();
-        return `<${tag}${squashedAttrs ? ' ' + squashedAttrs : ''}>`;
-    });
-
-    // Restore preserved content
-    for (let i = 0; i < preserved.length; i++) {
-        result = result.replace(`__PRESERVE_${i}__`, () => preserved[i]);
-    }
-
-    return result;
-}
-
-/**
- * Minify embedded CSS and HTML within JavaScript code.
- * Finds styles: `...` and html`...` templates and minifies their content.
- */
-function minifyEmbeddedContent(code) {
-    let result = code;
-
-    // Minify styles: /*css*/`...` or styles: `...`
-    result = result.replace(
-        /(styles\s*:\s*(?:\/\*\s*css\s*\*\/)?\s*`)([^`]*?)(`)/g,
-        (match, prefix, css, suffix) => prefix + minifyCSS(css) + suffix
-    );
-
-    // Find and minify html`...` templates
-    const templateStarts = [];
-    for (let i = 0; i < result.length - 4; i++) {
-        if (result.slice(i, i + 5) === 'html`') {
-            templateStarts.push(i);
-        }
-    }
-
-    // Process in reverse order
-    for (let t = templateStarts.length - 1; t >= 0; t--) {
-        const startIdx = templateStarts[t];
-        const templateStart = startIdx + 5;
-
-        let i = templateStart;
-        let parts = [];
-        let currentText = '';
-
-        while (i < result.length) {
-            const ch = result[i];
-
-            if (ch === '\\' && i + 1 < result.length) {
-                currentText += ch + result[i + 1];
-                i += 2;
-                continue;
-            }
-
-            if (ch === '$' && result[i + 1] === '{') {
-                if (currentText) {
-                    parts.push({ type: 'text', content: currentText });
-                    currentText = '';
-                }
-
-                let exprStart = i;
-                i += 2;
-                let braceDepth = 1;
-                let inString = false;
-                let stringChar = '';
-                const templateStack = [];  // Track nested template literal depth
-
-                while (i < result.length && braceDepth > 0) {
-                    const c = result[i];
-                    const inTemplate = templateStack.length > 0;
-
-                    if ((inString || inTemplate) && c === '\\' && i + 1 < result.length) {
-                        i += 2;
-                        continue;
-                    }
-                    if (!inString && !inTemplate && (c === '"' || c === "'")) {
-                        inString = true;
-                        stringChar = c;
-                        i++;
-                        continue;
-                    }
-                    if (inString && c === stringChar) {
-                        inString = false;
-                        i++;
-                        continue;
-                    }
-                    if (!inString && c === '`') {
-                        if (inTemplate && braceDepth === templateStack[templateStack.length - 1]) {
-                            templateStack.pop();  // Closing current template
-                        } else {
-                            templateStack.push(braceDepth);  // Opening new template
-                        }
-                        i++;
-                        continue;
-                    }
-                    if (inTemplate && c === '$' && result[i + 1] === '{') {
-                        braceDepth++;
-                        i += 2;
-                        continue;
-                    }
-                    if (!inString && !inTemplate) {
-                        if (c === '{') braceDepth++;
-                        else if (c === '}') braceDepth--;
-                    }
-                    if (inTemplate && c === '}' && braceDepth > templateStack[templateStack.length - 1]) {
-                        braceDepth--;
-                    }
-                    i++;
-                }
-                parts.push({ type: 'expr', content: result.slice(exprStart, i) });
-                continue;
-            }
-
-            if (ch === '`') {
-                if (currentText) {
-                    parts.push({ type: 'text', content: currentText });
-                }
-
-                // Minify text parts, trimming only start of first and end of last
-                const minifiedParts = parts.map((part, idx) => {
-                    if (part.type === 'text') {
-                        let minified = minifyHTMLTemplate(part.content);
-                        // Trim leading whitespace from first part
-                        if (idx === 0) {
-                            minified = minified.trimStart();
-                        }
-                        // Trim trailing whitespace from last part
-                        if (idx === parts.length - 1) {
-                            minified = minified.trimEnd();
-                        }
-                        return minified;
-                    }
-                    return part.content;
-                });
-
-                const minifiedTemplate = 'html`' + minifiedParts.join('') + '`';
-                result = result.slice(0, startIdx) + minifiedTemplate + result.slice(i + 1);
-                break;
-            }
-
-            currentText += ch;
-            i++;
-        }
-    }
-
-    return result;
-}
-
-/**
  * Minify code and optionally generate source map
  * @param {string} code - Source code to minify
  * @param {boolean} generateMap - Whether to generate source map
@@ -1388,8 +1223,6 @@ function minifyEmbeddedContent(code) {
 function minifyCode(code, generateMap = false, fileMap = null) {
     let result = '';
     let i = 0;
-    const len = code.length;
-    let lastChar = '';
 
     // Source map tracking
     let srcLine = 0, srcCol = 0;
@@ -1482,398 +1315,23 @@ function minifyCode(code, generateMap = false, fileMap = null) {
         }
     }
 
-    function advance() {
-        if (code[i] === '\n') {
-            srcLine++;
-            srcCol = 0;
-        } else {
-            srcCol++;
+    // Source position of offset `to` (offsets only ever move forward)
+    function seek(to) {
+        for (; i < to; i++) {
+            if (code[i] === '\n') { srcLine++; srcCol = 0; } else srcCol++;
         }
-        i++;
     }
 
     // Add initial mapping
     addMapping();
 
-    while (i < len) {
-        const char = code[i];
-
-        // Skip single-line comments
-        if (char === '/' && code[i + 1] === '/') {
-            // Leave the newline for the whitespace pass: it may be the ASI-significant
-            // break between two class fields (`static props = {...}` // c `static model`)
-            while (i < len && code[i] !== '\n') advance();
-            continue;
-        }
-
-        // Skip multi-line comments (but keep license comments /*!)
-        if (char === '/' && code[i + 1] === '*') {
-            const isLicense = code[i + 2] === '!';
-            if (isLicense) {
-                // Keep license comment
-                addMapping();
-                while (i < len && !(code[i] === '*' && code[i + 1] === '/')) {
-                    emit(code[i]);
-                    advance();
-                }
-                if (i < len) {
-                    emit('*'); advance();
-                    emit('/'); advance();
-                }
-                emit('\n');
-            } else {
-                // Skip regular comment
-                advance(); advance(); // skip /*
-                const blockStart = i;
-                while (i < len && !(code[i] === '*' && code[i + 1] === '/')) advance();
-                if (i < len) { advance(); advance(); } // skip */
-                // A comment spanning lines may be the only line break between a class
-                // field initializer and the next member: keep it (see the whitespace rule)
-                // (spaces/tabs after the `*/` may sit before the member: look past them)
-                let next = i;
-                while (code[next] === ' ' || code[next] === '\t') next++;
-                if (code.slice(blockStart, i).includes('\n') && /[}\]`'"]/.test(lastChar) && /[a-zA-Z_$#]/.test(code[next] ?? '')) {
-                    emit('\n');
-                    lastChar = '\n';
-                }
-            }
-            continue;
-        }
-
-        // Handle regex literals - must come before string check
-        // Regex can start after: = ( [ { , ; ! & | ? : return
-        if (char === '/') {
-            // Look back to determine if this is regex or division
-            let j = result.length - 1;
-            while (j >= 0 && /\s/.test(result[j])) j--;
-            const prevResultChar = j >= 0 ? result[j] : '';
-
-            // Check if previous token suggests regex
-            const isLikelyRegex = j < 0 ||
-                '=([{,;!&|?:\n'.includes(prevResultChar) ||
-                result.substring(Math.max(0, j - 5), j + 1).match(/return$/);
-
-            if (isLikelyRegex && code[i + 1] !== '/' && code[i + 1] !== '*') {
-                // This is a regex literal
-                addMapping();
-                emit(char); // opening /
-                advance();
-
-                // Copy regex body
-                while (i < len) {
-                    if (code[i] === '\\' && i + 1 < len) {
-                        // Escape sequence
-                        emit(code[i]); advance();
-                        emit(code[i]); advance();
-                    } else if (code[i] === '[') {
-                        // Character class - copy until ]
-                        emit(code[i]); advance();
-                        while (i < len && code[i] !== ']') {
-                            if (code[i] === '\\' && i + 1 < len) {
-                                emit(code[i]); advance();
-                                emit(code[i]); advance();
-                            } else {
-                                emit(code[i]); advance();
-                            }
-                        }
-                        if (i < len) {
-                            emit(code[i]); advance(); // ]
-                        }
-                    } else if (code[i] === '/') {
-                        // End of regex
-                        emit(code[i]); advance();
-                        // Copy flags
-                        while (i < len && /[gimsuvy]/.test(code[i])) {
-                            emit(code[i]); advance();
-                        }
-                        break;
-                    } else {
-                        emit(code[i]); advance();
-                    }
-                }
-                lastChar = '/';
-                continue;
-            }
-        }
-
-        // Preserve string literals exactly (with whitespace collapsing for html``)
-        if (char === '"' || char === "'" || char === '`') {
-            addMapping();
-            emit(char);
-            advance();
-            const quote = char;
-
-            // Check if this is an html`` template (look back for "html")
-            const isHtmlTemplate = quote === '`' &&
-                result.length >= 4 &&
-                result.slice(-5, -1) === 'html';
-
-            while (i < len) {
-                if (code[i] === '\\' && i + 1 < len) {
-                    emit(code[i]); advance();
-                    emit(code[i]); advance();
-                    continue;
-                }
-                if (code[i] === quote && quote !== '`') {
-                    emit(code[i]); advance();
-                    break;
-                }
-
-                // Collapse whitespace in html`` templates (static parts only)
-                if (isHtmlTemplate && /\s/.test(code[i])) {
-                    // Skip all consecutive whitespace, emit single space
-                    addMapping();
-                    while (i < len && /\s/.test(code[i]) && code[i] !== '`') {
-                        // Stop at ${
-                        if (code[i] === '$' && code[i + 1] === '{') break;
-                        advance();
-                    }
-                    // Only emit space if not at end of template or before ${
-                    if (i < len && code[i] !== '`') {
-                        emit(' ');
-                    }
-                    continue;
-                }
-
-                if (quote === '`' && code[i] === '$' && code[i + 1] === '{') {
-                    // Use helper functions for recursive template/expression parsing
-                    // These handle arbitrary nesting depth correctly
-
-                    // Skip a string literal, emitting all content
-                    const skipString = (q) => {
-                        emit(code[i]); advance(); // opening quote
-                        while (i < len) {
-                            if (code[i] === '\\' && i + 1 < len) {
-                                emit(code[i]); advance();
-                                emit(code[i]); advance();
-                            } else if (code[i] === q) {
-                                emit(code[i]); advance();
-                                break;
-                            } else {
-                                emit(code[i]); advance();
-                            }
-                        }
-                    };
-
-                    // Skip a template literal, emitting all content (recursive for ${})
-                    // Also collapses whitespace if this is an html`` template
-                    const skipTemplateLiteral = () => {
-                        // Check if this is an html`` template
-                        const isNestedHtml = result.length >= 4 && result.slice(-4) === 'html';
-
-                        emit(code[i]); advance(); // opening backtick
-                        while (i < len) {
-                            if (code[i] === '\\' && i + 1 < len) {
-                                emit(code[i]); advance();
-                                emit(code[i]); advance();
-                            } else if (code[i] === '$' && code[i + 1] === '{') {
-                                emit(code[i]); advance(); // $
-                                emit(code[i]); advance(); // {
-                                skipExpression(); // recursive!
-                            } else if (code[i] === '`') {
-                                emit(code[i]); advance();
-                                break;
-                            } else if (isNestedHtml && /\s/.test(code[i])) {
-                                // Collapse whitespace in nested html`` templates
-                                addMapping();
-                                while (i < len && /\s/.test(code[i]) && code[i] !== '`') {
-                                    if (code[i] === '$' && code[i + 1] === '{') break;
-                                    advance();
-                                }
-                                if (i < len && code[i] !== '`') {
-                                    emit(' ');
-                                }
-                            } else {
-                                emit(code[i]); advance();
-                            }
-                        }
-                    };
-
-                    // Skip an expression inside ${}, emitting content with minification
-                    const skipExpression = () => {
-                        let depth = 1;
-                        let exprLast = '';
-                        while (i < len && depth > 0) {
-                            const c = code[i];
-
-                            // Handle / - could be comment, regex, or division
-                            if (c === '/') {
-                                // Check for comments first
-                                if (code[i + 1] === '/') {
-                                    // Single-line comment - skip to newline
-                                    while (i < len && code[i] !== '\n') advance();
-                                    if (i < len) advance();
-                                    continue;
-                                }
-                                if (code[i + 1] === '*') {
-                                    // Block comment
-                                    const isLicense = code[i + 2] === '!';
-                                    if (isLicense) {
-                                        while (i < len && !(code[i] === '*' && code[i + 1] === '/')) {
-                                            emit(code[i]); advance();
-                                        }
-                                        if (i < len) { emit('*'); advance(); emit('/'); advance(); }
-                                    } else {
-                                        advance(); advance();
-                                        while (i < len && !(code[i] === '*' && code[i + 1] === '/')) advance();
-                                        if (i < len) { advance(); advance(); }
-                                    }
-                                    continue;
-                                }
-                                // Check if this is a regex literal (based on preceding token)
-                                // Regex can follow: = ( , ; ! & | ? { } [ < > + - * % ^ ~ : return
-                                const isLikelyRegex = /[=(:,;!&|?{}\[\]<>+\-*%^~:]/.test(exprLast) ||
-                                    exprLast === '' || exprLast === ' ';
-                                if (isLikelyRegex) {
-                                    // Parse regex literal
-                                    emit(code[i]); advance(); // opening /
-                                    let inCharClass = false;
-                                    while (i < len) {
-                                        if (code[i] === '\\' && i + 1 < len) {
-                                            // Escape sequence - emit both chars
-                                            emit(code[i]); advance();
-                                            emit(code[i]); advance();
-                                        } else if (code[i] === '[' && !inCharClass) {
-                                            inCharClass = true;
-                                            emit(code[i]); advance();
-                                        } else if (code[i] === ']' && inCharClass) {
-                                            inCharClass = false;
-                                            emit(code[i]); advance();
-                                        } else if (code[i] === '/' && !inCharClass) {
-                                            // End of regex
-                                            emit(code[i]); advance();
-                                            // Emit flags
-                                            while (i < len && /[gimsuy]/.test(code[i])) {
-                                                emit(code[i]); advance();
-                                            }
-                                            break;
-                                        } else {
-                                            emit(code[i]); advance();
-                                        }
-                                    }
-                                    exprLast = '/';
-                                    continue;
-                                }
-                                // Otherwise it's division - fall through to emit
-                            }
-
-                            // Skip strings
-                            if (c === '"' || c === "'") {
-                                skipString(c);
-                                exprLast = c;
-                                continue;
-                            }
-
-                            // Skip nested templates (recursive)
-                            if (c === '`') {
-                                skipTemplateLiteral();
-                                exprLast = '`';
-                                continue;
-                            }
-
-                            // Collapse whitespace
-                            if (/\s/.test(c)) {
-                                while (i < len && /\s/.test(code[i])) advance();
-                                if (i < len && depth > 0) {
-                                    const nextC = code[i];
-                                    const needsSpace =
-                                        (/[a-zA-Z0-9_$]/.test(exprLast) && /[a-zA-Z0-9_$]/.test(nextC)) ||
-                                        (exprLast === ')' && /[a-zA-Z_$]/.test(nextC)) ||
-                                        (/[a-zA-Z_$]/.test(exprLast) && nextC === '(');
-                                    if (needsSpace) {
-                                        emit(' ');
-                                        exprLast = ' ';
-                                    }
-                                }
-                                continue;
-                            }
-
-                            // Track braces
-                            if (c === '{') depth++;
-                            if (c === '}') depth--;
-
-                            if (depth > 0) {
-                                emit(c);
-                                exprLast = c;
-                            }
-                            advance();
-                        }
-                        // Emit final closing brace
-                        emit('}');
-                    };
-
-                    emit(code[i]); advance(); // $
-                    emit(code[i]); advance(); // {
-                    skipExpression();
-                    continue;
-                }
-                if (quote === '`' && code[i] === '`') {
-                    emit(code[i]); advance();
-                    break;
-                }
-                emit(code[i]); advance();
-            }
-            lastChar = quote;
-            continue;
-        }
-
-        // Collapse whitespace
-        if (/\s/.test(char)) {
-            let hadNewline = false;
-            while (i < len && /\s/.test(code[i])) { if (code[i] === '\n') hadNewline = true; advance(); }
-
-            if (i < len) {
-                const nextChar = code[i];
-                const needsSpace =
-                    (/[a-zA-Z0-9_$]/.test(lastChar) && /[a-zA-Z0-9_$]/.test(nextChar)) ||
-                    (lastChar === ')' && /[a-zA-Z_$]/.test(nextChar)) ||
-                    (/[a-zA-Z_$]/.test(lastChar) && nextChar === '(');
-
-                if (needsSpace) {
-                    emit(' ');
-                    lastChar = ' ';
-                } else if (hadNewline && /[}\]`'"]/.test(lastChar) && /[a-zA-Z_$#]/.test(nextChar)) {
-                    // Preserve an ASI-significant line break. A class field initializer
-                    // (`static props = {...}`, `static styles = ` + backtick template) ends
-                    // without a semicolon and relies on the newline to separate it from the
-                    // next class member (e.g. constructor). Collapsing it away would glue
-                    // `}constructor` into a syntax error. A newline (not `;`) is safe here even
-                    // before else/while/catch/finally.
-                    emit('\n');
-                    lastChar = '\n';
-                }
-            }
-            continue;
-        }
-
-        // Identifier - collect full identifier and add to names array
-        if (/[a-zA-Z_$]/.test(char)) {
-            // Read ahead to get full identifier
-            let identifier = char;
-            let j = i + 1;
-            while (j < len && /[a-zA-Z0-9_$]/.test(code[j])) {
-                identifier += code[j];
-                j++;
-            }
-
-            // Add mapping with identifier name
-            addMapping(identifier);
-
-            // Emit all identifier characters
-            for (const c of identifier) {
-                emit(c);
-                advance();
-            }
-            lastChar = identifier[identifier.length - 1];
-            continue;
-        }
-
-        // Regular character (operators, punctuation, etc.)
-        addMapping();
-        emit(char);
-        lastChar = char;
-        advance();
-    }
+    // What is a string, a comment, a regex or a line break is tools/js-tokens.js's answer;
+    // this function only keeps the source map.
+    minify(code, {
+        // by UTF-16 unit, not code point: that is what a source map column counts
+        emit: (text) => { for (let k = 0; k < text.length; k++) emit(text[k]); },
+        mark: generateMap ? (offset, name) => { seek(offset); addMapping(name); } : null,
+    });
 
     // Finalize mappings
     if (generateMap && currentLineMappings.length > 0) {
@@ -2283,17 +1741,14 @@ function bundleSingleFile(options) {
         console.log('Minifying...');
 
         if (options.sourcemap) {
-            // When generating source maps, skip embedded content minification
-            // to ensure accurate position mapping. The source map's sourcesContent
-            // contains original source, so mappings must point to original positions.
+            // With a source map a `styles:` block stays as written
             const minified = minifyCode(bundleContent, true, fileMap);
             bundleContent = minified.code;
             sourceMap = minified.map;
             sourceMap.file = path.basename(outputFile);
             bundleContent += `\n//# sourceMappingURL=${path.basename(outputFile)}.map\n`;
         } else {
-            // Without source maps, minify everything for smallest size
-            bundleContent = minifyEmbeddedContent(bundleContent);
+            bundleContent = minifyEmbedded(bundleContent);
             const minified = minifyCode(bundleContent, false, null);
             bundleContent = minified.code;
         }
@@ -2389,7 +1844,7 @@ function verifyDistImports(distDir) {
  */
 function processSimpleFile(srcPath, destPath, version) {
     // Read source file (keep original formatting for source map)
-    const originalContent = fs.readFileSync(srcPath, 'utf-8');
+    const originalContent = readSource(srcPath);
 
     // Minify JS with source map, skipping embedded content minification
     // to ensure accurate position mapping. The source map will contain
@@ -2573,10 +2028,18 @@ function main() {
     const options = parseArgs();
 
     // If no entry/output specified, run in default mode (bundle all)
-    if (!options.entry || !options.output) {
-        bundleAll(options.verbose);
-    } else {
-        bundleSingleFile(options);
+    try {
+        if (!options.entry || !options.output) {
+            bundleAll(options.verbose);
+        } else {
+            bundleSingleFile(options);
+        }
+    } catch (e) {
+        if (!(e instanceof TokenizeError)) throw e;
+        // Refused, never guessed at: nothing is scanned or minified past an unterminated
+        // string, template, comment or regex, or an unbalanced bracket
+        console.error(`\u2717 refusing ${e.file || 'the bundle'}: it could not be tokenized (${e.message})`);
+        process.exit(1);
     }
 }
 

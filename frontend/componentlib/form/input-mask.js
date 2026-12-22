@@ -68,12 +68,18 @@ export class ClInputMask extends Component {
     // Drop the user's value: follow the page's prop again
     reset(name) {
         resetLinked(this.state, name);
-        // A complete draft that no longer stands for the value (a change listener that
-        // rejected it) is re-seeded at the next render even when the value did not
-        // change; a partial one stays, as documented
+        // A complete draft, or an emptied one, that no longer stands for the value (a change
+        // listener that rejected it) is re-seeded at the next render even when the value did not
+        // change; a partial one stays, as documented. The user has left the field (blur
+        // validated the rejected draft before change fired), so validate what it shows now
         this.nextRender().then(() => {
             const filled = this.state.buffer.filter(c => c).length;
-            if (filled === this.state.buffer.length && !this.draftStandsForValue()) this.reseedDraft();
+            const value = this.state.value;
+            const emptied = filled === 0 && (value || value === 0);
+            if ((emptied || filled === this.state.buffer.length) && !this.draftStandsForValue()) {
+                this.reseedDraft();
+                if (!this.state.focused && !boolProp(this.props.hideError)) this.validateInput();
+            }
         });
     }
 
@@ -184,6 +190,7 @@ export class ClInputMask extends Component {
 
     // Get masked value
     getMaskedValue() {
+        if (!this.state.buffer.some(c => c)) return '';   // not the mask's leading literals
         const mask = this.props.mask || '';
         let result = '';
         let bufferIdx = 0;
@@ -470,10 +477,11 @@ export class ClInputMask extends Component {
                 result += char || (this.state.focused ? slotChar : '');
                 bufferIdx++;
             } else {
-                // Only show literal if we have content before it or we're focused
-                const hasContentBefore = this.state.buffer.slice(0, bufferIdx).some(c => c);
+                // Not focused: a literal shows when content follows it or the slot before it is
+                // filled - what emitInput sends ("12/"), not every later separator ("12//")
+                const filledBefore = bufferIdx > 0 && !!this.state.buffer[bufferIdx - 1];
                 const hasContentAfter = this.state.buffer.slice(bufferIdx).some(c => c);
-                if (this.state.focused || hasContentBefore || hasContentAfter) {
+                if (this.state.focused || filledBefore || hasContentAfter) {
                     result += mask[i];
                 }
             }

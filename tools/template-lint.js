@@ -13,11 +13,13 @@
  *   T5  cross-component props against the child's static props       (v1)
  *   T6  custom-event usage vs @fires / @prop doc drift               (v1)
  *   T7  Lit/Vue binding sigils (?attr .prop @evt :attr) not in VDX   (v1)
- *   T8  raw .map()/ternary returning html`` in a slot (use each/when)(v1)
+ *   T8  raw .map() of html`` in a slot (throws); ternary/&&/|| (cost) (v1)
  *   T9  contain()/memoEach() as a whole each() item template        (v1)
  *   T10 inline DOM handlers (onclick=...) instead of on-*           (v1)
  *   T11 JSON.stringify() into a prop - pass the object              (v1)
  *   T12 manual .bind(this) - methods are auto-bound                 (v1)
+ *   T16 a DOM property or React name on a native HTML element
+ *   T0  a file the tokenizer refuses (unterminated/unbalanced) is reported
  *
  * Design spec: docs/proposals/template-lint-spec.md. Guiding rule: silence
  * over false positives - every check bails out rather than guessing.
@@ -35,7 +37,14 @@ import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { htmlParse } from './html-parser.js';
-import { startsRegexLiteral, skipRegex } from './js-scan.js';
+import { kebabToCamel, toKebabCase } from './constants.js';
+import { tokenize, allTokens, templates as templateTokens, TokenizeError, cooked } from './js-tokens.js';
+import { notUtf8 } from './parse-check.js';
+
+/** Every check of this lint, for a flag that names one. */
+export const CHECK_IDS = ['t0-scan', 't1-handler', 't2-xmodel', 't3-refs', 't4-modifiers', 't5-props', 't6-events', 't6-prop-docs', 't7-binding',
+    't8-list-control', 't9-list-item', 't10-inline-events', 't11-attr-stringify', 't12-manual-bind', 't13-bool-false', 't14-bool-string',
+    't15-attr-slot', 't16-native-case'];
 
 // =============================================================================
 // Source scanning utilities
@@ -47,11 +56,9 @@ import { startsRegexLiteral, skipRegex } from './js-scan.js';
  * be fooled by code-looking text. ${...} expression CODE inside templates is
  * kept (recursively), so brace matching stays accurate across templates.
  *
- * This replaces an earlier version (formerly in optimize.js) that lost
- * code/text phase after a template expression containing a string literal -
- * it spliced in a recursive mask of the remainder computed from the wrong
- * starting state, silently blanking real code downstream (e.g. the class
- * declarations after the first such template in a file).
+ * What is a string, a comment or a regex is tools/js-tokens.js's answer, not
+ * decided here. Throws its TokenizeError on a source it refuses (unterminated
+ * or unbalanced): report the file, there is no mask to guess from.
  *
  * `keepStringContents` blanks comments and regex bodies only. The bundler
  * needs it: it scans for imports, and the module specifier it is looking for
@@ -59,81 +66,26 @@ import { startsRegexLiteral, skipRegex } from './js-scan.js';
  * Default off - every other caller wants the full mask.
  */
 export function maskStringsAndComments(source, { keepStringContents = false } = {}) {
-    const chars = source.split('');
+    return maskTokens(source, tokenize(source, { comments: true }), keepStringContents);
+}
 
+function maskTokens(source, tokens, keepStringContents) {
+    const chars = source.split('');
     const blank = (from, to) => {
         for (let k = from; k < to; k++) {
             if (chars[k] !== '\n') chars[k] = ' ';
         }
     };
-
-    const walkCode = (from, to) => {
-        let i = from;
-        let lastSig = '(';
-        let lastWord = '';
-        while (i < to) {
-            const c = source[i];
-            if (c === '/' && source[i + 1] === '/') {
-                const nl = source.indexOf('\n', i);
-                const end = nl === -1 ? to : Math.min(nl, to);
-                blank(i, end);
-                i = end;
-                continue;
-            }
-            if (c === '/' && source[i + 1] === '*') {
-                const e = source.indexOf('*/', i + 2);
-                const end = e === -1 ? to : Math.min(e + 2, to);
-                blank(i, end);
-                i = end;
-                continue;
-            }
-            if (c === '"' || c === "'") {
-                const start = i;
-                i++;
-                while (i < to) {
-                    if (source[i] === '\\') { i += 2; continue; }
-                    if (source[i] === c) { i++; break; }
-                    i++;
-                }
-                if (!keepStringContents) blank(start + 1, i - 1);
-                lastSig = c; lastWord = '';
-                continue;
-            }
-            if (c === '`') {
-                const t = scanTemplateLiteral(source, i);
-                if (!t) { blank(i + 1, to); return; } // unterminated
-                if (!keepStringContents) for (const p of t.parts) blank(p.start, p.end);
-                for (const ex of t.exprs) walkCode(ex.start + 2, ex.end - 1);
-                i = t.end + 1;
-                lastSig = '`'; lastWord = '';
-                continue;
-            }
-            if (c === '/') {
-                if (startsRegexLiteral(source, i, lastSig, lastWord)) {
-                    const end = skipRegex(source, i);
-                    blank(i + 1, end - 1);
-                    i = end;
-                } else {
-                    i++;
-                }
-                lastSig = '/'; lastWord = '';
-                continue;
-            }
-            if (/\s/.test(c)) { i++; continue; }
-            if (/[A-Za-z_$]/.test(c)) {
-                let j = i;
-                while (j < to && /[\w$]/.test(source[j])) j++;
-                lastWord = source.slice(i, j);
-                lastSig = source[j - 1];
-                i = j;
-                continue;
-            }
-            lastSig = c; lastWord = '';
-            i++;
-        }
-    };
-
-    walkCode(0, source.length);
+    for (const t of allTokens(tokens)) {
+        if (t.t === 'com') blank(t.s, t.e);
+        // The opening slash and the literal's last character stay (the closing
+        // slash, or the last flag): what the hand-written mask left, and the
+        // optimizer and bundler read this output.
+        else if (t.t === 're') blank(t.s + 1, t.e - 1);
+        else if (keepStringContents) continue;
+        else if (t.t === 'str') blank(t.s + 1, t.e - 1);
+        else if (t.t === 'tpl') for (const q of t.quasis) blank(q.s, q.e);
+    }
     return chars.join('');
 }
 
@@ -219,192 +171,64 @@ function makeLineLookup(source) {
 }
 
 // =============================================================================
-// Template discovery (raw-source walk)
+// Template discovery
 // =============================================================================
-// NOTE: maskStringsAndComments blanks template contents ENTIRELY (including
-// ${...} expression code) - fine for the registry pass, useless for template
-// structure. Templates are therefore discovered with a raw-source code walker
-// that understands strings, comments, regex literals, and nested templates
-// (same approach as scripts/convert-to-class.mjs scan()).
-
 
 /**
- * Scan a template literal starting at its backtick. Returns
- * { end, parts: [{start,end}], exprs: [{start,end,inTag}] } (end = closing
- * backtick index; expr end is past the closing brace), or null if
- * unterminated.
+ * A template's static texts as the framework's parser reads them, or null where it refuses them. Tolerant: it
+ * parses through a sigil attribute (?attr, .prop, @evt, :attr), which the runtime throws on and t7 reports.
  */
-function scanTemplateLiteral(source, backtickIdx) {
-    const parts = [];
-    const exprs = [];
-    let i = backtickIdx + 1;
-    let partStart = i;
-    while (i < source.length) {
-        const c = source[i];
-        if (c === '\\') { i += 2; continue; }
-        if (c === '`') {
-            parts.push({ start: partStart, end: i });
-            return { end: i, parts, exprs };
-        }
-        if (c === '$' && source[i + 1] === '{') {
-            parts.push({ start: partStart, end: i });
-            const close = scanExprBrace(source, i + 1);
-            if (close === -1) return null;
-            exprs.push({ start: i, end: close + 1, inTag: false });
-            i = close + 1;
-            partStart = i;
-            continue;
-        }
-        i++;
-    }
-    return null;
-}
-
-/** Matching close brace for the '{' at openIdx, over RAW source. */
-function scanExprBrace(source, openIdx) {
-    let depth = 0;
-    let i = openIdx;
-    let lastSig = '(';
-    let lastWord = '';
-    while (i < source.length) {
-        const c = source[i];
-        if (c === '/' && source[i + 1] === '/') {
-            const nl = source.indexOf('\n', i);
-            i = nl === -1 ? source.length : nl;
-            continue;
-        }
-        if (c === '/' && source[i + 1] === '*') {
-            const e = source.indexOf('*/', i + 2);
-            i = e === -1 ? source.length : e + 2;
-            continue;
-        }
-        if (c === '"' || c === "'") {
-            i++;
-            while (i < source.length) {
-                if (source[i] === '\\') { i += 2; continue; }
-                if (source[i] === c) { i++; break; }
-                i++;
-            }
-            lastSig = c; lastWord = '';
-            continue;
-        }
-        if (c === '`') {
-            const t = scanTemplateLiteral(source, i);
-            if (!t) return -1;
-            i = t.end + 1;
-            lastSig = '`'; lastWord = '';
-            continue;
-        }
-        if (c === '/') {
-            if (startsRegexLiteral(source, i, lastSig, lastWord)) {
-                i = skipRegex(source, i);
-            } else {
-                i++;
-            }
-            lastSig = '/'; lastWord = '';
-            continue;
-        }
-        if (c === '{' || c === '(' || c === '[') { depth++; lastSig = c; lastWord = ''; i++; continue; }
-        if (c === '}' || c === ')' || c === ']') {
-            depth--;
-            if (depth === 0) return c === '}' ? i : -1;
-            lastSig = c; lastWord = '';
-            i++;
-            continue;
-        }
-        if (/\s/.test(c)) { i++; continue; }
-        if (/[A-Za-z_$]/.test(c)) {
-            let j = i;
-            while (j < source.length && /[\w$]/.test(source[j])) j++;
-            lastWord = source.slice(i, j);
-            lastSig = source[j - 1];
-            i = j;
-            continue;
-        }
-        lastSig = c; lastWord = '';
-        i++;
-    }
-    return -1;
+function parseTemplate(texts) {
+    // A text with an escape JavaScript refuses is read as written: the template is checked all the same
+    try { return htmlParse(cooked(texts) || texts.map(t => (cooked([t]) || [t])[0]), { tolerant: true }); } catch { return null; }
 }
 
 /**
- * Walk a code region collecting every html`` template (including templates
- * nested inside ${...} expressions and inside other template literals).
+ * Where the parser put each of a template's `count` values: 'content', 'attribute', or 'handed' (to a
+ * component's prop or to a handler). '' where it drops the value: in a comment, a tag's name, after a `<` that
+ * starts no tag the framework can read.
  */
-function collectTemplates(source, from, to, out) {
-    let i = from;
-    let lastSig = '(';
-    let lastWord = '';
-    while (i < to) {
-        const c = source[i];
-        if (c === '/' && source[i + 1] === '/') {
-            const nl = source.indexOf('\n', i);
-            i = nl === -1 ? to : Math.min(nl, to);
-            continue;
-        }
-        if (c === '/' && source[i + 1] === '*') {
-            const e = source.indexOf('*/', i + 2);
-            i = e === -1 ? to : Math.min(e + 2, to);
-            continue;
-        }
-        if (c === '"' || c === "'") {
-            i++;
-            while (i < to) {
-                if (source[i] === '\\') { i += 2; continue; }
-                if (source[i] === c) { i++; break; }
-                i++;
-            }
-            lastSig = c; lastWord = '';
-            continue;
-        }
-        if (c === '`') {
-            const isHtml = i >= 4 && source.slice(i - 4, i) === 'html'
-                && !/[\w$.]/.test(i >= 5 ? source[i - 5] : '');
-            const t = scanTemplateLiteral(source, i);
-            if (!t) return; // unterminated - stop scanning this region
-            if (isHtml) {
-                // Mark attribute-position expressions: an unclosed '<' in the
-                // static text seen so far means the expression sits inside a tag
-                let textSoFar = '';
-                for (let k = 0; k < t.exprs.length; k++) {
-                    textSoFar += source.slice(t.parts[k].start, t.parts[k].end);
-                    t.exprs[k].inTag = textSoFar.lastIndexOf('<') > textSoFar.lastIndexOf('>');
-                }
-                out.push({ start: i - 4, end: t.end, parts: t.parts, exprs: t.exprs });
-            }
-            for (const ex of t.exprs) collectTemplates(source, ex.start + 2, ex.end - 1, out);
-            i = t.end + 1;
-            lastSig = '`'; lastWord = '';
-            continue;
-        }
-        if (c === '/') {
-            if (startsRegexLiteral(source, i, lastSig, lastWord)) {
-                i = skipRegex(source, i);
-            } else {
-                i++;
-            }
-            lastSig = '/'; lastWord = '';
-            continue;
-        }
-        if (/\s/.test(c)) { i++; continue; }
-        if (/[A-Za-z_$]/.test(c)) {
-            let j = i;
-            while (j < to && /[\w$]/.test(source[j])) j++;
-            lastWord = source.slice(i, j);
-            lastSig = source[j - 1];
-            i = j;
-            continue;
-        }
-        lastSig = c; lastWord = '';
-        i++;
-    }
+function placesIn(tree, count) {
+    const places = Array(count).fill('');
+    const put = (place, ...slots) => { for (const slot of slots) if (slot !== undefined) places[slot] = place; };
+    const visit = (node) => {
+        put('content', node.slot);
+        for (const def of Object.values(node.attrs || {})) put(node.tag.includes('-') ? 'handed' : 'attribute', ...(def.slots || [def.slot]));
+        for (let def of Object.values(node.events || {})) for (; def; def = def._chainWith) put('handed', def.slot);
+        node.children?.forEach(visit);
+    };
+    if (tree) visit(tree);
+    return places;
 }
 
-function findTemplates(source) {
+/** placesIn() for the `${}` of an html`` token. */
+export const slotPlaces = (source, tpl) => placesIn(parseTemplate(tpl.quasis.map(q => source.slice(q.s, q.e))), tpl.exprs.length);
+
+/**
+ * Every html`` template in a token list, nested ones included (inside ${...}
+ * and inside other template literals), in source order. start is the `html`
+ * tag (which a comment or a line break may separate from the backtick), end
+ * the closing backtick; an expr runs from its `$` to just past its `}`.
+ */
+function findTemplates(source, tokens) {
     const out = [];
-    collectTemplates(source, 0, source.length, out);
+    for (const t of templateTokens(tokens)) {
+        if (t.tag !== 'html') continue;
+        const parts = t.quasis.map(q => ({ start: q.s, end: q.e }));
+        const exprs = t.exprs.map(x => ({ start: x.s - 2, end: x.e + 1, inTag: false, tokens: x.tokens }));
+        out.push({ start: t.tagStart, end: t.e - 1, parts, exprs });
+    }
     out.sort((a, b) => a.start - b.start);
     return out;
+}
+
+/**
+ * One tokenizer pass over a file: its mask and its html`` templates. Throws
+ * TokenizeError when the tokenizer refuses the source.
+ */
+function scanFile(source) {
+    const tokens = tokenize(source, { comments: true });
+    return { source, masked: maskTokens(source, tokens, false), templates: findTemplates(source, tokens) };
 }
 
 // =============================================================================
@@ -669,7 +493,7 @@ function harvestClassBody(source, masked, bodyStart, bodyEnd) {
 }
 
 /** Harvest an options-format component object literal. */
-function harvestOptionsObject(source, masked, openIdx) {
+export function harvestOptionsObject(source, masked, openIdx) {
     const h = newHarvest();
     h.fullyResolved = true;
     const closeIdx = matchBracket(masked, openIdx);
@@ -776,11 +600,21 @@ export function buildRegistry(fileEntries) {
     // --- Phase 1: per-file parse ---
     const fileInfo = new Map();
     const normToKey = new Map();
-    for (const { path: filePath, content: source } of fileEntries) {
+    const scans = new Map(); // filePath -> { source, masked, templates } | { source, error }
+    for (const { path: filePath, content: source, notText } of fileEntries) {
+        if (notText) {
+            scans.set(filePath, { source, error: notText });
+            continue;
+        }
         let masked;
         try {
-            masked = maskStringsAndComments(source);
-        } catch {
+            const scan = scanFile(source);
+            scans.set(filePath, scan);
+            masked = scan.masked;
+        } catch (e) {
+            if (!(e instanceof TokenizeError)) throw e;
+            // Refused, not skipped: lintTemplates reports it for this file
+            scans.set(filePath, { source, error: e });
             continue;
         }
 
@@ -974,7 +808,7 @@ export function buildRegistry(fileEntries) {
         byFile.set(filePath, components);
     }
 
-    return { byTag, byFile };
+    return { byTag, byFile, scans };
 }
 
 // =============================================================================
@@ -986,7 +820,7 @@ export const ALL_CHECKS = new Set([
     't1-handler', 't2-xmodel', 't3-refs', 't4-modifiers', 't5-props',
     't6-events', 't6-prop-docs', 't7-binding', 't8-list-control',
     't9-list-item', 't10-inline-events', 't11-attr-stringify', 't12-manual-bind',
-    't13-bool-false', 't14-bool-string',
+    't13-bool-false', 't14-bool-string', 't15-attr-slot', 't16-native-case',
 ]);
 
 // HTML boolean attributes. A literal ="false" on one of these names is wrong
@@ -1037,9 +871,37 @@ const GLOBAL_HTML_ATTRS = new Set([
     'spellcheck', 'style', 'tabindex', 'title', 'translate', 'key',
 ]);
 
-// Tag must look like a well-formed custom-element name (also rejects
-// dynamic-tag leftovers containing slot markers)
-const CUSTOM_TAG_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/;
+// The runtime's own test: a hyphen in the name
+const CUSTOM_TAG_RE = /-/;
+
+// The cl-* components whose `change` reports a prop other than `value`, and that prop. x-model
+// always binds `value`, so on these it is one-way at best; on the first two it loses data.
+const CHANGE_PROP = new Map([
+    ['cl-datatable', 'selection'], ['cl-tree', 'selection'],
+    ['cl-dialog', 'visible'], ['cl-sidebar', 'visible'],
+    ['cl-tabview', 'activeindex'], ['cl-accordion', 'activeindex'],
+    ['cl-shell', 'activeItem'], ['cl-fieldset', 'collapsed'], ['cl-splitter', 'panelsizes'],
+]);
+
+// T16's list, which T5 reads for a component too: DOM property and React names, and the HTML attribute of each.
+// A name that is not here (SVG's `pathLength`, `playbackRate`, an author's own) is not judged.
+const NATIVE_SPELLING = new Map([
+    ['className', 'class'], ['htmlFor', 'for'], ['httpEquiv', 'http-equiv'], ['acceptCharset', 'accept-charset'],
+    ...('accessKey allowFullScreen allowFullscreen autoCapitalize autoComplete autoFocus autoPlay bgColor cellPadding '
+        + 'cellSpacing charSet closedBy colSpan contentEditable controlsList crossOrigin dateTime dirName '
+        + 'disablePictureInPicture disableRemotePlayback elementTiming encType enterKeyHint exportParts fetchPriority '
+        + 'formAction formEncType formEnctype formMethod formNoValidate formTarget frameBorder hrefLang imageSizes '
+        + 'imageSrcSet imageSrcset inputMode isMap itemProp itemRef itemScope itemType longDesc marginHeight marginWidth '
+        + 'maxLength minLength noModule noShade noValidate noWrap playsInline popoverTarget popoverTargetAction readOnly '
+        + 'referrerPolicy rowSpan spellCheck srcDoc srcLang srcSet tabIndex useMap vAlign writingSuggestions')
+        .split(' ').map(n => [n, n.toLowerCase()]),
+    ...('ActiveDescendant Atomic AutoComplete BrailleLabel BrailleRoleDescription Busy Checked ColCount ColIndex '
+        + 'ColIndexText ColSpan Controls Current DescribedBy Description Details Disabled ErrorMessage Expanded FlowTo '
+        + 'HasPopup Hidden Invalid KeyShortcuts Label LabelledBy Level Live Modal MultiLine MultiSelectable Orientation '
+        + 'Owns Placeholder PosInSet Pressed ReadOnly Relevant Required RoleDescription RowCount RowIndex RowIndexText '
+        + 'RowSpan Selected SetSize Sort ValueMax ValueMin ValueNow ValueText')
+        .split(' ').map(n => ['aria' + n, 'aria-' + n.toLowerCase()]),
+]);
 
 function escapeRegex(s) {
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1075,20 +937,20 @@ function callArgRanges(text, open) {
     return null;
 }
 
-function kebabToCamel(s) {
-    return s.replace(/-([a-z0-9])/g, (_, ch) => ch.toUpperCase());
+/** Is this how a declared prop should be spelled? Its own name or its kebab-case. The runtime also takes
+ *  `max-rowCount` and, as text, the lowercase `fromunit`: T5 reports both. */
+function attrMatchesProp(attrName, props) {
+    return props.has(attrName) || (!/[A-Z]/.test(attrName) && props.has(kebabToCamel(attrName)));
 }
 
-/** Does an attribute name map to a declared prop under the runtime's rules?
- *  (exact property-style, kebab-case canonical, or legacy smushed-lowercase) */
-function attrMatchesProp(attrName, props) {
-    if (props.has(attrName)) return true;
-    if (props.has(kebabToCamel(attrName))) return true;
-    const lower = attrName.toLowerCase();
-    for (const p of props) {
-        if (p.toLowerCase() === lower) return true;
-    }
-    return false;
+/** A lowercase name HTML owns: the runtime gives it to no camelCase prop (component-props.js attrToProp). */
+const isHtmlOwned = (attrName) => GLOBAL_HTML_ATTRS.has(attrName) ||
+    (attrName.startsWith('on') && NATIVE_EVENTS.has(attrName.slice(2)));
+
+/** Does this attribute reach a declared prop at runtime, however it is spelled? */
+function attrReachesProp(attrName, props) {
+    return props.has(attrName) || props.has(kebabToCamel(attrName)) ||
+        (!isHtmlOwned(attrName) && [...props].some(p => p.toLowerCase() === attrName));
 }
 
 /** Reconstruct the source attribute name for an event definition. */
@@ -1097,13 +959,19 @@ function eventAttrName(eventName, modifiers) {
     return 'on-' + base + (modifiers || []).map(m => '-' + m).join('');
 }
 
-function isSuppressed(sourceLines, line, checkId) {
-    const prev = sourceLines[line - 2]; // line is 1-based; look one line up
-    if (!prev) return false;
-    const m = /vdx-lint-disable-next-line(?:[ \t]+([\w, \t-]+?))?[ \t]*(?:-->|\*\/)?[ \t]*$/.exec(prev);
-    if (!m) return false;
-    if (!m[1]) return true; // bare disable suppresses everything
-    return m[1].split(/[\s,]+/).filter(Boolean).includes(checkId);
+/**
+ * (line, checkId) => does a JavaScript comment `vdx-lint-disable-next-line <ids>` end on the line above? In
+ * the text of a template it stands in a `${}`: `${/* vdx-lint-disable-next-line t5-props *\/ ''}`. Without
+ * ids it covers every check.
+ */
+export function suppressions(source) {
+    if (!source.includes('vdx-lint-disable-next-line')) return () => false;
+    const lineOf = makeLineLookup(source), ids = new Map();
+    for (const t of allTokens(tokenize(source, { comments: true }))) {
+        const m = t.t === 'com' && /vdx-lint-disable-next-line(?:[ \t]+([\w, \t-]+?))?\s*(?:\*\/)?$/.exec(source.slice(t.s, t.e));
+        if (m) ids.set(lineOf(t.e) + 1, m[1]?.split(/[\s,]+/));
+    }
+    return (line, checkId) => ids.has(line) && (ids.get(line)?.includes(checkId) ?? true);
 }
 
 /**
@@ -1115,28 +983,58 @@ export function lintTemplates(source, filePath, registry, options = {}) {
     const on = (id) => !disabled.has(id);
 
     const components = registry.byFile.get(filePath) || [];
-    const templates = findTemplates(source);
-    if (templates.length === 0) return [];
+    // The registry pass already scanned this file, unless the caller changed
+    // the text since
+    let scan = registry.scans && registry.scans.get(filePath);
+    if (!scan || scan.source !== source) {
+        try { scan = scanFile(source); } catch (e) { scan = { source, error: e }; }
+    }
 
     const lineOf = makeLineLookup(source);
-    const sourceLines = source.split('\n');
+    let suppressed = () => false;        // a refused file has no comments to read
     const issues = [];
 
-    // Strings/comments blanked, ${} expression code kept - safe for structural
-    // scanning (bracket matching, identifier lookups). Computed once per file;
-    // null means the file could not be masked and those checks stay silent.
-    let maskedSource;
-    const masked = () => {
-        if (maskedSource === undefined) {
-            try { maskedSource = maskStringsAndComments(source); } catch { maskedSource = null; }
-        }
-        return maskedSource;
-    };
-
     const report = (line, checkId, severity, message) => {
-        if (isSuppressed(sourceLines, line, checkId)) return;
+        if (suppressed(line, checkId)) return;
         issues.push({ line, checkId, severity, message, fixable: false, path: '' });
     };
+
+    // A file the tokenizer refuses has no templates to find and no mask to
+    // check against. Say so: a clean report here would be a file nobody read.
+    if (scan.error) {
+        const notText = typeof scan.error === 'string' && scan.error;     // notUtf8()'s
+        if (!notText && !(scan.error instanceof TokenizeError)) throw scan.error;
+        if (on('t0-scan')) {
+            // Not through report(): this is about the whole file, and a
+            // vdx-lint-disable-next-line that happens to sit above the offending
+            // line must not turn "nothing was checked" into a clean result.
+            issues.push({ line: notText ? +/\d+/.exec(notText)[0] : lineOf(scan.error.pos), checkId: 't0-scan', severity: 'error', fixable: false, path: '',
+                message: `this file could not be ${notText ? `read (${notText})` : `tokenized (${scan.error.message})`} - none of its templates were checked, `
+                    + 'and its components are missing from the registry' });
+        }
+        return issues;
+    }
+    const templates = scan.templates;
+    if (templates.length === 0) return [];
+    suppressed = suppressions(source);
+    for (const tpl of templates) {
+        tpl.tree = parseTemplate(tpl.parts.map(p => source.slice(p.start, p.end)));
+        // The tolerant parse reads through a ${} where an attribute name may come; the render throws there (A5)
+        if (tpl.tree && on('t15-attr-slot')) {
+            const texts = tpl.parts.map(p => source.slice(p.start, p.end)), { warn } = console;
+            console.warn = () => {};    // the tolerant parse above already gave the parser's advice
+            try { htmlParse(cooked(texts) || texts.map(t => (cooked([t]) || [t])[0])); } catch (e) {
+                if (/\[VDX\] a \$\{\.\.\.\} value (after the bare attribute|where an attribute name was expected)/.test(e.message)) {
+                    report(lineOf(tpl.start), 't15-attr-slot', 'error', `${e.message.replace('[VDX] ', '')} - this throws when the template renders`);
+                }
+            } finally { console.warn = warn; }
+        }
+        placesIn(tpl.tree, tpl.exprs.length).forEach((place, k) => { tpl.exprs[k].inTag = place !== 'content'; });
+    }
+
+    // Strings/comments blanked, ${} expression code kept - safe for structural
+    // scanning (bracket matching, identifier lookups).
+    const masked = () => scan.masked;
 
     // Innermost enclosing component per template
     const enclosing = (pos) => {
@@ -1180,19 +1078,8 @@ export function lintTemplates(source, filePath, registry, options = {}) {
         const confident = !!(h && !h.opaque && h.fullyResolved);
         const checkContext = confident && !isDetached(tpl);
 
-        // Build the strings array exactly as the runtime tag would see it
-        // (light unescape of the sequences that matter in HTML positions)
-        const parts = tpl.parts.map(p =>
-            source.slice(p.start, p.end).replace(/\\([`$\\])/g, '$1'));
-        let tree;
-        try {
-            // Tolerant: the runtime parser throws on Lit-style sigil attributes
-            // (?attr/.prop/@evt/:attr); here we want to parse through them so the
-            // T7-binding rule can report them with a helpful message.
-            tree = htmlParse(parts, { tolerant: true });
-        } catch {
-            continue; // malformed template HTML - never guess
-        }
+        const tree = tpl.tree;
+        if (!tree) continue; // malformed template HTML - never guess
 
         const templateSrc = source.slice(tpl.start, tpl.end);
         // The static text only: ${...} blanked, so a nested template's tags and
@@ -1326,15 +1213,28 @@ export function lintTemplates(source, filePath, registry, options = {}) {
                 if (def && def.xModel !== undefined) continue;      // injected by x-model
                 if (!/^[A-Za-z][\w-]*$/.test(attrName)) continue;   // marker/dynamic name
                 const lower = attrName.toLowerCase();
-                if (GLOBAL_HTML_ATTRS.has(lower)) continue;
+                // A built-in only in its HTML spelling: `tabIndex` on a tag that does not declare it is no prop
+                if (isHtmlOwned(attrName)) continue;   // `onclick` is T10's to report
                 if (/^(data-|aria-|json-)/.test(lower)) continue;
                 if (attrMatchesProp(attrName, target.props)) continue;
 
                 const line = locate('t5:' + tag + ':' + attrName,
                     '[\\s"\'<]' + escapeRegex(attrName) + '[\\s=>/]');
                 const declared = [...target.props].sort().slice(0, 8).join(', ');
-                report(line, 't5-props', 'warn',
-                    `<${tag}> has no prop "${attrName}" - declared props: ${declared}${target.props.size > 8 ? ', ...' : ''}`);
+                const lowered = [...target.props].find(p => p.toLowerCase() === lower || p === kebabToCamel(attrName));
+                const builtin = NATIVE_SPELLING.get(attrName) || (GLOBAL_HTML_ATTRS.has(lower) && lower);
+                // In a template `on-x` binds an event and `json-x` hydrates, and a capital-first prop has no kebab
+                // form: those take the declared spelling only (owner: "Leave as today, fix lint hint")
+                const kebabOk = lowered && !/^(on|json)[A-Z]|^[A-Z]/.test(lowered);
+                const spellings = lowered && [...new Set(kebabOk ? [lowered, toKebabCase(lowered)] : [lowered])].map(s => `"${s}"`).join(' or ');
+                // `spellCheck` on a component is a prop it does not have, not the built-in (owner: "You get what you write")
+                report(line, 't5-props', 'warn', !lowered && builtin
+                    ? `<${tag}> has no prop "${attrName}" - for the built-in write "${builtin}"`
+                    : !lowered
+                    ? `<${tag}> has no prop "${attrName}" - declared props: ${declared}${target.props.size > 8 ? ', ...' : ''}`
+                    : attrName === lower
+                        ? `<${tag} ${attrName}>: the lowercase form takes text only - write "${kebabOk ? toKebabCase(lowered) : lowered}"`
+                        : `<${tag}> has no prop "${attrName}" - write ${spellings}`);
             }
         };
 
@@ -1364,6 +1264,20 @@ export function lintTemplates(source, filePath, registry, options = {}) {
                 report(line, 't7-binding', 'error',
                     `${attrName}="…" is Lit-style binding syntax, which VDX does not support - ${hint}`);
             }
+        };
+
+        // ---- T2: x-model on a component whose change is not its value ----
+        const checkXModelProp = (node) => {
+            const prop = CHANGE_PROP.get(node.tag);
+            if (!prop || typeof node.attrs?.value?.xModel !== 'string') return;
+            const own = registry.byTag.get(node.tag)?.harvest;
+            if (own && !own.opaque && !own.props.has(prop)) return;   // the app's own component of that name
+            const effect = prop === 'selection'
+                ? 'a selection replaces the data in the bound state'
+                : `the state hears it change, and writing the state never sets ${prop}`;
+            report(locate('x-model-prop', 'x-model\\s*='), 't2-xmodel', 'warn',
+                `x-model on <${node.tag}> binds value, but its change reports ${prop}: ${effect}. `
+                + `Write ${prop}="\${this.state.x}" on-change="\${(e, v) => this.state.x = v}"`);
         };
 
         // ---- T11: JSON.stringify() into a component PROP ----
@@ -1430,10 +1344,10 @@ export function lintTemplates(source, filePath, registry, options = {}) {
             const isFlag = (attrName) => {
                 if (GLOBAL_BOOL_ATTRS.has(attrName)) return true;   // host wins
                 if (target && !target.opaque && target.props.size > 0) {
-                    if (attrMatchesProp(attrName, target.boolProps)) return true;
+                    if (attrReachesProp(attrName, target.boolProps)) return true;
                     // Declared with a string/number literal - a real type statement,
                     // so leave it alone (cl-tooltip's `text: ''`).
-                    if (attrMatchesProp(attrName, target.valueProps)) return false;
+                    if (attrReachesProp(attrName, target.valueProps)) return false;
                     // Declared `null`, or not declared at all: the declaration says
                     // nothing, so fall back to the HTML names. This is what catches
                     // `hidden="false"`, which the UA acts on whatever the tag - the
@@ -1460,7 +1374,7 @@ export function lintTemplates(source, filePath, registry, options = {}) {
                 }
             }
 
-            for (const [attrName, def] of Object.entries(node.attrs || {})) {
+            if (on('t13-bool-false')) for (const [attrName, def] of Object.entries(node.attrs || {})) {
                 if (!def || def.value !== 'false') continue;   // literal text only
                 if (!isFlag(attrName)) continue;
                 const line = locate('t13:' + attrName, escapeRegex(attrName) + '\\s*=\\s*["\']false["\']');
@@ -1473,10 +1387,28 @@ export function lintTemplates(source, filePath, registry, options = {}) {
             }
         };
 
-        const walk = (node) => {
+        // ---- T16: a DOM property or React name on a native HTML element ----
+        // Owner (2026-12-21): "Platform spelling, lint the rest" - no conversion at runtime, so a native
+        // element takes the HTML spelling. `foreign` is SVG/MathML, where case is part of the name.
+        const checkNativeCase = (node, foreign) => {
+            if (foreign || !node.tag || CUSTOM_TAG_RE.test(node.tag)) return;
+            for (const attrName of Object.keys(node.attrs || {})) {
+                const fix = NATIVE_SPELLING.get(attrName);
+                if (!fix) continue;
+                report(locate('t16:' + attrName, '[\\s"\'<]' + escapeRegex(attrName) + '[\\s=>/]'), 't16-native-case', 'error',
+                    `<${node.tag} ${attrName}>: a native element takes the platform's spelling - write "${fix}"`);
+            }
+        };
+
+        const walk = (node, foreign = false) => {
             if (!node) return;
+            let childForeign = foreign;
             if (node.type === 'element') {
+                const tag = node.tag;
+                const svg = foreign || tag === 'svg' || tag === 'math';
+                childForeign = svg && tag !== 'foreignobject';
                 if (node.tag) enterElement(node.tag);
+                if (on('t16-native-case')) checkNativeCase(node, svg);
                 if (node.events) {
                     for (const [eventName, defChain] of Object.entries(node.events)) {
                         let def = defChain;
@@ -1500,6 +1432,7 @@ export function lintTemplates(source, filePath, registry, options = {}) {
                         }
                     }
                 }
+                if (on('t2-xmodel')) checkXModelProp(node);
                 if (on('t2-xmodel') && checkContext) {
                     const paths = new Set();
                     for (const def of Object.values(node.attrs || {})) {
@@ -1526,15 +1459,15 @@ export function lintTemplates(source, filePath, registry, options = {}) {
                     }
                 }
             }
-            if (node.children) for (const child of node.children) walk(child);
+            if (node.children) for (const child of node.children) walk(child, childForeign);
         };
         walk(tree);
 
         // ---- T8: raw .map()/conditional returning html`` in a content slot ----
-        // each()/when() build the keyed placeholder nodes the renderer needs; a
-        // bare `.map()` or `cond ? html`…` : …` in a ${} slot builds none, so the
-        // DOM desyncs when the list/branch changes (the runtime now throws for a
-        // template array). Only content-position ${} whose expression contains a
+        // each() builds the keyed placeholder nodes the renderer needs; a bare
+        // `.map()` in a ${} slot builds none, so the DOM desyncs when the list
+        // changes (the runtime throws for a template array). A ternary renders
+        // correctly and costs a template run. Only content-position ${} whose expression contains a
         // nested html`` literal is flagged - `${this.renderRow()}` has no inline
         // template and is fine. `.map().join('…')` produces a string (no html``)
         // and is likewise ignored.
@@ -1543,23 +1476,50 @@ export function lintTemplates(source, filePath, registry, options = {}) {
             for (const expr of tpl.exprs) {
                 if (expr.inTag) continue;                       // attribute position
                 const text = source.slice(expr.start + 2, expr.end - 1);
-                if (!/html`/.test(text)) continue;              // no inline template
+                // Asked of this ${}'s own tokens: what a template nested in it holds is that template's
+                const own = expr.tokens, ps = new Set(own.filter(t => t.t === 'p').map(t => t.v));
+                const member = (k) => /^\??\.$/.test(own[k - 1]?.v || '');
+                // a template tagged html, also as a member (vdx.html`…`), which the tokenizer gives no tag name
+                const first = own.findIndex((t, k) => t.t === 'tpl' && (t.tag === 'html' || (own[k - 1]?.v === 'html' && member(k - 1))));
+                if (first < 0) continue;                        // no inline template
                 if (WRAPPERS.test(text.trim())) continue;       // already an each/when/contain/…
-                const hasMap = /\.map\s*\(/.test(text);
-                // A real ternary `a ? b : c`, excluding `?.` (optional chain) and
-                // `??` (nullish); paired with a following `:`.
-                const hasTernary = /[^?.]\?[^?.]/.test(text) && text.includes(':');
-                const hasLogical = /&&|\|\|/.test(text);
-                if (!hasMap && !hasTernary && !hasLogical) continue;
+                // An error only where the slot is seen to get the array: the template is in the .map( )'s own
+                // parentheses, and the call is the whole ${} or a whole branch of it (an array is true, so the left
+                // of a || too). A .map() elsewhere says nothing (`names.map(String).join(', ') || html`…``), and one
+                // that goes on (.join()), or that a call takes in, may be anything by then.
+                const open = own.findIndex((t, k) => t.v === '(' && own[k - 1]?.v === 'map' && own[k - 1].t === 'id' && member(k - 1));
+                let close = open;
+                for (let depth = 0; open >= 0 && close < own.length; close++) {
+                    if (own[close].v === '(' && own[close].t === 'p') depth++;
+                    else if (own[close].v === ')' && own[close].t === 'p' && --depth === 0) break;
+                }
+                const inMap = open >= 0 && first > open && first < close;
+                let outer = 0;
+                for (const t of own.slice(0, Math.max(open, 0))) if (t.t === 'p') outer += /^[([{]$/.test(t.v) ? 1 : /^[)\]}]$/.test(t.v) ? -1 : 0;
+                const reaches = inMap && outer === 0 && (close === own.length - 1 || /^(?::|\|\||\?\?)$/.test(own[close + 1]?.v));
+                const hasTernary = ps.has('?') && ps.has(':');
+                const hasLogical = ps.has('&&') || ps.has('||');
+                if (!inMap && !hasTernary && !hasLogical) continue;
                 const line = lineOf(expr.start);
-                if (hasMap) {
-                    report(line, 't8-list-control', 'error',
+                if (reaches || (inMap && !hasTernary && !hasLogical)) {
+                    report(line, 't8-list-control', reaches ? 'error' : 'warn',
                         'raw .map() returning html`` in a slot renders no keyed placeholders and '
                         + 'desyncs the DOM on updates - use each(items, item => html`…`)');
                 } else {
-                    report(line, 't8-list-control', 'warn',
-                        'a ternary/&&/|| returning html`` in a slot bypasses when()\'s stable '
-                        + 'placeholder - VDX convention is when(cond, html`…`[, html`…`])');
+                    // Which operator picks the template: the nearest one before it, not one in a
+                    // group that closed
+                    let k = first - 1;
+                    for (let depth = 0; k >= 0; k--) {
+                        const v = expr.tokens[k].t === 'p' ? expr.tokens[k].v : '';
+                        if (/^[)\]}]$/.test(v)) depth++;
+                        else if (/^[([{]$/.test(v)) depth = Math.max(0, depth - 1);
+                        else if (!depth && /^(?:&&|\|\||\?\??|:)$/.test(v) && !(v === ':' && /^[{,\]]$/.test(expr.tokens[k - (expr.tokens[k - 1]?.v === ']' ? 1 : 2)]?.v))) break;     // not a key's colon
+                    }
+                    report(line, 't8-list-control', 'warn', expr.tokens[k]?.v === '&&'
+                        ? '&& returning html`` in a slot prints its left side when that is 0 or NaN - '
+                            + 'use when(cond, () => html`…`)'
+                        : 'an inline ternary or || re-runs the whole template when state read in its '
+                            + 'branches changes; when(cond, () => html`…`, () => html`…`) re-runs only its slot');
                 }
             }
         }
@@ -1568,7 +1528,7 @@ export function lintTemplates(source, filePath, registry, options = {}) {
         // Their state (the isolated effect, the memo cache) belongs to the slot
         // they sit in, and a list item root is not a slot - toKeyedChild throws.
         // A string/untagged-template item is the same class of mistake: it has
-        // no compiled template, so it would render nothing.
+        // no compiled template, so toKeyedChild throws there too.
         if (on('t9-list-item') && masked()) {
             const maskedTpl = masked().slice(tpl.start, tpl.end);
             for (const call of maskedTpl.matchAll(/(?:^|[^.\w$])(each|memoEach)\s*\(/g)) {
@@ -1588,11 +1548,12 @@ export function lintTemplates(source, filePath, registry, options = {}) {
                     report(line, 't9-list-item', 'error',
                         `${call[1]}() item template returns ${badDirective[1]}() directly - it needs a `
                         + 'slot to own its state, which a list item root is not. Wrap it: '
-                        + 'item => html`<li>${' + badDirective[1] + '(...)}</li>`');
+                        + 'item => html`<li>${' + badDirective[1] + '(...)}</li>`'
+                        + (badDirective[1] === 'contain' ? ', and read nothing of the row inside it: it would keep the old one' : ''));
                 } else if (/^['"`]/.test(body.trim())) {
                     report(line, 't9-list-item', 'error',
                         `${call[1]}() item template returns a string, not an html\`\` template - `
-                        + 'it has no keyed placeholder and renders nothing. Wrap it: item => html`${value}`');
+                        + 'the list throws at render. Wrap it: item => html`${value}`');
                 }
             }
         }
@@ -1732,7 +1693,8 @@ export function isDefaultExcluded(relativePath) {
  * Run the template lint over directories. Registry is built over ALL files
  * (so cross-file tags resolve); template checks skip excluded paths.
  *
- * The returned array carries `filesScanned` and `filesChecked` as properties.
+ * The returned array carries `filesScanned`, `filesChecked` and `refusedUnchecked`
+ * (excluded files the tokenizer refused - a checked one gets a t0-scan issue) as properties.
  * An array keeps every existing consumer working - length, iteration and
  * JSON.stringify all ignore them - and the counts are what let a caller tell
  * "nothing is wrong" from "nothing was looked at".
@@ -1741,7 +1703,7 @@ export function runTemplateLint(dirs, options = {}) {
     const files = [];
     for (const dir of dirs) {
         for (const f of walkDir(dir)) {
-            files.push({ path: f, content: fs.readFileSync(f, 'utf-8'), root: dir });
+            files.push({ path: f, content: fs.readFileSync(f, 'utf-8'), notText: notUtf8(f), root: dir });
         }
     }
     const registry = buildRegistry(files);
@@ -1749,16 +1711,23 @@ export function runTemplateLint(dirs, options = {}) {
         fs.writeFileSync(options.emitRegistry, JSON.stringify(serializeRegistry(registry), null, 2) + '\n');
     }
     const results = [];
+    const refusedUnchecked = [];
     let checked = 0;
     for (const f of files) {
         const rel = path.relative(f.root, f.path);
-        if (!options.includeTests && isDefaultExcluded(rel)) continue;
+        if (!options.includeTests && isDefaultExcluded(rel)) {
+            // Not linted, but its components feed the registry the linted files are checked against
+            const scan = registry.scans.get(f.path);
+            if (scan && scan.error) refusedUnchecked.push({ file: f.path, relative: rel, message: scan.error.message || scan.error });
+            continue;
+        }
         checked++;
         const issues = lintTemplates(f.content, f.path, registry, options);
         if (issues.length > 0) results.push({ file: f.path, relative: rel, issues });
     }
     results.filesScanned = files.length;
     results.filesChecked = checked;
+    results.refusedUnchecked = refusedUnchecked;
     return results;
 }
 
@@ -1789,13 +1758,17 @@ function cliMain() {
         process.exit(1);
     }
     for (const d of dirs) {
-        if (!fs.existsSync(d)) {
+        if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) {
             console.error(`Error: directory not found: ${d}`);
             process.exit(1);
         }
     }
 
     const results = runTemplateLint(dirs, options);
+    for (const r of results.refusedUnchecked) {
+        console.error(`Warning: ${r.relative} could not be tokenized (${r.message}) - `
+            + 'it is excluded from the checks, but its components are missing from the registry');
+    }
 
     if (json) {
         console.log(JSON.stringify(results, null, 2));

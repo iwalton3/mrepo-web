@@ -1,4 +1,4 @@
-/*! VDX router v1.3.0 | MIT | https://vanilladx.dev | https://github.com/iwalton3/vdx-web */
+/*! VDX router v1.4.0 | MIT | https://vanilladx.dev | https://github.com/iwalton3/vdx-web */
 import{createStore,html,defineComponent}from'./framework.js';let _router=null;function shallowEqual(a,b){if (a===b) return true;if (!a||!b) return false;const keysA=Object.keys(a);const keysB=Object.keys(b);if (keysA.length!==keysB.length) return false;for (const key of keysA){if (a[key]!==b[key]) return false;}
 return true;}
 export function getRouter(){return _router;}
@@ -71,7 +71,9 @@ if (!shallowEqual(existingElement.query,query)){next.query=query;}
 if (typeof existingElement.setProps==='function'){if (next.params||next.query){existingElement.setProps(next);}}else{if (next.params) existingElement.params=next.params;if (next.query) existingElement.query=next.query;}}else{const element=document.createElement(component);element.params=params;element.query=query;this.outletElement.innerHTML='';this.outletElement.appendChild(element);}}
 url(path,query={}){const queryString=stringifyQuery(query);const fullPath=queryString?`${path}?${queryString}`:path;if (this.useHTML5){return this.base+fullPath;}else{return`#${fullPath}`;}}}
 function init(){defineComponent('router-link',{props:{to:'/'},methods:{handleClick(e){if (e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey){return;}
-if (_router&&_router.useHTML5){e.preventDefault();_router.navigate(this.props.to);}}},template(){const href=_router?_router.url(this.props.to):`#${this.props.to}`;return html` <a href="${href}" on-click="handleClick">${this.props.children}</a>`;}});if (customElements.get('router-outlet')){return;}
+if (_router&&_router.useHTML5){e.preventDefault();_router.navigate(this.props.to);}}},template(){const href=_router?_router.url(this.props.to):`#${this.props.to}`;return html`
+<a href="${href}" on-click="handleClick">${this.props.children}</a>
+`;}});if (customElements.get('router-outlet')){return;}
 class RouterOutlet extends HTMLElement{connectedCallback(){}}
 customElements.define('router-outlet',RouterOutlet);}
 init();export function enableRouting(outlet,routes,options={}){if (_router){console.warn('[Router] enableRouting() called again - merging routes into the '+'existing router and reattaching the outlet. Call getRouter().destroy() '+'first if you want a fresh router.');if (options.checkCapability) _router.checkCapability=options.checkCapability;if (options.onUnauthorized) _router.onUnauthorized=options.onUnauthorized;_router.addRoutes(routes);_router.setOutlet(outlet);return _router;}

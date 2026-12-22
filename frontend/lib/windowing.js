@@ -1,7 +1,7 @@
-/*! VDX windowing v1.3.0 | MIT | https://vanilladx.dev | https://github.com/iwalton3/vdx-web */
-import{reactive,flushSync,withoutTracking,createEffect}from'./framework.js';import{rafThrottle}from'./utils.js';function flushThen(fn,after){let first;try{flushSync(fn);}catch (e){first=e;}
-try{after();}catch (e){if (!first) throw e;setTimeout(()=>{throw e;});}
-if (first) throw first;}
+/*! VDX windowing v1.4.0 | MIT | https://vanilladx.dev | https://github.com/iwalton3/vdx-web */
+import{reactive,flushSync,withoutTracking,createEffect}from'./framework.js';import{rafThrottle}from'./utils.js';function flushThen(fn,after){let failed=false,first;try{flushSync(fn);}catch (e){failed=true;first=e;}
+try{after();}catch (e){if (!failed) throw e;setTimeout(()=>{throw e;});}
+if (failed) throw first;}
 function resolve(value,fallback){const v=typeof value==='function'?value():value;return (v===undefined||v===null||Number.isNaN(v))?fallback:v;}
 function findScrollableParent(el){let parent=el.parentElement;while (parent){const style=getComputedStyle(parent);const overflow=style.overflow+style.overflowY;if (overflow.includes('auto')||overflow.includes('scroll')){return parent;}
 parent=parent.parentElement;}
