@@ -92,8 +92,11 @@ const test = new TestHelper();
             // The page is already on a /share/ route, so the hash-only change may
             // not re-trigger the loader — force a full reload.
             await anonPage.reload({ waitUntil: 'networkidle2' });
-            await anonPage.waitForFunction(() => /invalid|expired|not found/i.test(document.body.textContent),
-                { timeout: 10000 });
+            // Asked again and again: the page navigates once more after the reload, and a waitForFunction
+            // that begins just before that never ends
+            const seen = () => anonPage.evaluate(() => /invalid|expired|not found/i.test(document.body.textContent)).catch(() => false);
+            for (const end = Date.now() + 10000; !await seen() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 100));
+            await test.assert(await seen(), 'the page says that the link is invalid');
             anonPage.off('pageerror', onErr);
             await test.assert(anonPage.__pageErrors.length === 0,
                 'invalid share link should not crash: ' + JSON.stringify(anonPage.__pageErrors));

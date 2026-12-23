@@ -140,7 +140,8 @@ export async function deleteSong(uuid) {
  * Returns null if song is not available offline
  */
 export async function getAudioUrl(uuid) {
-    const audioFile = await offlineDb.getAudioFile(uuid);
+    const audioFile = await offlineDb.getAudioFile(uuid)
+        .catch(e => console.error('Could not look for a downloaded copy:', e));
     if (!audioFile) {
         return null;
     }
