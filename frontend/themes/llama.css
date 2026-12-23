@@ -71,11 +71,21 @@
     padding: 0.5rem 0.625rem;
     font-size: 0.875rem;
     letter-spacing: 0.02em;
-    /* The title bar's gold grooves, covered where the name sits */
-    background: repeating-linear-gradient(#e0c270 0 1px, #6b5a2a 1px 2px, #3a3d59 2px 5px) center / 100% 10px no-repeat;
 }
-:root[data-theme="llama"] .brand .mi { background-color: #e0c270; }
-:root[data-theme="llama"] .brand-name { padding: 0 0.5rem; background: #454868; }
+:root[data-theme="llama"] .brand .mi { order: -1; background-color: #e0c270; }
+/* The title bar's gold grooves, run between the parts. Borders, because those always land on whole
+   pixels; gradient stripes do not on a scaled screen. */
+:root[data-theme="llama"] .brand::before, :root[data-theme="llama"] .brand::after, :root[data-theme="llama"] .queue-header::before, :root[data-theme="llama"] .queue-header::after {
+    content: '';
+    flex: 1;
+    height: 3px;
+    border: solid #e0c270;
+    border-width: 1px 0;
+    background: #26273c;
+}
+:root[data-theme="llama"] .queue-header::before { flex: 0 0 10px; }
+:root[data-theme="llama"] .queue-header::after { order: 1; }
+:root[data-theme="llama"] .queue-header .queue-actions { order: 2; }
 :root[data-theme="llama"] .nav-item { height: 34px; border-radius: 0; font-size: 0.8125rem; font-weight: 400; }
 :root[data-theme="llama"] .nav-item:hover { background: var(--surface-200); }
 :root[data-theme="llama"] .nav-item.active { background: #000; color: var(--lcd); box-shadow: var(--down); }
@@ -83,13 +93,11 @@
 :root[data-theme="llama"] .account { border-top: none; box-shadow: inset 0 1px 0 var(--steel-dark), inset 0 2px 0 var(--steel-light); }
 
 :root[data-theme="llama"] .queue-header {
-    background:
-        repeating-linear-gradient(#e0c270 0 1px, #6b5a2a 1px 2px, transparent 2px 5px) center / 100% 10px no-repeat,
-        linear-gradient(#565a82, #3c3f5c);
+    padding-left: 6px;
+    background: linear-gradient(#565a82, #3c3f5c);
     border-bottom: none;
     box-shadow: var(--up);
 }
-:root[data-theme="llama"] .queue-header :is(h3, .queue-actions) { padding: 0 0.5rem; background: #494c6f; }
 :root[data-theme="llama"] .queue-action-btn { height: 28px; border-radius: 0; font-weight: 400; }
 :root[data-theme="llama"] .queue-action-btn:hover:not(:disabled) { background: var(--steel); box-shadow: var(--up); }
 :root[data-theme="llama"] .queue-action-btn:active:not(:disabled) { box-shadow: var(--down); }
@@ -120,10 +128,11 @@
 :root[data-theme="llama"] :is(.sort-toggle, .select-toggle, .skip-filter) { border-radius: 0; box-shadow: var(--up); }
 :root[data-theme="llama"] :is(.tab, .view-toggle button).active { background: var(--steel); color: #fff; box-shadow: var(--up); border-radius: 0; }
 :root[data-theme="llama"] :is(.filter-input, .search-box, .dialog-input, select, .toggle-slider) { box-shadow: var(--down); }
-:root[data-theme="llama"] :is(.toggle-slider, .toggle-slider::before) { border-radius: 0; }
+:root[data-theme="llama"] .toggle-slider, :root[data-theme="llama"] .toggle-slider::before { border-radius: 0; }
 :root[data-theme="llama"] .toggle input:not(:checked) + .toggle-slider { background: #1b1c2b; }
 :root[data-theme="llama"] .toggle input:not(:checked) + .toggle-slider::before { background: var(--surface-400); }
-:root[data-theme="llama"] :is(.btn-primary, .btn-secondary, .btn-small, .btn-danger) { border-radius: 0; font-weight: 400; box-shadow: var(--up); }
+:root[data-theme="llama"] :is(.btn-primary, .btn-secondary, .btn-small, .btn-danger, .undo-btn, .redo-btn, .selection-btn) { border-radius: 0; font-weight: 400; box-shadow: var(--up); }
+:root[data-theme="llama"] .selection-btn:not(.danger) { background: var(--key); color: #1c2b36; box-shadow: var(--key-up); }
 
 /* ---- The player ---- */
 :root[data-theme="llama"] .player-bar:not(.plain) {
@@ -139,9 +148,7 @@
     align-self: stretch;
     gap: 12px;
     padding: 4px 10px;
-    background:
-        linear-gradient(rgba(255, 255, 255, 0.05) 50%, transparent 50%),
-        repeating-linear-gradient(#000 0 2px, #060a06 2px 3px);
+    background: #000;
     box-shadow: var(--down);
     color: var(--pa1);
 }
@@ -150,15 +157,15 @@
     /* A marquee, but only when the title is wider than its window */
     width: max-content;
     overflow: visible;
-    font: 16px/1.25 'mrepo Dot', Tahoma, sans-serif;
+    font: 16px/20px 'mrepo Pixel', Tahoma, sans-serif;
     color: var(--pa1);
-    animation: llama-marquee 9s linear infinite alternate;
+    transform: translateX(calc(var(--ticker) * min(0px, 100cqw - 100%)));
+    animation: ticker 9s linear infinite alternate;
+}
+@supports (width: round(1px, 1px)) {
+    :root[data-theme="llama"] :is(.title, .np-title) { transform: translateX(round(down, var(--ticker) * min(0px, 100cqw - 100%), 4px)); }
 }
 :root[data-theme="llama"] .mini-player .song-info:hover .title { text-decoration: none; }
-@keyframes llama-marquee {
-    0%, 20% { transform: none; }
-    80%, 100% { transform: translateX(min(0px, calc(100cqw - 100%))); }
-}
 :root[data-theme="llama"] :is(.artist, .np-artist) { font-size: 0.75rem; color: color-mix(in srgb, var(--pa1) 72%, #000); }
 :root[data-theme="llama"] player-readout { display: block; flex: none; }
 :root[data-theme="llama"] .readout { flex-direction: column; align-items: flex-start; gap: 5px; }
@@ -166,7 +173,6 @@
 :root[data-theme="llama"] .meter {
     width: 88px;
     height: 24px;
-    image-rendering: pixelated;
     --meter-low: #1fc41f;
     --meter-mid: #e8d420;
     --meter-high: #ff4a1c;
@@ -192,32 +198,47 @@
 }
 :root[data-theme="llama"] .player-bar .np-song .fav-btn { background: none; box-shadow: none; color: color-mix(in srgb, var(--pa1) 60%, #000); }
 :root[data-theme="llama"] .player-bar .np-song .fav-btn.active { color: var(--pa1); }
-:root[data-theme="llama"] .player-bar .mi-play { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M2 1h2v1h-2zM2 2h4v1h-4zM2 3h1v1h-1zM5 3h2v1h-2zM2 4h1v1h-1zM7 4h2v1h-2zM2 5h1v1h-1zM9 5h2v1h-2zM2 6h1v1h-1zM9 6h2v1h-2zM2 7h1v1h-1zM7 7h2v1h-2zM2 8h1v1h-1zM5 8h2v1h-2zM2 9h4v1h-4zM2 10h2v1h-2z'/%3E%3C/svg%3E"); }
-:root[data-theme="llama"] .player-bar .mi-pause { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M1 1h4v1h-4zM7 1h4v1h-4zM1 2h1v1h-1zM4 2h1v1h-1zM7 2h1v1h-1zM10 2h1v1h-1zM1 3h1v1h-1zM4 3h1v1h-1zM7 3h1v1h-1zM10 3h1v1h-1zM1 4h1v1h-1zM4 4h1v1h-1zM7 4h1v1h-1zM10 4h1v1h-1zM1 5h1v1h-1zM4 5h1v1h-1zM7 5h1v1h-1zM10 5h1v1h-1zM1 6h1v1h-1zM4 6h1v1h-1zM7 6h1v1h-1zM10 6h1v1h-1zM1 7h1v1h-1zM4 7h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM1 8h1v1h-1zM4 8h1v1h-1zM7 8h1v1h-1zM10 8h1v1h-1zM1 9h1v1h-1zM4 9h1v1h-1zM7 9h1v1h-1zM10 9h1v1h-1zM1 10h4v1h-4zM7 10h4v1h-4z'/%3E%3C/svg%3E"); }
-:root[data-theme="llama"] .player-bar .mi-prev { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M1 1h2v1h-2zM9 1h2v1h-2zM1 2h2v1h-2zM7 2h3v1h-3zM1 3h2v1h-2zM5 3h2v1h-2zM9 3h1v1h-1zM1 4h4v1h-4zM9 4h1v1h-1zM1 5h2v1h-2zM9 5h1v1h-1zM1 6h2v1h-2zM9 6h1v1h-1zM1 7h4v1h-4zM9 7h1v1h-1zM1 8h2v1h-2zM5 8h2v1h-2zM9 8h1v1h-1zM1 9h2v1h-2zM7 9h3v1h-3zM1 10h2v1h-2zM9 10h2v1h-2z'/%3E%3C/svg%3E"); }
-:root[data-theme="llama"] .player-bar .mi-next { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M1 1h2v1h-2zM9 1h2v1h-2zM2 2h3v1h-3zM9 2h2v1h-2zM2 3h1v1h-1zM5 3h2v1h-2zM9 3h2v1h-2zM2 4h1v1h-1zM7 4h4v1h-4zM2 5h1v1h-1zM9 5h2v1h-2zM2 6h1v1h-1zM9 6h2v1h-2zM2 7h1v1h-1zM7 7h4v1h-4zM2 8h1v1h-1zM5 8h2v1h-2zM9 8h2v1h-2zM2 9h3v1h-3zM9 9h2v1h-2zM1 10h2v1h-2zM9 10h2v1h-2z'/%3E%3C/svg%3E"); }
+:root[data-theme="llama"] .player-bar .mi-play { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='M4 2.8v10.4L13 8z'/%3E%3C/svg%3E"); }
+:root[data-theme="llama"] .player-bar .mi-pause { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='M2 3h4v10H2zM10 3h4v10h-4z'/%3E%3C/svg%3E"); }
+:root[data-theme="llama"] .player-bar .mi-prev { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='M2 2v12M14 3.6v8.8L6.5 8z'/%3E%3C/svg%3E"); }
+:root[data-theme="llama"] .player-bar .mi-next { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='M14 2v12M2 3.6v8.8L9.5 8z'/%3E%3C/svg%3E"); }
+:root[data-theme="llama"] .player-bar :is(.mi-play, .mi-pause, .mi-prev, .mi-next) { width: 16px; height: 16px; }
 :root[data-theme="llama"] .player-bar .play-btn, :root[data-theme="llama"] .player-bar .play-btn:hover { background: var(--key); color: #1c2b36; filter: none; }
-:root[data-theme="llama"] .player-bar .time { font: 16px/1 'mrepo Dot', monospace; color: #dfe2ff; }
+:root[data-theme="llama"] .player-bar .time { font: 16px/1 'mrepo Pixel', monospace; color: #dfe2ff; }
 :root[data-theme="llama"] :is(.progress-track, .seek-slider) { height: 10px; border-radius: 0; background-color: #15162a; box-shadow: var(--down); }
-:root[data-theme="llama"] .seek-slider::-webkit-slider-thumb { width: 28px; height: 12px; border-radius: 0; background: linear-gradient(90deg, #d9b659 0 45%, #6b5a2a 45% 55%, #d9b659 55%); box-shadow: var(--up); }
+:root[data-theme="llama"] .seek-slider::-webkit-slider-thumb { width: 28px; height: 12px; border-radius: 0; background: linear-gradient(90deg, #d9b659 0 13px, #6b5a2a 13px 15px, #d9b659 15px); box-shadow: var(--up); }
 :root[data-theme="llama"] .seek-slider::-moz-range-thumb { width: 28px; height: 12px; border: none; border-radius: 0; background: #d9b659; }
+:root[data-theme="llama"] .player-bar .volume-slider {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 6px;
+    border-radius: 0;
+    background: linear-gradient(#e0912f, #e0912f) 0 0 / calc(var(--vol, 1) * 100%) 100% no-repeat #15162a;
+    box-shadow: var(--down);
+}
+:root[data-theme="llama"] .player-bar .volume-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 0; background: var(--key); box-shadow: var(--key-up); transform: none; }
+:root[data-theme="llama"] .player-bar .volume-slider::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 0; background: #c0ccd4; }
 
 @media (min-width: 768px) {
     :root[data-theme="llama"] .player-bar { grid-template-columns: minmax(0, 1.35fr) minmax(0, 420px) minmax(0, 0.8fr); column-gap: 1rem; }
-    :root[data-theme="llama"] .player-bar .ctrl-btn { width: 38px; height: 30px; }
-    :root[data-theme="llama"] .player-bar:not(.plain) .play-btn { width: 50px; height: 34px; }
+    :root[data-theme="llama"] .player-bar .ctrl-btn { width: 38px; height: 32px; }
+    :root[data-theme="llama"] .player-bar:not(.plain) .play-btn { width: 50px; height: 32px; }
     :root[data-theme="llama"] .player-bar .fav-btn { width: 30px; }
     :root[data-theme="llama"] .player-bar .controls-left { margin-right: 84px; }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
     :root[data-theme="llama"] .player-bar { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto; }
-    :root[data-theme="llama"] .readout-time { font-size: 16px; }
-    :root[data-theme="llama"] .meter { width: 54px; }
+    :root[data-theme="llama"] .readout-time { font: 16px/1 'mrepo Pixel', monospace; }
+    :root[data-theme="llama"] .meter { width: 56px; }
+    :root[data-theme="llama"] .brand::before, :root[data-theme="llama"] .brand::after { display: none; }
 }
 @media (max-width: 767px) {
+    :root[data-theme="llama"] .bottom-bar :is(.mi-play, .mi-pause, .mi-prev, .mi-next) { width: 20px; height: 20px; }
     :root[data-theme="llama"] :is(.mini-player .song-info, .np-song) { padding: 5px 8px; }
-    :root[data-theme="llama"] .mini-player .readout-time { font-size: 16px; }
-    :root[data-theme="llama"] .mini-player .meter { height: 14px; width: 52px; }
+    :root[data-theme="llama"] .mini-player .readout-time { font: 16px/1 'mrepo Pixel', monospace; }
+    :root[data-theme="llama"] .mini-player .meter { height: 16px; width: 52px; }
+    :root[data-theme="llama"] .bottom-bar.player-bar:not(.plain) .play-btn { width: 60px; height: 44px; }
+    :root[data-theme="llama"] .mini-player .controls .ctrl-btn, :root[data-theme="llama"] .mini-player.player-bar:not(.plain) .play-btn { width: 42px; height: 42px; }
     :root[data-theme="llama"] .mini-player .progress-track { height: 3px; box-shadow: none; background: transparent; }
     :root[data-theme="llama"] .tabbar { background: linear-gradient(#53567c, #3a3d59); border-top: none; box-shadow: var(--up); }
     :root[data-theme="llama"] .tab-item.active { background: #000; color: var(--lcd); box-shadow: var(--down); }

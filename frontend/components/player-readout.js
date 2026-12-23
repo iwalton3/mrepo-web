@@ -134,8 +134,16 @@ export class PlayerReadout extends Component {
 
     _drawSpectrum(canvas, dt) {
         const ctx = this._prepare(canvas);
-        const { w, h, low, mid, high, peak, cell, bar, gap } = this._look;
+        const { low, mid, high, peak, cell, dpr } = this._look;
+        // In device pixels, each size rounded once: rounding positions instead would make neighbours
+        // differ, and not rounding smears every edge on a screen scaled to 125%
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        const w = canvas.width, h = canvas.height;
+        const px = (size) => Math.max(1, Math.round(size * dpr));
+        const bar = px(this._look.bar), gap = px(this._look.gap), line = px(cell ? 1 : 1.5);
+        const lit = px(cell), pitch = lit + px(1);
         const count = Math.max(1, Math.floor((w + gap) / (bar + gap)));
+        const left = (w - count * (bar + gap) + gap) >> 1;
         const bands = this._tap.spectrum(count);
         let moving = false;
 
@@ -147,28 +155,28 @@ export class PlayerReadout extends Component {
             this._levels[i] = { v, peak: top, hold };
             if (top > 0.01) moving = true;
 
-            const x = i * (bar + gap);
+            const x = left + i * (bar + gap);
             if (cell) {
-                const cells = Math.floor(h / (cell + 1));
+                const cells = Math.floor(h / pitch);
                 for (let c = 0; c < Math.round(v * cells); c++) {
                     const at = c / cells;
                     ctx.fillStyle = at > 0.8 ? high : at > 0.5 ? mid : low;
-                    ctx.fillRect(x, h - (c + 1) * (cell + 1), bar, cell);
+                    ctx.fillRect(x, h - (c + 1) * pitch, bar, lit);
                 }
                 const p = Math.round(top * cells);
                 if (p > 0) {
                     ctx.fillStyle = peak;
-                    ctx.fillRect(x, h - p * (cell + 1), bar, 1);
+                    ctx.fillRect(x, h - p * pitch, bar, line);
                 }
             } else {
-                const height = v * h;
+                const height = Math.round(v * h);
                 const fill = ctx.createLinearGradient(0, h, 0, 0);
                 fill.addColorStop(0, low);
                 fill.addColorStop(1, high);
                 ctx.fillStyle = fill;
                 ctx.fillRect(x, h - height, bar, height);
                 ctx.fillStyle = peak;
-                if (top > 0.01) ctx.fillRect(x, Math.max(0, h - top * h - 1.5), bar, 1.5);
+                if (top > 0.01) ctx.fillRect(x, Math.max(0, Math.round(h - top * h) - line), bar, line);
             }
         }
         return moving;

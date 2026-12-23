@@ -4,6 +4,7 @@
  */
 :root[data-theme="gel"] {
     color-scheme: light;
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23405060' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E");
     --gloss: linear-gradient(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.35) 48%, rgba(255, 255, 255, 0.05) 50%, rgba(255, 255, 255, 0.25));
 
     --primary-100: #0b3f70;
@@ -195,9 +196,10 @@
 
 @media (min-width: 768px) {
     :root[data-theme="gel"] .player-bar:not(.plain) .play-btn { width: 52px; height: 52px; font-size: 1.25rem; }
-    :root[data-theme="gel"] .player-bar { grid-template-rows: 52px 22px; }
+    :root[data-theme="gel"] .player-bar { grid-template-rows: 52px 22px; grid-template-columns: minmax(0, 1.35fr) minmax(0, 420px) minmax(0, 0.9fr); }
 }
 @media (max-width: 767px) {
     :root[data-theme="gel"] .mini-player .progress-track { background-color: transparent; box-shadow: none; height: 3px; }
     :root[data-theme="gel"] .mini-player .meter { width: 48px; height: 28px; }
+    :root[data-theme="gel"] .mini-player .controls { gap: 6px; }
 }

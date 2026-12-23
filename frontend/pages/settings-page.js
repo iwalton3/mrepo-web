@@ -1110,6 +1110,7 @@ export class SettingsPage extends Component {
             gap: 1rem;
             padding: 0.75rem 0;
             background: var(--shell-bg);
+            box-shadow: 0 6px 0 2px var(--shell-bg);  /* cards draw their outline outside themselves */
         }
 
         .save-status {
@@ -1327,12 +1328,12 @@ export class SettingsPage extends Component {
 
         .swatch-llama { background: linear-gradient(#5a5d80, #35374f); }
         .swatch-llama .swatch-screen { background: #000; color: #2bf52b; box-shadow: inset 1px 1px 0 #1b1c2b, inset -1px -1px 0 #8386ad; }
-        .swatch-llama b { font-family: 'mrepo Dot', monospace; }
+        .swatch-llama b { font-family: 'mrepo Pixel', monospace; }
         .swatch-llama .swatch-play { border-radius: 0; height: 26px; background: linear-gradient(#cdd8df, #b3c1ca); color: #1c2b36; box-shadow: inset 1px 1px 0 #f4f8fa, inset -1px -1px 0 #55636e; }
 
         .swatch-alloy { background: linear-gradient(#f7f8fa, #dfe2e8 30%, #b9bfca); }
-        .swatch-alloy .swatch-screen { background: radial-gradient(rgba(8, 20, 66, 0.42) 0.8px, transparent 1px) 0 0 / 3px 3px, linear-gradient(#7d9fdc, #3f6cb8 14%, #21468c); color: #f4f7ff; border-radius: 7px; box-shadow: inset 0 0 0 2px #0f1c42; }
-        .swatch-alloy b { font-family: 'mrepo Dot', monospace; }
+        .swatch-alloy .swatch-screen { background: radial-gradient(circle, rgba(8, 20, 66, 0.5) 0.9px, transparent 1.1px) 0 0 / 4px 4px, linear-gradient(#7d9fdc, #3f6cb8 14%, #21468c); color: #f4f7ff; border-radius: 7px; box-shadow: inset 0 0 0 2px #0f1c42; }
+        .swatch-alloy b { font-family: 'mrepo Pixel', monospace; }
         .swatch-alloy .swatch-play { background: radial-gradient(circle at 50% 28%, #fff 30%, #dcdfe6 72%, #b4bac6); color: #2456c4; border: 2px solid #1d2331; box-shadow: 0 0 0 3px #7c8494; }
 
         .swatch-obsidian { background: linear-gradient(#6a7390, #3d4459 48%, #0c0e14 50%, #14171f); color: #fff; }
@@ -1345,7 +1346,7 @@ export class SettingsPage extends Component {
 
         .swatch-hifi { background: linear-gradient(90deg, #5b3418 0 8px, transparent 8px calc(100% - 8px), #5b3418 calc(100% - 8px)), linear-gradient(#d8d4c9, #a9a498); padding: 0 18px; }
         .swatch-hifi .swatch-screen { background: #150e08; color: #ffb347; border-radius: 3px; box-shadow: inset 0 2px 4px #000; }
-        .swatch-hifi b { font-family: 'mrepo Dot', monospace; }
+        .swatch-hifi b { font-family: 'mrepo Pixel', monospace; }
         .swatch-hifi .swatch-play { background: conic-gradient(#f4f2ec, #99948a, #f4f2ec, #99948a, #f4f2ec); color: #2a2420; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5); }
 
         .swatch-pocket { background: linear-gradient(#fdfefd, #dfe3e0); }

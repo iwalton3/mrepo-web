@@ -98,7 +98,7 @@
 :root[data-theme="obsidian"] .mini-player .song-info:has(.live) { gap: 14px; }
 :root[data-theme="obsidian"] .readout-time { display: none; }
 /* The bars everyone remembers */
-:root[data-theme="obsidian"] .meter { width: 104px; height: 46px; border: 1px solid #6b738c; background: #000; --meter-low: #9be80c; --meter-high: #9be80c; --meter-peak: #ffffff; --meter-cell: 0; --meter-bar: 5; --meter-gap: 1; }
+:root[data-theme="obsidian"] .meter { width: 104px; height: 44px; border: 1px solid #6b738c; background: #000; --meter-low: #9be80c; --meter-high: #9be80c; --meter-peak: #ffffff; --meter-cell: 0; --meter-bar: 5; --meter-gap: 1; }
 
 /* A thin outlined capsule; inside it two steel wings, tucked under the orb */
 :root[data-theme="obsidian"] :is(.controls, .controls-center) {
@@ -145,6 +145,16 @@
 :root[data-theme="obsidian"] :is(.progress-track, .seek-slider) { height: 5px; border-radius: 1px; background-color: #05060a; box-shadow: 0 0 0 1px #3f465c; }
 :root[data-theme="obsidian"] .seek-slider::-webkit-slider-thumb { width: 26px; height: 14px; border-radius: 7px; background: radial-gradient(70% 45% at 50% 100%, var(--orb-glow), transparent), linear-gradient(#ccd6ff, #7d92e6 46%, var(--orb-deep) 50%); box-shadow: 0 0 0 1px #0a0c12; }
 :root[data-theme="obsidian"] .seek-slider::-moz-range-thumb { width: 26px; height: 14px; border: none; border-radius: 7px; background: linear-gradient(#ccd6ff, #7d92e6 46%, #0b2fb5 50%); }
+:root[data-theme="obsidian"] .player-bar .volume-slider {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 5px;
+    border-radius: 1px;
+    background: linear-gradient(#6f9bff, #6f9bff) 0 0 / calc(var(--vol, 1) * 100%) 100% no-repeat #05060a;
+    box-shadow: 0 0 0 1px #3f465c;
+}
+:root[data-theme="obsidian"] .player-bar .volume-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(70% 45% at 50% 100%, var(--orb-glow), transparent), linear-gradient(#ccd6ff, #7d92e6 46%, var(--orb-deep) 50%); box-shadow: 0 0 0 1px #0a0c12; }
+:root[data-theme="obsidian"] .player-bar .volume-slider::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: linear-gradient(#ccd6ff, #7d92e6 46%, #0b2fb5 50%); }
 
 @media (min-width: 768px) {
     :root[data-theme="obsidian"] .player-bar { grid-template: "song controls tools" 52px "song progress tools" 20px / minmax(0, 1.25fr) minmax(0, 420px) minmax(0, 0.9fr); }
@@ -157,7 +167,9 @@
 }
 @media (max-width: 767px) {
     :root[data-theme="obsidian"] .mini-player .progress-track { height: 2px; background-color: transparent; box-shadow: none; }
-    :root[data-theme="obsidian"] .mini-player .meter { width: 60px; height: 34px; }
+    :root[data-theme="obsidian"] .mini-player .meter { width: 60px; height: 32px; }
+    /* The bar is three rows here: cut to black under the seek row, not through it */
+    :root[data-theme="obsidian"] .bottom-bar.player-bar { background: linear-gradient(#6a7390, #3d4459 57%, #0c0e14 58%, #14171f); }
     :root[data-theme="obsidian"] .bottom-bar .controls-center { height: 58px; border-radius: 29px; padding: 0 18px; }
     :root[data-theme="obsidian"] .player-bar .bottom-bar .controls-center .ctrl-btn:not(.play-btn), :root[data-theme="obsidian"] .bottom-bar .controls-center .ctrl-btn:not(.play-btn) { height: 38px; }
     :root[data-theme="obsidian"] .mini-player .controls { padding: 0 12px 0 6px; }

@@ -6,7 +6,8 @@
 dot.woff    "mrepo Dot"    monospaced, one round dot per pixel: LCD and fluorescent readouts
 pixel.woff  "mrepo Pixel"  proportional, solid pixels: handheld-screen text
 
-Sizes that land on whole pixels are multiples of 8px. Characters outside the table (Japanese,
+Sizes that land on whole pixels are multiples of 8px. Dots need 3px each to read as dots, so below
+24px use the solid one; its digits are all one width, for clocks. Characters outside the table (Japanese,
 Cyrillic...) come from the next font in the stack.
 """
 import pathlib
@@ -84,10 +85,35 @@ def dot(pen, x, y, r):
     pen.closePath()
 
 
-def box(pen, c, r):
-    x, y = c * UNIT, r * UNIT
-    pen.moveTo((x, y)); pen.lineTo((x, y + UNIT)); pen.lineTo((x + UNIT, y + UNIT)); pen.lineTo((x + UNIT, y))
-    pen.closePath()
+def solid(pen, px):
+    """The outline around a set of pixels. One box per pixel would show hairline seams at sizes
+    where a pixel is not a whole number of screen pixels."""
+    edges = {}
+    for c, r in px:
+        for a, b, beyond in (((c, r), (c, r + 1), (c - 1, r)), ((c, r + 1), (c + 1, r + 1), (c, r + 1)),
+                             ((c + 1, r + 1), (c + 1, r), (c + 1, r)), ((c + 1, r), (c, r), (c, r - 1))):
+            if beyond not in px:
+                edges.setdefault(a, []).append(b)
+    while edges:
+        start = at = min(edges)
+        loop, way = [], None
+        while True:
+            # Where two pixels only touch at a corner, turn right: keeps them separate outlines
+            ways = edges[at]
+            nxt = next((b for b in ways if way and (b[0] - at[0], b[1] - at[1]) == (way[1], -way[0])), ways[0])
+            ways.remove(nxt)
+            if not ways:
+                del edges[at]
+            step = (nxt[0] - at[0], nxt[1] - at[1])
+            if step != way:
+                loop.append(at)
+            at, way = nxt, step
+            if at == start:
+                break
+        pen.moveTo((loop[0][0] * UNIT, loop[0][1] * UNIT))
+        for x, y in loop[1:]:
+            pen.lineTo((x * UNIT, y * UNIT))
+        pen.closePath()
 
 
 def build(family, out, mono):
@@ -97,15 +123,16 @@ def build(family, out, mono):
     for ch, px in sorted(chars.items()):
         name = f'uni{ord(ch):04X}'
         left = min((c for c, _ in px), default=0)
-        width = 6 if mono else (max(c for c, _ in px) - left + 2 if px else 4)
-        if not mono:
+        tabular = mono or ch.isdigit()
+        width = 6 if tabular else (max(c for c, _ in px) - left + 2 if px else 4)
+        if not tabular:
             px = {(c - left, r) for c, r in px}
         pen = TTGlyphPen(None)
-        for c, r in sorted(px):
-            if mono:
+        if mono:
+            for c, r in sorted(px):
                 dot(pen, (c + 0.5) * UNIT, (r + 0.5) * UNIT, UNIT * 0.45)
-            else:
-                box(pen, c, r)
+        else:
+            solid(pen, px)
         order.append(name)
         cmap[ord(ch)] = name
         glyphs[name] = pen.glyph()

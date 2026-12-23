@@ -1997,7 +1997,7 @@ export class BrowsePage extends Component {
                                                 disabled="${this.state.addingToPlaylist}">
                                             <i class="mi mi-playlist"></i>
                                             <span class="playlist-name">${playlist.name}</span>
-                                            <span class="playlist-count">${playlist.song_count} songs</span>
+                                            <span class="playlist-count">${playlist.song_count} ${playlist.song_count === 1 ? 'song' : 'songs'}</span>
                                         </button>
                                     `)}
                                 </div>

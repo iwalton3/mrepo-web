@@ -436,7 +436,7 @@ export class PlaylistsPage extends Component {
         const originalCount = playlist?.song_count || 0;
 
         if (!isOffline) {
-            return `${availableCount} songs`;
+            return `${availableCount} ${availableCount === 1 ? 'song' : 'songs'}`;
         }
 
         // In offline mode, show availability info
@@ -445,7 +445,7 @@ export class PlaylistsPage extends Component {
         } else if (availableCount > 0 && originalCount > availableCount) {
             return `${availableCount}/${originalCount} songs available offline`;
         } else if (availableCount > 0) {
-            return `${availableCount} songs`;
+            return `${availableCount} ${availableCount === 1 ? 'song' : 'songs'}`;
         }
         return 'No songs';
     }
@@ -1453,7 +1453,7 @@ export class PlaylistsPage extends Component {
                                                 <div class="playlist-info">
                                                     <div class="playlist-name">${playlist.name}</div>
                                                     <div class="playlist-meta">
-                                                        ${playlist.song_count} songs
+                                                        ${playlist.song_count} ${playlist.song_count === 1 ? 'song' : 'songs'}
                                                         ${playlist.is_public ? ' • Public' : ''}
                                                     </div>
                                                 </div>
@@ -1493,7 +1493,7 @@ export class PlaylistsPage extends Component {
                                             <div class="playlist-info">
                                                 <div class="playlist-name">${playlist.name}</div>
                                                 <div class="playlist-meta">
-                                                    ${playlist.song_count} songs • by ${playlist.user_id}
+                                                    ${playlist.song_count} ${playlist.song_count === 1 ? 'song' : 'songs'} • by ${playlist.user_id}
                                                 </div>
                                             </div>
                                             <div class="playlist-actions" on-click="${(e) => e.stopPropagation()}">

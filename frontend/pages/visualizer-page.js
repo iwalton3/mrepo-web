@@ -1308,8 +1308,8 @@ export class VisualizerPage extends Component {
         }
 
         .toolbar-btn:hover {
-            background: rgba(255, 255, 255, 0.12);
-            color: #fff;
+            background: var(--surface-200);
+            color: var(--text-primary);
         }
 
         .ctrl-btn {
@@ -1327,8 +1327,8 @@ export class VisualizerPage extends Component {
         }
 
         .ctrl-btn:hover {
-            background: rgba(255, 255, 255, 0.12);
-            color: #fff;
+            background: var(--surface-200);
+            color: var(--text-primary);
         }
 
         .ctrl-btn.play-btn {
@@ -1343,7 +1343,7 @@ export class VisualizerPage extends Component {
         }
 
         .preset-name {
-            color: #888;
+            color: var(--text-secondary);
             font-size: 0.75rem;
             white-space: nowrap;
             overflow: hidden;
@@ -1359,16 +1359,16 @@ export class VisualizerPage extends Component {
         }
 
         .song-title {
-            color: #fff;
+            color: var(--text-primary);
             font-size: 0.875rem;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            max-width: 200px;
+            max-width: min(280px, 26vw);
         }
 
         .song-time {
-            color: #888;
+            color: var(--text-secondary);
             font-size: 0.75rem;
         }
 

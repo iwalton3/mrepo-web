@@ -74,28 +74,26 @@
     border-right: 1px solid var(--line);
 }
 :root[data-theme="alloy"] .brand, :root[data-theme="alloy"] .queue-header {
-    /* Rules run in from both edges and stop at the lettering */
-    background:
-        linear-gradient(transparent 1px, #dfe6fa 1px 3px, transparent 3px) center / calc(100% - 20px) 5px no-repeat,
-        var(--titlebar);
+    background: var(--titlebar);
     color: #fff;
 }
+/* The pale rule either side of the lettering */
+:root[data-theme="alloy"] .brand::before, :root[data-theme="alloy"] .brand::after, :root[data-theme="alloy"] .queue-header::after { content: ''; flex: 1; height: 2px; background: #dfe6fa; }
+:root[data-theme="alloy"] .queue-header::after { order: 1; }
+:root[data-theme="alloy"] .queue-header .queue-actions { order: 2; }
 :root[data-theme="alloy"] .brand { margin: 0 0 0.75rem; padding: 0.5rem 0.75rem; justify-content: center; font-size: 0.9375rem; border-bottom: 1px solid #0b1430; }
 :root[data-theme="alloy"] .brand .mi { display: none; }
-:root[data-theme="alloy"] .brand-name { padding: 0 0.625rem; background: #2c4078; text-transform: uppercase; letter-spacing: 0.04em; color: #dfe6fa; }
+:root[data-theme="alloy"] .brand-name { text-transform: uppercase; letter-spacing: 0.04em; color: #dfe6fa; }
 :root[data-theme="alloy"] .nav-item { height: 32px; margin-bottom: 3px; border-radius: 16px; font-weight: 400; font-size: 0.875rem; }
 :root[data-theme="alloy"] .nav-item:hover { background: #ffffff; }
 :root[data-theme="alloy"] .nav-item.active {
     --c-blue: #fff; --c-teal: #fff; --c-green: #fff; --c-amber: #fff; --c-orange: #fff; --c-violet: #fff; --c-pink: #fff;
     color: #fff;
-    background: radial-gradient(rgba(8, 20, 66, 0.4) 0.8px, transparent 1px) 0 0 / 3px 3px, linear-gradient(#4a74c4, #274c96 50%, #1c3a7c);
+    background: radial-gradient(circle, rgba(8, 20, 66, 0.4) 0.9px, transparent 1.1px) 0 0 / 4px 4px, linear-gradient(#4a74c4, #274c96 50%, #1c3a7c);
     box-shadow: inset 0 0 0 1px #0f2050, inset 0 2px 3px rgba(5, 12, 40, 0.6), 0 1px 0 #fff;
 }
 :root[data-theme="alloy"] .account { border-top-color: #9aa2b0; }
 :root[data-theme="alloy"] .queue-header { border-bottom: 1px solid #0b1430; --text-primary: #fff; --text-secondary: #dfe6fa; --text-muted: #b7c5ea; }
-:root[data-theme="alloy"] .queue-header :is(h3, .queue-actions) { padding: 0 0.625rem; background: #2c4078; }
-:root[data-theme="alloy"] .queue-header h3 { margin-left: -6px; }
-:root[data-theme="alloy"] .queue-header .queue-actions { margin-right: -4px; }
 :root[data-theme="alloy"] .queue-action-btn { height: 28px; border-radius: 14px; font-weight: 400; }
 
 /* ---- Lists ---- */
@@ -140,14 +138,14 @@
     display: grid;
     grid-template: "time artist meter" 1fr "title title title" 24px / auto minmax(0, 1fr) auto;
     align-items: center;
-    column-gap: 12px;
+    gap: 0 12px;
     width: 100%;
     padding: 0 12px;
     container-type: inline-size;
     overflow: hidden;
     border-radius: 9px;
     background:
-        radial-gradient(rgba(8, 20, 66, 0.42) 0.8px, transparent 1px) 0 0 / 3px 3px,
+        radial-gradient(circle, rgba(8, 20, 66, 0.5) 0.9px, transparent 1.1px) 0 0 / 4px 4px,
         linear-gradient(transparent calc(100% - 24px), rgba(8, 20, 66, 0.55) 0),
         linear-gradient(#7d9fdc, #3f6cb8 14%, #2c559f 60%, #21468c);
     box-shadow: inset 0 0 0 2px #0f1c42, inset 0 3px 5px rgba(5, 12, 40, 0.7), 0 0 0 1px #8b93a3, 0 1px 0 2px #fff;
@@ -159,23 +157,23 @@
     justify-self: start;
     width: max-content;
     overflow: visible;
-    font: 16px/24px 'mrepo Dot', Tahoma, sans-serif;
+    font: 16px/24px 'mrepo Pixel', Tahoma, sans-serif;
     text-transform: uppercase;
     color: var(--pa1);
-    animation: alloy-ticker 10s linear infinite alternate;
+    transform: translateX(calc(var(--ticker) * min(0px, 100cqw - 100%)));
+    animation: ticker 10s linear infinite alternate;
+}
+@supports (width: round(1px, 1px)) {
+    :root[data-theme="alloy"] :is(.title, .np-title) { transform: translateX(round(down, var(--ticker) * min(0px, 100cqw - 100%), 4px)); }
 }
 :root[data-theme="alloy"] .mini-player .song-info:hover .title { text-decoration: none; }
-@keyframes alloy-ticker {
-    0%, 20% { transform: none; }
-    80%, 100% { transform: translateX(min(0px, calc(100cqw - 100% - 1px))); }
-}
 :root[data-theme="alloy"] :is(.artist, .np-artist) { grid-area: artist; margin: 0; font-size: 0.75rem; color: color-mix(in srgb, var(--pa1) 95%, #2c559f); }
 :root[data-theme="alloy"] .np-song .fav-btn { grid-area: fav; margin-right: -6px; }
 :root[data-theme="alloy"] .readout-time { grid-area: time; font: 24px/1 'mrepo Dot', monospace; color: var(--pa1); }
 :root[data-theme="alloy"] .meter {
     grid-area: meter;
     width: 96px;
-    height: 30px;
+    height: 28px;
     padding: 0;
     --meter-low: #f4f7ff;
     --meter-mid: #f4f7ff;
@@ -215,16 +213,26 @@
 
 /* A line, not a groove; the thumb is an outlined pill */
 :root[data-theme="alloy"] :is(.progress-track, .seek-slider) { height: 5px; border-radius: 0; background-color: #aeb5c1; border: solid var(--line); border-width: 1px 0 1px; overflow: visible; }
-:root[data-theme="alloy"] .player-bar .progress-fill { background: linear-gradient(#9dbaf5 40%, #2f5ab8 40%); }
-:root[data-theme="alloy"] .seek-slider { background-image: linear-gradient(#9dbaf5 40%, #2f5ab8 40%); }
+:root[data-theme="alloy"] .player-bar .progress-fill { background: linear-gradient(#9dbaf5 1px, #2f5ab8 1px); }
+:root[data-theme="alloy"] .seek-slider { background-image: linear-gradient(#9dbaf5 1px, #2f5ab8 1px); }
 :root[data-theme="alloy"] .seek-slider::-webkit-slider-thumb { width: 34px; height: 14px; border: 2px solid var(--line); border-radius: 7px; background: linear-gradient(#fff, #d3d7df); }
 :root[data-theme="alloy"] .seek-slider::-moz-range-thumb { width: 30px; height: 10px; border: 2px solid var(--line); border-radius: 7px; background: #eceef2; }
-:root[data-theme="alloy"] .player-bar .volume-slider { accent-color: #2f5ab8; }
+:root[data-theme="alloy"] .player-bar .volume-slider {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 5px;
+    border: solid var(--line);
+    border-width: 1px 0;
+    border-radius: 0;
+    background: linear-gradient(#9dbaf5 1px, #2f5ab8 1px) 0 0 / calc(var(--vol, 1) * 100%) 100% no-repeat #aeb5c1;
+}
+:root[data-theme="alloy"] .player-bar .volume-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 14px; border: 2px solid var(--line); border-radius: 7px; background: linear-gradient(#fff, #d3d7df); transform: none; }
+:root[data-theme="alloy"] .player-bar .volume-slider::-moz-range-thumb { width: 20px; height: 10px; border: 2px solid var(--line); border-radius: 7px; background: #eceef2; }
 
 @media (min-width: 768px) {
     :root[data-theme="alloy"] .player-bar { grid-template: "song controls tools" 46px "song progress tools" 22px / minmax(0, 1.5fr) minmax(0, 400px) minmax(0, 0.8fr); }
     :root[data-theme="alloy"] .mini-player.player-bar { grid-template-areas: "song controls volume" "song progress volume"; }
-    :root[data-theme="alloy"] .player-bar .controls-left { margin-right: 76px; }
+    :root[data-theme="alloy"] .player-bar .controls-left { margin-right: 80px; }
     :root[data-theme="alloy"] .player-bar .controls-right { gap: 8px; }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
@@ -232,20 +240,19 @@
     :root[data-theme="alloy"] .meter { width: 60px; }
     :root[data-theme="alloy"] .brand-name { display: none; }
     :root[data-theme="alloy"] .brand .mi { display: block; color: #dfe6fa; }
-    :root[data-theme="alloy"] .brand { background: var(--titlebar); }
+    :root[data-theme="alloy"] .brand::before, :root[data-theme="alloy"] .brand::after { display: none; }
 }
 @media (max-width: 767px) {
     :root[data-theme="alloy"] .bottom-bar .np-song { height: 74px; }
     :root[data-theme="alloy"] .bottom-bar .np-song .ctrl-btn { height: 36px; }
     :root[data-theme="alloy"] .meter { width: 72px; }
-    :root[data-theme="alloy"] .queue-header h3 { margin-left: -2px; }
     :root[data-theme="alloy"] .bottom-bar :is(.controls-center) { height: 60px; border-radius: 30px; gap: 12px; padding: 0 12px; }
     :root[data-theme="alloy"] .bottom-bar .ctrl-btn { width: 40px; height: 40px; }
     :root[data-theme="alloy"] .bottom-bar.player-bar:not(.plain) .play-btn { width: 48px; height: 48px; font-size: 1.25rem; }
-    :root[data-theme="alloy"] .mini-player .song-info { grid-template: "time artist meter" 22px "title title title" 22px / auto minmax(0, 1fr) auto; padding: 0 10px; background-size: 3px 3px, auto, auto; }
-    :root[data-theme="alloy"] .mini-player .readout-time { font-size: 16px; }
+    :root[data-theme="alloy"] .mini-player .song-info { grid-template: "time artist meter" 22px "title title title" 22px / auto minmax(0, 1fr) auto; padding: 0 10px; background-size: 4px 4px, auto, auto; }
+    :root[data-theme="alloy"] .mini-player .readout-time { font: 16px/1 'mrepo Pixel', monospace; }
     :root[data-theme="alloy"] .mini-player .title { line-height: 20px; }
-    :root[data-theme="alloy"] .mini-player .meter { width: 52px; height: 15px; }
+    :root[data-theme="alloy"] .mini-player .meter { width: 52px; height: 16px; }
     :root[data-theme="alloy"] .mini-player .progress-track { height: 3px; border: none; background-color: transparent; }
     :root[data-theme="alloy"] .mini-player .progress-row { left: 12px; right: 12px; }
     :root[data-theme="alloy"] .mini-player .controls { height: 46px; padding: 0 8px; }

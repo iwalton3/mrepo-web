@@ -186,13 +186,21 @@ const watchMeter = (n = 8) => test.page.evaluate(async (count) => {
         await toggle();
     });
 
-    await test.test('phone tabs: a theme with drawn icons draws all of them', async () => {
+    await test.test('phone tabs wear the same icons as the sidebar, in every theme', async () => {
         await test.page.setViewport(PHONE);
-        await reloadWith('gel', null);
-        await test.goto('/browse/');
-        const plain = await test.page.evaluate(() => [...document.querySelectorAll('.tab-item .mi')]
-            .filter((i) => !getComputedStyle(i).backgroundImage.startsWith('url(')).length);
-        await test.assertEqual(plain, 0, `${plain} tabs still have a one-colour icon`);
+        const wrong = [];
+        for (const id of THEMES) {
+            await reloadWith(id, null);
+            await test.goto('/browse/');
+            wrong.push(...await test.page.evaluate((id) => {
+                const look = (i) => { const s = getComputedStyle(i); return `${s.color} ${s.backgroundImage.slice(0, 200)}`; };
+                const icon = (i) => [...i.classList].find((c) => c.startsWith('mi-'));
+                const idle = (box, item) => new Map([...document.querySelectorAll(`${box} ${item}:not(.active) .mi`)].map((i) => [icon(i), look(i)]));
+                const side = idle('.sidebar', '.nav-item');
+                return [...idle('.tabbar', '.tab-item')].filter(([k, v]) => side.has(k) && side.get(k) !== v).map(([k]) => `${id} ${k}`);
+            }, id));
+        }
+        await test.assertEqual(wrong.join(', '), '');
     });
 
     await test.test('a refused play() does not fail the rebuild that turns meters on', async () => {

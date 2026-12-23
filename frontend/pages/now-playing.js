@@ -1560,6 +1560,7 @@ export class NowPlayingPage extends Component {
                                             </div>
                                             <input type="range"
                                                    class="volume-slider"
+                                                   style="--vol: ${(muted ? 0 : volume) / 100}"
                                                    min="0"
                                                    max="100"
                                                    value="${muted ? 0 : volume}"
@@ -2524,7 +2525,7 @@ export class NowPlayingPage extends Component {
             height: 6px;
             -webkit-appearance: none;
             appearance: none;
-            background: var(--surface-300, #404040);
+            background: linear-gradient(var(--primary-500), var(--primary-500)) 0 0 / calc(var(--vol, 1) * 100%) 100% no-repeat, var(--surface-300);
             border-radius: 3px;
             cursor: pointer;
         }
