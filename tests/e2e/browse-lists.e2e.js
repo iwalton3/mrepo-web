@@ -112,6 +112,80 @@ const typeFilter = async (text) => {
         await test.assertEqual(await test.page.$eval('.filter-input', (e) => e.value), '');
     });
 
+    await test.test('a filter typed before the list is there still finds its row', async () => {
+        await test.page.evaluate(() => {
+            const real = window.fetch;
+            const gate = new Promise((r) => { window.letGo = r; });
+            window.restoreFetch = () => { window.fetch = real; };
+            window.fetch = async (url, options) => {
+                const answer = await real(url, options);
+                if (/browse_artists/.test(options?.body || '') && !window.gone) await gate;
+                return answer;
+            };
+        });
+        await test.page.evaluate(() => { location.hash = '#/history/'; });
+        await test.wait(400);
+        await test.page.evaluate(() => { location.hash = '#/browse/?view=artists'; });
+        await test.page.waitForSelector('.filter-input');
+        await typeFilter('artist 0777');
+        await test.page.evaluate(() => { window.gone = true; window.letGo(); });
+        await waitForRow('Artist 0777');
+        await test.page.evaluate(() => window.restoreFetch());
+    });
+
+    await test.test('Select All: what the list shows, and nothing once the selection has moved on', async () => {
+        await test.goto('/browse/?genre=%5BAll%20Genres%5D&artist=%5BAll%20Artists%5D&album=%5BAll%20Albums%5D');
+        await test.page.waitForFunction(() => document.querySelector('browse-page')?.state.items.some((s) => s?.uuid), { timeout: 8000 });
+        const got = await test.page.evaluate(async () => {
+            const page = document.querySelector('browse-page');
+            const load = page._load;
+            const { fetch } = load;
+            const long = load.long;
+            load.long = true;  // the fixture library fits one page
+            let letGo;
+            const held = new Promise((r) => { letGo = r; });
+            load.fetch = async (...args) => { await held; return fetch(...args); };
+            const all = page.selectAll();
+            page.clearSelection();
+            letGo();
+            await all;
+            const none = page.state.selectedSongs.length;
+
+            load.fetch = async (page) => { if (page) throw new Error('gone'); return { items: [], hasMore: true }; };
+            const failing = page.selectAll();
+            page.clearSelection();
+            await failing;
+            await new Promise((r) => setTimeout(r, 200));
+            const said = [...document.querySelectorAll('.toast-message')].map((e) => e.innerText).join();
+
+            load.fetch = fetch;
+            await page.selectAll();
+            const some = page.state.selectedSongs.length;
+            page.clearSelection();
+            load.long = long;
+            return { none, said, some };
+        });
+        const total = (await test.apiCall('songs_count')).result.count;
+        await test.assertEqual(JSON.stringify(got), JSON.stringify({ none: 0, said: '', some: total }));
+    });
+
+    await test.test('Select All in Files takes the files of that folder', async () => {
+        const { file } = (await test.apiCall('songs_list', { limit: 1 })).result.items[0];
+        const folder = file.split('/').slice(1, -2).join('/');  // a folder of folders
+        await test.goto(`/browse/path/${encodeURIComponent(folder)}/`);
+        await test.page.waitForFunction(() => document.querySelector('browse-page')?.state.items.some((r) => r?.type === 'directory'), { timeout: 8000 });
+        const got = await test.page.evaluate(async () => {
+            const page = document.querySelector('browse-page');
+            page._load.long = true;
+            await page.selectAll();
+            const want = page.state.items.filter((r) => r?.uuid).length;
+            const n = page.state.selectedSongs.length;
+            page.clearSelection();
+            return [n, want].join();
+        });
+        await test.assertEqual(got.split(',')[0], got.split(',')[1]);
+    });
+
     await test.test('leaving a page while it still holds its place does not undo the next one', async () => {
         const top = await test.page.evaluate(async () => {
             const { rememberScroll } = await import('/scroll-memory.js');

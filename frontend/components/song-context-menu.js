@@ -132,6 +132,9 @@ export class SongContextMenu extends Component {
         };
         window.addEventListener('scroll', this._handleScroll, true);
 
+        // And when the page changes under it
+        window.addEventListener('hashchange', this.hide);
+
         // Reload playlists when they change (new playlist created, deleted, etc.)
         this._handlePlaylistsChanged = () => {
             this.state.playlistsLoaded = false;
@@ -144,6 +147,7 @@ export class SongContextMenu extends Component {
         document.removeEventListener('contextmenu', this._handleOutsideClick, true);
         document.removeEventListener('keydown', this._handleEscape);
         window.removeEventListener('scroll', this._handleScroll, true);
+        window.removeEventListener('hashchange', this.hide);
         window.removeEventListener('playlists-changed', this._handlePlaylistsChanged);
     }
 

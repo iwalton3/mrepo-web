@@ -196,6 +196,17 @@ async function withOfflineFallback(onlineCall, offlineCall) {
     }
 }
 
+/** Whether a stored song is among those that Browse's filters stand for, as the server decides it. */
+function matchesFilters(song, filters) {
+    return ['category', 'genre', 'artist', 'album'].every(field => {
+        const wanted = filters[field];
+        const name = field[0].toUpperCase() + field.slice(1);
+        if (!wanted || wanted === (field === 'category' ? '[All Categories]' : `[All ${name}s]`)) return true;
+        // A song without a tag is listed under this name
+        return (song[field] || `[Unknown ${name}]`) === wanted;
+    });
+}
+
 // =============================================================================
 // Queue API (offline-aware)
 // =============================================================================
@@ -592,8 +603,7 @@ export const queue = {
     /** Add the songs that match Browse's filters. */
     async addByFilter(filters, position = null, replace = false) {
         if (!shouldUseOffline()) return withQueue(await api.queue.addByFilter(filters, position, replace));
-        const matching = (await offlineDb.getAllSongMetadata()).filter(song =>
-            ['category', 'genre', 'artist', 'album'].every(field => !filters[field] || song[field] === filters[field]));
+        const matching = (await offlineDb.getAllSongMetadata()).filter(song => matchesFilters(song, filters));
         return addOrReplaceOffline(matching.map(s => s.uuid), position, replace);
     },
 
@@ -1953,8 +1963,7 @@ export const browse = {
             const genreMap = new Map();
 
             for (const song of metadata) {
-                // Filter by category if specified
-                if (options.category && song.category !== options.category) continue;
+                if (!matchesFilters(song, { category: options.category })) continue;
 
                 const genre = song.genre || '[Unknown Genre]';
                 if (!genreMap.has(genre)) {
@@ -1996,9 +2005,7 @@ export const browse = {
             const artistMap = new Map();
 
             for (const song of metadata) {
-                // Filter by category/genre if specified
-                if (options.category && song.category !== options.category) continue;
-                if (options.genre && song.genre !== options.genre) continue;
+                if (!matchesFilters(song, { category: options.category, genre: options.genre })) continue;
 
                 const artist = song.artist || '[Unknown Artist]';
                 if (!artistMap.has(artist)) {
@@ -2040,10 +2047,7 @@ export const browse = {
             const albumMap = new Map();
 
             for (const song of metadata) {
-                // Filter by category/genre/artist if specified
-                if (options.category && song.category !== options.category) continue;
-                if (options.genre && song.genre !== options.genre) continue;
-                if (options.artist && song.artist !== options.artist) continue;
+                if (!matchesFilters(song, { ...options, album: null })) continue;
 
                 const album = song.album || '[Unknown Album]';
                 const key = `${song.artist || ''}|${album}`;
@@ -2083,23 +2087,7 @@ export const browse = {
     async albumSongs(album, options = {}) {
         if (shouldUseOffline()) {
             const metadata = await offlineDb.getAllSongMetadata();
-            let items = [];
-
-            for (const song of metadata) {
-                // Filter by category/genre/artist if specified
-                if (options.category && song.category !== options.category) continue;
-                if (options.genre && song.genre !== options.genre) continue;
-                if (options.artist && song.artist !== options.artist) continue;
-
-                // Match album (handle [All Albums] and [Unknown Album])
-                if (album === '[All Albums]') {
-                    items.push(song);
-                } else if (album === '[Unknown Album]' && !song.album) {
-                    items.push(song);
-                } else if (song.album === album) {
-                    items.push(song);
-                }
-            }
+            const items = metadata.filter(song => matchesFilters(song, { ...options, album }));
 
             // Sort by disc/track number if available, otherwise by title
             items.sort((a, b) => {
@@ -2239,13 +2227,7 @@ export const songs = {
             const metadata = await offlineDb.getAllSongMetadata();
 
             // Filter to songs matching the hierarchy filters
-            let matching = metadata.filter(song => {
-                if (options.category && song.category !== options.category) return false;
-                if (options.genre && song.genre !== options.genre) return false;
-                if (options.artist && song.artist !== options.artist) return false;
-                if (options.album && song.album !== options.album) return false;
-                return true;
-            });
+            let matching = metadata.filter(song => matchesFilters(song, options));
 
             // Sort by artist, album, track number for consistent ordering
             matching.sort((a, b) => {

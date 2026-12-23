@@ -246,13 +246,8 @@ export class BrowsePage extends Component {
         return val;
     }
 
-    // Build a filter object for songs/queue/playlist APIs that translates
-    // hierarchy aggregator names ([All Genres], [All Artists], [All Albums])
-    // into null. Without this, those literal strings get passed to the
-    // backend (songs_by_filter / queue_add_by_filter), which matches them
-    // as exact values and returns 0 songs — silent no-op. The browse APIs
-    // (album_songs etc.) understand the placeholders directly, but the
-    // songs/queue paths don't, so we translate here.
+    // The current view as filters for the songs, queue and download APIs. "All" is no filter;
+    // [Unknown Artist] and [Unknown Album] go as they are: the server and offline-api.js know them.
     _apiFilters(overrides = {}) {
         const cat = 'category' in overrides ? overrides.category : this.state.currentCategory;
         const gen = 'genre'    in overrides ? overrides.genre    : this.state.currentGenre;
@@ -264,6 +259,14 @@ export class BrowsePage extends Component {
             artist: art === '[All Artists]' ? null : art,
             album:  alb === '[All Albums]'  ? null : alb
         };
+    }
+
+    /** The filters for the songs a row stands for: the current view's, and the row's own name. */
+    _filtersOf(item) {
+        const { level } = this.state;
+        // In the Artists tab a row is an artist, whatever the level is called
+        if (level === 'artists') return this._apiFilters({ artist: item.display_name || item.name });
+        return this._apiFilters({ [level]: item.name });
     }
 
     /**
@@ -297,7 +300,7 @@ export class BrowsePage extends Component {
 
         // This object is the load: once this._load is another, answers for this one are dropped
         const load = this._load = { filter, long: false, special: 0, asked: new Set([0]), running: 0 };
-        load.fetch = (page) => paged ? paged({ cursor: page ? String(page * PAGE) : null, limit: PAGE, filter }) : whole();
+        load.fetch = (page, size = PAGE) => paged ? paged({ cursor: page ? String(page * size) : null, limit: size, filter }) : whole();
 
         this.state.isLoading = true;
         this.state.loadFailed = false;
@@ -327,7 +330,8 @@ export class BrowsePage extends Component {
         } finally {
             if (this._load === load) {
                 this.state.isLoading = false;
-                this.state.filterLoading = false;
+                // Typed while this was on its way
+                this._refilter();
             }
         }
     }
@@ -371,7 +375,7 @@ export class BrowsePage extends Component {
         const load = this._load;
         const all = [];
         for (let page = 0; ; page++) {
-            const result = await load.fetch(page);
+            const result = await load.fetch(page, 1000);  // the most the servers give at once
             all.push(...result.items);
             if (!result.hasMore) return all;
         }
@@ -679,21 +683,14 @@ export class BrowsePage extends Component {
     handleAddFolderToQueue(item, e) {
         e.stopPropagation();
         return this._queueAction(this._rowKey(item), async () => {
-            const { viewMode, level, currentPath } = this.state;
+            const { viewMode, currentPath } = this.state;
 
             if (viewMode === 'filepath') {
                 // Add songs from this directory
                 const path = currentPath === '/' ? '/' + item.name : currentPath + '/' + item.name;
                 await player.addByPath(path);
             } else {
-                // Override the level we're clicking into; deeper levels are
-                // null in state already so _apiFilters fills them correctly.
-                const overrides = {};
-                if (level === 'category')   overrides.category = item.name;
-                else if (level === 'genre') overrides.genre    = item.name;
-                else if (level === 'artist') overrides.artist  = item.name;
-                else if (level === 'album') overrides.album    = item.name;
-                await player.addByFilter(this._apiFilters(overrides));
+                await player.addByFilter(this._filtersOf(item));
             }
         });
     }
@@ -709,7 +706,12 @@ export class BrowsePage extends Component {
     _setFilter(text) {
         this.state.filterText = text;
         this._keepView();
+        this._refilter();
+    }
 
+    /** Ask the server again if the list is not the one for the text in the box. */
+    _refilter() {
+        const text = this.state.filterText;
         clearTimeout(this._filterTimer);
         this.state.filterLoading = false;
         const load = this._load;
@@ -802,44 +804,16 @@ export class BrowsePage extends Component {
         }
 
         // Folder - build path or filters
-        if (item.type === 'directory' || item.name) {
-            const { viewMode, currentPath, currentCategory, currentGenre, currentArtist } = this.state;
-
-            if (viewMode === 'filepath') {
-                // VFS path mode - build full path
-                const normalizedPath = currentPath.endsWith('/') ? currentPath : currentPath + '/';
-                const folderPath = normalizedPath + item.name;
-                showSongContextMenu(item, e.clientX, e.clientY, {
-                    isFolder: true,
-                    path: folderPath
-                });
-            } else {
-                // Hierarchy mode - build filters for next level
-                const filters = { category: currentCategory };
-                if (currentGenre) filters.genre = currentGenre;
-                if (currentArtist) filters.artist = currentArtist;
-
-                // The folder name becomes the next level filter
-                const level = this.state.level;
-                if (level === 'category') {
-                    filters.category = item.name;
-                } else if (level === 'genre') {
-                    filters.genre = item.name;
-                } else if (level === 'artist') {
-                    filters.artist = item.name;
-                } else if (level === 'album') {
-                    filters.album = item.name;
-                }
-
-                showSongContextMenu(item, e.clientX, e.clientY, {
-                    isFolder: true,
-                    filters
-                });
-            }
-        }
+        if (item.type === 'directory' || item.name) this._showFolderMenu(item, e.clientX, e.clientY);
     }
 
-    // Touch long press for context menu (mobile)
+    _showFolderMenu(item, x, y) {
+        const { viewMode, currentPath } = this.state;
+        showSongContextMenu(item, x, y, viewMode === 'filepath'
+            ? { isFolder: true, path: currentPath.replace(/\/$/, '') + '/' + item.name }
+            : { isFolder: true, filters: this._filtersOf(item) });
+    }
+
     handleTouchStart(item, e) {
         // Support both songs and folders
         if (!item.uuid && !item.name) return;
@@ -857,31 +831,7 @@ export class BrowsePage extends Component {
             if (item.uuid) {
                 showSongContextMenu(item, this._touchStartX, this._touchStartY);
             } else {
-                // Reuse the same folder logic from handleItemContextMenu
-                const { viewMode, currentPath, currentCategory, currentGenre, currentArtist, level } = this.state;
-
-                if (viewMode === 'filepath') {
-                    const normalizedPath = currentPath.endsWith('/') ? currentPath : currentPath + '/';
-                    const folderPath = normalizedPath + item.name;
-                    showSongContextMenu(item, this._touchStartX, this._touchStartY, {
-                        isFolder: true,
-                        path: folderPath
-                    });
-                } else {
-                    const filters = { category: currentCategory };
-                    if (currentGenre) filters.genre = currentGenre;
-                    if (currentArtist) filters.artist = currentArtist;
-
-                    if (level === 'category') filters.category = item.name;
-                    else if (level === 'genre') filters.genre = item.name;
-                    else if (level === 'artist') filters.artist = item.name;
-                    else if (level === 'album') filters.album = item.name;
-
-                    showSongContextMenu(item, this._touchStartX, this._touchStartY, {
-                        isFolder: true,
-                        filters
-                    });
-                }
+                this._showFolderMenu(item, this._touchStartX, this._touchStartY);
             }
             this._longPressTriggered = true;
         }, 500);
@@ -935,17 +885,20 @@ export class BrowsePage extends Component {
     }
 
     async selectAll() {
-        // A list that is all here, or narrowed on this side: what is shown.
-        // Otherwise the rows not fetched yet count too.
+        // What the list shows, with the rows not fetched yet
         if (!this._load?.long) {
             this.state.selectedSongs = this.getFilteredItems().filter(item => item && item.uuid);
             return;
         }
 
+        const load = this._load, { selectedSongs } = this.state;
+        const movedOn = () => this._load !== load || this.state.selectedSongs !== selectedSongs;
         try {
-            const songs = this.state.filteredByServer ? await this._fetchWholeList() : await this._getAllSongsFromView();
+            const songs = await this._fetchWholeList();
+            if (movedOn()) return;
             this.state.selectedSongs = songs.filter(item => item?.uuid);
         } catch (e) {
+            if (movedOn()) return;
             console.error('selectAll: failed to fetch the full song list:', e);
             notify('Could not load every song, so nothing was selected', 'error');
         }
@@ -1210,12 +1163,7 @@ export class BrowsePage extends Component {
 
         // For hierarchy mode, use downloadByFilter to get ALL songs matching current filters
         const { currentCategory, currentGenre, currentArtist, currentAlbum } = this.state;
-        const filters = {
-            category: currentCategory,
-            genre: currentGenre,
-            artist: currentArtist,
-            album: currentAlbum
-        };
+        const filters = this._apiFilters();
 
         // Build display name
         const displayName = currentAlbum || currentArtist || currentGenre || currentCategory || 'All Songs';
@@ -1263,13 +1211,7 @@ export class BrowsePage extends Component {
             const folderId = 'path:' + this.state.currentPath;
             return folders.find(f => f.id === folderId) || null;
         } else {
-            const filters = {
-                category: this.state.currentCategory,
-                genre: this.state.currentGenre,
-                artist: this.state.currentArtist,
-                album: this.state.currentAlbum
-            };
-            const filterId = 'filter:' + JSON.stringify(filters);
+            const filterId = 'filter:' + JSON.stringify(this._apiFilters());
             return folders.find(f => f.id === filterId) || null;
         }
     }

@@ -288,7 +288,7 @@ const test = new TestHelper();
             const raf = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
             const songs = el.state.playlistSongs.filter(Boolean);
             // Click "remove" on the FIRST row (index 0) - the first copy of A.
-            await el.handleRemoveSong(songs[0], 0, { stopPropagation() {} });
+            await el.handleRemoveSong(el.state.currentPlaylist.id, songs[0], 0);
             await raf();
         });
         await test.wait(300);

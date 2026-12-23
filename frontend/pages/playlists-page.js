@@ -1010,8 +1010,9 @@ export class PlaylistsPage extends Component {
 
     openRowMenu(song, index, x, y) {
         const own = this.state.view !== 'shared';
+        const playlistId = this.state.currentPlaylist?.id;
         showSongContextMenu(song, x, y, {
-            remove: own ? { label: 'Remove from Playlist', action: () => this.handleRemoveSong(song, index) } : null
+            remove: own ? { label: 'Remove from Playlist', action: () => this.handleRemoveSong(playlistId, song, index) } : null
         });
     }
 
@@ -1021,13 +1022,13 @@ export class PlaylistsPage extends Component {
         this.openRowMenu(song, index, r.right, r.bottom);
     }
 
-    async handleRemoveSong(song, index) {
-        // The list may have changed while the menu was open
-        if (!this.state.currentPlaylist || this.state.playlistSongs[index]?.uuid !== song.uuid) return;
+    async handleRemoveSong(playlistId, song, index) {
+        // The list, or the page, may have changed while the menu was open
+        if (this.state.currentPlaylist?.id !== playlistId || this.state.playlistSongs[index]?.uuid !== song.uuid) return;
         try {
             // Duplicate-safe: address the exact row by its index so only the
             // clicked copy is removed, even when the same song repeats.
-            await playlistsApi.removeSong(this.state.currentPlaylist.id, song.uuid, index);
+            await playlistsApi.removeSong(playlistId, song.uuid, index);
             this.state.playlistSongs.replace(this.state.playlistSongs.filter((_, i) => i !== index));
             this.state.totalCount = this.state.playlistSongs.length;
         } catch (e) {
