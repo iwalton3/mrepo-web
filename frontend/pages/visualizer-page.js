@@ -92,6 +92,13 @@ export class VisualizerPage extends Component {
         };
         document.addEventListener('visibilitychange', this._visibilityHandler);
 
+        // The module view ends where the bar begins; how tall that is depends on the theme
+        this._toolbarObserver = new ResizeObserver(() => {
+            const bar = this.querySelector('.toolbar');
+            if (bar) this.style.setProperty('--toolbar-h', `${bar.offsetHeight}px`);
+        });
+        this._toolbarObserver.observe(this.querySelector('.toolbar'));
+
         // Request screen wake lock to prevent phone sleeping during visualizer
         this._requestWakeLock();
 
@@ -105,6 +112,7 @@ export class VisualizerPage extends Component {
 
     unmounted() {
         this._stopRenderLoop();
+        this._toolbarObserver?.disconnect();
 
         if (this._resizeHandler) {
             window.removeEventListener('resize', this._resizeHandler);
