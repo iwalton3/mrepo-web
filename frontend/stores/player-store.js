@@ -408,6 +408,7 @@ class AudioController {
         this._currentHistoryId = null;  // ID of current history entry (for updating on end/skip)
         this._saveInterval = null;
         this._pipelineRebuild = null;  // In-flight switchLatencyMode(); see that method
+        this._rebuilds = 0;            // How many were asked for
         this._audioSourceVersion = 0;  // Incremented when primary audio source changes
         this._audioSourceCallbacks = [];  // Callbacks notified when source changes
         this._serverSyncPending = false;
@@ -1288,6 +1289,7 @@ class AudioController {
         if (this._checkSleepTimerAndMaybeSleep()) {
             return;
         }
+        this._wake();
 
         const op = opToken ?? ++this._advanceSeq;
 
@@ -1411,7 +1413,7 @@ class AudioController {
         this._updateMediaSessionMetadata(song);
 
         try {
-            await newAudio.play();
+            await this._start(newAudio, op);
             if (op !== this._advanceSeq) return; // superseded mid-start; the newer play() owns oldAudio now
             if (!finishing) oldAudio.pause();
             // Explicitly set state - don't rely solely on 'play' event
@@ -1456,6 +1458,30 @@ class AudioController {
     }
 
     /**
+     * Resume a blocked AudioContext. The browser allows it during a click only, so this comes first,
+     * before any await; a pipeline rebuild may be waiting for it as well.
+     */
+    _wake() {
+        if (this._audioContext?.state === 'suspended') this._audioContext.resume().catch(() => {});
+    }
+
+    /**
+     * el.play(), also when a pipeline rebuild takes `el` away meanwhile: the song then plays on the
+     * element that replaced it. Throws like play().
+     */
+    async _start(el, op) {
+        const rebuilds = this._rebuilds;
+        try {
+            await el.play();
+        } catch (e) {
+            if (rebuilds === this._rebuilds) throw e;
+            await this._pipelineRebuild;
+            if (op !== this._advanceSeq) return;
+            if (this.audio.paused) await this.audio.play();
+        }
+    }
+
+    /**
      * Pause playback.
      */
     pause() {
@@ -1467,6 +1493,7 @@ class AudioController {
      * Resume playback.
      */
     async resume() {
+        this._wake();
         // Let an in-flight pipeline rebuild finish first. It swaps in fresh
         // elements and restores playback itself, so resuming into that window
         // only races it - and the browser fires the mediaSession 'play' action
@@ -1532,7 +1559,7 @@ class AudioController {
         }
 
         try {
-            await this.audio.play();
+            await this._start(this.audio, this._advanceSeq);
             // Explicitly set state - play() on already-playing audio doesn't fire 'play' event
             this.store.state.isPlaying = true;
             this.store.state.isPaused = false;
@@ -2278,6 +2305,7 @@ class AudioController {
      * @returns {Promise<AudioNode|null>} The analyser node if interactive mode, null otherwise
      */
     async switchLatencyMode(latencyHint, forceRebuild = false) {
+        this._rebuilds++;
         const pending = this._pipelineRebuild;
         const rebuild = (async () => {
             if (pending) await pending;
@@ -2288,6 +2316,11 @@ class AudioController {
         return rebuild;
     }
 
+    /**
+     * A rebuild keeps the song, position, volume, rate, pitch lock and play state. It always ends,
+     * within seconds; a Play during it is not lost; a song started meanwhile is left alone.
+     * No await between reading the old elements and putting the new ones in their place.
+     */
     async _rebuildPipeline(latencyHint, forceRebuild) {
         if (latencyHint === currentLatencyMode && this._audioContext && !forceRebuild) {
             // Already in desired mode
@@ -2309,6 +2342,7 @@ class AudioController {
         currentLatencyMode = latencyHint;
 
         // Save current playback state
+        const op = this._advanceSeq;
         const wasPlaying = this.store.state.isPlaying;
         const currentTime = this.audio.currentTime;
         const currentSrc = this.audio.src;
@@ -2375,7 +2409,7 @@ class AudioController {
         }
 
         if (this._audioContext) {
-            try { await this._audioContext.close(); } catch (e) {}
+            this._audioContext.close().catch(() => {});
             this._audioContext = null;
         }
 
@@ -2469,13 +2503,16 @@ class AudioController {
             lastNode.connect(this._eqOutputNode);
         }
 
-        // Resume context if suspended
+        // Resume context if suspended. Bounded: before the first click it never resumes (see _wake)
         if (this._audioContext.state === 'suspended') {
-            await this._audioContext.resume();
+            await Promise.race([
+                this._audioContext.resume().catch(() => {}),
+                new Promise(r => setTimeout(r, 1000))
+            ]);
         }
 
-        // Restore playback
-        if (currentSrc) {
+        // Restore playback, unless a newer play() has the elements by now
+        if (currentSrc && op === this._advanceSeq) {
             this.audio.src = currentSrc;
             this.audio.currentTime = currentTime;
             if (wasPlaying) {
@@ -2487,9 +2524,6 @@ class AudioController {
                     // pending - extensions that adopt `new Audio()` into the DOM
                     // and remove it again do exactly that, on every rebuild.
                     // So only the element's own paused state is worth believing.
-                    // Callers read a throw out of a rebuild as "no audio
-                    // pipeline", which is how the visualizer came to report a
-                    // fatal error over a pipeline that was playing fine.
                     if (!el.paused) return;  // Rejected, but playing anyway
                     console.warn('Playback did not resume after pipeline rebuild:',
                                  e.message, el.error);
