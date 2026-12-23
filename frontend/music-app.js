@@ -243,7 +243,8 @@ export class MusicApp extends Component {
     }
 
     _updateRoute() {
-        this.state.route = (window.location.hash.slice(1) || '/').split('?')[0];
+        // The router takes an address with or without its closing slash
+        this.state.route = (window.location.hash.slice(1) || '/').split('?')[0].replace(/\/?$/, '/');
     }
 
     unmounted() {

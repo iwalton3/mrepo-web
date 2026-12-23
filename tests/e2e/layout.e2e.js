@@ -327,5 +327,14 @@ const centerOf = (sel) => test.page.evaluate((s) => {
         await test.assertEqual([channels, presets].join(), 'false,true');
     });
 
+    await test.test('an address without its closing slash is the same page', async () => {
+        await test.page.setViewport({ width: 1280, height: 800 });
+        await test.goto('/visualizer');
+        await test.page.waitForSelector('.toolbar .play-btn');
+        const bars = await test.page.evaluate(() => [...document.querySelectorAll('.play-btn')]
+            .filter((b) => b.getClientRects().length > 0).length);
+        await test.assertEqual(bars, 1, 'one player on screen');
+    });
+
     await test.teardown();
 })();
