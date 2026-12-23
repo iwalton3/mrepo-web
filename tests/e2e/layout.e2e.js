@@ -237,5 +237,30 @@ const centerOf = (sel) => test.page.evaluate((s) => {
         }
     });
 
+    await test.test('browse: only the button that was pressed shows it is working', async () => {
+        await test.page.setViewport(DESKTOP);
+        await test.goto('/browse/');
+        await test.page.waitForSelector('.item .item-action');
+        // Answers to the add wait until released
+        await test.page.evaluate(() => {
+            const real = window.fetch;
+            const gate = new Promise((resolve) => { window.releaseAdd = () => { window.fetch = real; resolve(); }; });
+            window.fetch = async (url, options) => {
+                if (/queue_add_by/.test(options?.body || '')) await gate;
+                return real(url, options);
+            };
+        });
+        const spinning = () => test.page.evaluate(() => [...document.querySelectorAll('browse-page button')]
+            .filter((b) => b.querySelector('.spinner, .mi-spin')).map((b) => b.title || b.closest('cl-button')?.title));
+        const press = (sel) => test.page.evaluate((s) => document.querySelector(s).click(), sel);
+
+        await press('.actions cl-button[title="Add all to queue"] button');
+        await test.wait(200);
+        const add = await spinning();
+        await test.page.evaluate(() => window.releaseAdd());
+        await test.page.waitForFunction(() => !document.querySelector('browse-page button .spinner'), { timeout: 8000 });
+        await test.assertEqual(add.join(), 'Add all to queue');
+    });
+
     await test.teardown();
 })();

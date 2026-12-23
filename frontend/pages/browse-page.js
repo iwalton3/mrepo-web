@@ -99,7 +99,8 @@ export class BrowsePage extends Component {
 
             // Confirm dialog
             confirmDialog: { show: false, title: '', message: '', action: null, confirmLabel: 'Confirm' },
-            pendingDeleteFolder: null
+            pendingDeleteFolder: null,
+            busyAction: null  // the queue action under way: 'play', 'shuffle', 'add' or a row's key
         };
     }
 
@@ -898,60 +899,43 @@ export class BrowsePage extends Component {
         }
     }
 
-    async handlePlayAll() {
-        const { viewMode, currentPath } = this.state;
-
-        this.state.isLoading = true;
+    /** One queue action at a time; the button that started it shows it. */
+    async _queueAction(name, action) {
+        if (this.state.busyAction) return;
+        this.state.busyAction = name;
         try {
-            await player.clearQueue();
-            if (viewMode === 'filepath') {
-                await player.addByPath(currentPath);
-            } else {
-                await player.addByFilter(this._apiFilters());
-            }
+            await action();
         } catch (e) {
-            console.error('Failed to play all:', e);
+            console.error(`Queue action failed (${name}):`, e);
         } finally {
-            this.state.isLoading = false;
+            this.state.busyAction = null;
         }
     }
 
-    async handleShuffleAll() {
+    _addCurrentToQueue() {
         const { viewMode, currentPath } = this.state;
+        return viewMode === 'filepath' ? player.addByPath(currentPath) : player.addByFilter(this._apiFilters());
+    }
 
-        this.state.isLoading = true;
-        try {
+    handlePlayAll() {
+        return this._queueAction('play', async () => {
+            await player.clearQueue();
+            await this._addCurrentToQueue();
+        });
+    }
+
+    handleShuffleAll() {
+        return this._queueAction('shuffle', async () => {
             // Enable shuffle first (await: it persists play_mode, and we
             // clear/refill the queue right after — don't race the writes)
             await player.setShuffle(true);
             await player.clearQueue();
-            if (viewMode === 'filepath') {
-                await player.addByPath(currentPath);
-            } else {
-                await player.addByFilter(this._apiFilters());
-            }
-        } catch (e) {
-            console.error('Failed to shuffle all:', e);
-        } finally {
-            this.state.isLoading = false;
-        }
+            await this._addCurrentToQueue();
+        });
     }
 
-    async handleAddAllToQueue() {
-        const { viewMode, currentPath } = this.state;
-
-        this.state.isLoading = true;
-        try {
-            if (viewMode === 'filepath') {
-                await player.addByPath(currentPath);
-            } else {
-                await player.addByFilter(this._apiFilters());
-            }
-        } catch (e) {
-            console.error('Failed to add all to queue:', e);
-        } finally {
-            this.state.isLoading = false;
-        }
+    handleAddAllToQueue() {
+        return this._queueAction('add', () => this._addCurrentToQueue());
     }
 
     async handleStartRadio() {
@@ -987,10 +971,13 @@ export class BrowsePage extends Component {
         player.addToQueue(item);
     }
 
-    async handleAddFolderToQueue(item, e) {
+    _rowKey(item) {
+        return `row:${item?.path ?? item?.name}`;
+    }
+
+    handleAddFolderToQueue(item, e) {
         e.stopPropagation();
-        this.state.isLoading = true;
-        try {
+        return this._queueAction(this._rowKey(item), async () => {
             const { viewMode, level, currentPath } = this.state;
 
             if (viewMode === 'filepath') {
@@ -1007,11 +994,7 @@ export class BrowsePage extends Component {
                 else if (level === 'album') overrides.album    = item.name;
                 await player.addByFilter(this._apiFilters(overrides));
             }
-        } catch (e) {
-            console.error('Failed to add folder to queue:', e);
-        } finally {
-            this.state.isLoading = false;
-        }
+        });
     }
 
     handleFilterChange(e) {
@@ -1670,7 +1653,7 @@ export class BrowsePage extends Component {
     }
 
     template() {
-        const { viewMode, items, isLoading, breadcrumbs, level } = this.state;
+        const { viewMode, items, isLoading, breadcrumbs, level, busyAction } = this.state;
 
         return html`
             <div class="browse-page">
@@ -1722,19 +1705,22 @@ export class BrowsePage extends Component {
                 <!-- Actions (available at all levels) -->
                 ${when(items.length > 0, html`
                     <div class="actions">
-                        <cl-button severity="primary" title="Play All" on-click="handlePlayAll" loading="${isLoading}">
+                        <cl-button severity="primary" title="Play All" on-click="handlePlayAll"
+                                   loading="${busyAction === 'play'}" disabled="${!!busyAction}">
                             <i class="mi mi-play"></i><span class="act-label">Play All</span>
                         </cl-button>
-                        <cl-button severity="secondary" title="Shuffle" on-click="handleShuffleAll" loading="${isLoading}">
+                        <cl-button severity="secondary" title="Shuffle" on-click="handleShuffleAll"
+                                   loading="${busyAction === 'shuffle'}" disabled="${!!busyAction}">
                             <i class="mi mi-shuffle"></i><span class="act-label">Shuffle</span>
                         </cl-button>
-                        <cl-button severity="secondary" title="Add all to queue" on-click="handleAddAllToQueue" loading="${isLoading}">
+                        <cl-button severity="secondary" title="Add all to queue" on-click="handleAddAllToQueue"
+                                   loading="${busyAction === 'add'}" disabled="${!!busyAction}">
                             <i class="mi mi-plus"></i><span class="act-label">Add All</span>
                         </cl-button>
                         <cl-button severity="secondary" title="Start radio" on-click="handleStartRadio">
                             <i class="mi mi-radio"></i><span class="act-label">Radio</span>
                         </cl-button>
-                        <cl-button severity="secondary" title="Add all to playlist" on-click="handleAddAllToPlaylist" loading="${isLoading}">
+                        <cl-button severity="secondary" title="Add all to playlist" on-click="handleAddAllToPlaylist">
                             <i class="mi mi-list-plus"></i><span class="act-label">Playlist</span>
                         </cl-button>
                         ${when(this.getCurrentDownloadedFolder(), () => {
@@ -1878,8 +1864,8 @@ export class BrowsePage extends Component {
                                                         `, () => html`
                                                             <button class="item-action"
                                                                     on-click="${(e) => this.handleAddFolderToQueue(item, e)}"
-                                                                    title="Add All to Queue">
-                                                                <i class="mi mi-plus"></i>
+                                                                    title="Add All to Queue" disabled="${!!this.state.busyAction}">
+                                                                <i class="mi ${this.state.busyAction === this._rowKey(item) ? 'mi-spin' : 'mi-plus'}"></i>
                                                             </button>
                                                         `)}
                                                     </div>
@@ -1888,7 +1874,9 @@ export class BrowsePage extends Component {
                                                 // Selection state is IN the key, as on the playlists page:
                                                 // a toggle re-renders only the toggled row.
                                                 const sel = this.state.selectionMode ? (this.isSelected(item) ? 's' : 'u') : 'n';
-                                                return `${item?.uuid ?? item?.path ?? item?.name ?? `loading-${idx}`}-${sel}`;
+                                                // Likewise the busy row
+                                                const busy = this.state.busyAction === this._rowKey(item) ? '-busy' : '';
+                                                return `${item?.uuid ?? item?.path ?? item?.name ?? `loading-${idx}`}-${sel}${busy}`;
                                             }, { trustKey: true })}
                                         </div>
                                     </div>
@@ -1938,8 +1926,8 @@ export class BrowsePage extends Component {
                                         `, () => html`
                                             <button class="item-action"
                                                     on-click="${(e) => this.handleAddFolderToQueue(item, e)}"
-                                                    title="Add All to Queue">
-                                                <i class="mi mi-plus"></i>
+                                                    title="Add All to Queue" disabled="${!!this.state.busyAction}">
+                                                <i class="mi ${this.state.busyAction === this._rowKey(item) ? 'mi-spin' : 'mi-plus'}"></i>
                                             </button>
                                         `)}
                                     </div>
