@@ -764,12 +764,14 @@ export class VisualizerPage extends Component {
             }
         }
 
-        // Update time display
-        const timeEl = this.querySelector('.song-time');
-        if (timeEl) {
-            const currentTime = state.currentTime || 0;
-            const duration = state.duration || 0;
-            timeEl.textContent = `${this.formatTime(currentTime)} / ${this.formatTime(duration)}`;
+        // Update the seek bar, unless it is being dragged
+        const seek = this.querySelector('.seek-slider');
+        if (seek && !this._seeking) {
+            const seekable = state.currentSong?.seekable;
+            seek.disabled = !state.currentSong || seekable === false || seekable === 0;
+            seek.max = state.duration || 100;
+            this._showPosition(state.currentTime || 0);
+            this.querySelector('.time-total').textContent = this.formatTime(state.duration);
         }
 
         // Update song title
@@ -808,6 +810,24 @@ export class VisualizerPage extends Component {
     }
 
     // Playback controls
+    _showPosition(seconds) {
+        const seek = this.querySelector('.seek-slider');
+        seek.value = seconds;
+        seek.style.setProperty('--fill', `${Math.min(100, seconds / seek.max * 100)}%`);
+        this.querySelector('.time-now').textContent = this.formatTime(seconds);
+    }
+
+    /** Dragging only moves the bar; the song follows once, on release. */
+    handleSeekDrag(e) {
+        this._seeking = true;
+        this._showPosition(Number(e.target.value));
+    }
+
+    handleSeek(e) {
+        this._seeking = false;
+        player.seek(Number(e.target.value));
+    }
+
     handlePlayPause() {
         player.togglePlayPause();
     }
@@ -909,6 +929,13 @@ export class VisualizerPage extends Component {
 
                 <!-- Bottom toolbar -->
                 <div class="toolbar player-bar">
+                    <div class="seek-row">
+                        <span class="time time-now">0:00</span>
+                        <input type="range" class="seek-slider" aria-label="Seek" min="0" max="100" step="1" value="0"
+                               on-input="handleSeekDrag" on-change="handleSeek">
+                        <span class="time time-total">0:00</span>
+                    </div>
+                    <div class="toolbar-row">
                     <div class="toolbar-left">
                         <!-- Mode selector dropdown -->
                         <div class="mode-dropdown">
@@ -942,7 +969,7 @@ export class VisualizerPage extends Component {
                             <button class="toolbar-btn" on-click="togglePresetMenu" title="Change preset">
                                 <i class="mi mi-palette"></i>
                             </button>
-                            <button class="toolbar-btn" on-click="${() => this._randomPreset()}" title="Random preset">
+                            <button class="toolbar-btn dice-btn" on-click="${() => this._randomPreset()}" title="Random preset">
                                 <i class="mi mi-dice"></i>
                             </button>
                             <span class="preset-name" title="${currentPreset}">${currentPreset || 'No preset'}</span>
@@ -964,11 +991,11 @@ export class VisualizerPage extends Component {
                     <div class="toolbar-right">
                         <div class="song-info">
                             <span class="song-title">${this.getDisplayTitle(currentSong)}</span>
-                            <span class="song-time">0:00 / 0:00</span>
                         </div>
-                        <button class="toolbar-btn" on-click="toggleFullscreen" title="${isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}">
+                        <button class="toolbar-btn fullscreen-btn" on-click="toggleFullscreen" title="${isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}">
                             <i class="mi mi-fullscreen"></i>
                         </button>
+                    </div>
                     </div>
                 </div>
             </div>
@@ -1263,14 +1290,59 @@ export class VisualizerPage extends Component {
 
         /* Toolbar */
         .toolbar {
+            background: #000;
+            border-top: 1px solid #333;
+            padding: 0.375rem 1rem 0.625rem;
+        }
+
+        .seek-row {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            height: 24px;
+        }
+
+        .seek-row .time {
+            min-width: 2.75em;
+            font-size: 0.75rem;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-secondary);
+        }
+
+        .seek-row .time-total {
+            text-align: right;
+        }
+
+        .seek-slider {
+            flex: 1;
+            min-width: 0;
+            height: 4px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: linear-gradient(var(--pa1), var(--pa1)) 0 0 / var(--fill, 0%) 100% no-repeat, var(--surface-300);
+            border-radius: 2px;
+            cursor: pointer;
+        }
+
+        .seek-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--text-primary);
+        }
+
+        .seek-slider:disabled {
+            opacity: 0.4;
+            cursor: default;
+        }
+
+        .toolbar-row {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 0.75rem 1rem;
-            background: #000;
-            border-top: 1px solid #333;
             gap: 1rem;
-            min-height: 60px;
+            min-height: 48px;
         }
 
         .toolbar-left,
@@ -1367,39 +1439,42 @@ export class VisualizerPage extends Component {
             max-width: min(280px, 26vw);
         }
 
-        .song-time {
-            color: var(--text-secondary);
-            font-size: 0.75rem;
-        }
-
         /* Mobile adjustments - single row layout */
         @media (max-width: 600px) {
             .toolbar {
-                padding: 0.5rem;
-                gap: 0.5rem;
+                padding: 0.25rem 0.75rem 0.5rem;
             }
 
-            .toolbar-left {
-                flex: 0 0 auto;
+            /* Two buttons, the transport, two buttons: the same on both sides, so play is in the
+               middle. In modes without presets it is one and one. */
+            .toolbar-row {
+                display: grid;
+                grid-template-columns: 1fr 1fr auto 1fr 1fr;
+                justify-items: center;
+                gap: 0;
             }
 
-            .toolbar-center {
-                flex: 0 0 auto;
-            }
-
+            .toolbar-left,
             .toolbar-right {
-                flex: 0 0 auto;
+                display: contents;
             }
 
-            .toolbar-btn {
-                width: 36px;
-                height: 36px;
-                font-size: 1rem;
+            .toolbar-row > *,
+            .toolbar-left > *,
+            .toolbar-right > * {
+                grid-row: 1;
             }
 
+            .mode-dropdown { grid-column: 1; }
+            .toolbar-left > .toolbar-btn { grid-column: 2; }
+            .toolbar-center { grid-column: 3; }
+            .toolbar-left > .dice-btn { grid-column: 4; }
+            .fullscreen-btn { grid-column: 5; }
+
+            .toolbar-btn,
             .ctrl-btn {
-                width: 38px;
-                height: 38px;
+                width: 40px;
+                height: 40px;
             }
 
             .ctrl-btn.play-btn {

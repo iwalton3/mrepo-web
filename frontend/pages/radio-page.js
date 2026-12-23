@@ -219,7 +219,7 @@ export class RadioPage extends Component {
                             ${when(showAdvanced, () => html`
                                 <div class="filter-row">
                                     <label>Custom Filter</label>
-                                    <input type="text"
+                                    <input type="search" autocomplete="off" enterkeyhint="search"
                                            class="filter-input"
                                            placeholder="e.g., a:mt:Beatles AND year:gte:1965"
                                            x-model="customFilter">

@@ -311,6 +311,18 @@ input[type="range"] { accent-color: var(--primary-400); }
 :root .cl-dialog { min-width: min(400px, 90vw); border-radius: var(--radius-lg); }
 :root .cl-button.danger.outlined { color: var(--danger-400); border-color: var(--danger-400); }
 
+/* Search fields are type="search" also because Chrome on Android puts its bar of saved passwords,
+   cards and addresses over the keyboard for plain text fields. They have their own clear buttons. */
+input[type="search"] { appearance: none; -webkit-appearance: none; }
+input[type="search"]::-webkit-search-cancel-button { display: none; }
+
+/* An app, not an article: a long press opens menus here. Selecting text would bring up the browser's
+   own search bar over the player. What is worth copying stays selectable. */
+@media (hover: none) {
+    body { -webkit-user-select: none; user-select: none; }
+    :root :is(input, textarea, [contenteditable], song-info-modal, code, .selectable) { -webkit-user-select: text; user-select: text; }
+}
+
 /* Messages sit just above the player and let clicks through: they must not cover, or block, the
    buttons at the ends of the rows. Only their close button takes a click. */
 :root .cl-toast-container.bottom-center { bottom: var(--toast-bottom, 0px); }

@@ -1739,7 +1739,7 @@ export class PlaylistsPage extends Component {
                     ${when(showAddSongs, () => html`
                         <div class="add-songs-panel">
                             <div class="search-box">
-                                <input type="text"
+                                <input type="search" autocomplete="off" enterkeyhint="search"
                                        class="search-input"
                                        placeholder="Search songs to add..."
                                        x-model="searchQuery"

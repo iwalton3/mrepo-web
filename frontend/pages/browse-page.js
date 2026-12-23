@@ -1430,7 +1430,7 @@ export class BrowsePage extends Component {
                 <!-- Quick Filter -->
                 <div class="filter-bar">
                     <div class="filter-input-wrapper">
-                        <input type="text"
+                        <input type="search" autocomplete="off" enterkeyhint="search"
                                class="filter-input"
                                placeholder="Filter this list"
                                value="${this.state.filterText}"

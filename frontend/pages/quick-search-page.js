@@ -749,7 +749,7 @@ export class QuickSearchPage extends Component {
                 <div class="search-header">
                     <div class="search-box">
                         <i class="mi mi-search search-icon"></i>
-                        <input type="text"
+                        <input type="search" autocomplete="off" enterkeyhint="search"
                                class="search-input"
                                placeholder="Artists, albums, songs, folders"
                                x-model="searchQuery"

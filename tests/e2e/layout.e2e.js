@@ -262,5 +262,48 @@ const centerOf = (sel) => test.page.evaluate((s) => {
         await test.assertEqual(add.join(), 'Add all to queue');
     });
 
+    await test.test('visualizer: play is in the middle, and the seek bar seeks', async () => {
+        for (const viewport of [SMALL_PHONE, PHONE, { width: 600, height: 900 }, TABLET, DESKTOP]) {
+            await test.page.setViewport(viewport);
+            for (const mode of ['butterchurn', 'waveform']) {
+                await test.page.evaluate((m) => localStorage.setItem('music-visualizer-mode', m), mode);
+                await test.goto('/');
+                await test.goto('/visualizer/');
+                await test.page.waitForSelector('.toolbar .play-btn');
+                await test.page.evaluate((m) => { document.querySelector('visualizer-page').state.mode = m; }, mode);
+                await test.wait(200);
+                const off = await test.page.evaluate(() => {
+                    const bar = document.querySelector('.toolbar').getBoundingClientRect();
+                    const play = document.querySelector('.toolbar .play-btn').getBoundingClientRect();
+                    return (play.left + play.right) / 2 - (bar.left + bar.right) / 2;
+                });
+                await test.assert(Math.abs(off) <= 1, `${viewport.width}px ${mode}: play is ${off}px off the middle`);
+            }
+        }
+
+        const sought = await test.page.evaluate(async () => {
+            const { player, playerStore } = await import('/stores/player-store.js');
+            await player.play({ ...playerStore.state.queue[0] });
+            for (let i = 0; i < 50 && !(playerStore.state.duration > 10); i++) await new Promise((r) => setTimeout(r, 100));
+            await new Promise((r) => setTimeout(r, 600));
+            const bar = document.querySelector('.toolbar .seek-slider');
+            const target = Math.floor(playerStore.state.duration / 2);
+            bar.value = target;
+            bar.dispatchEvent(new Event('input', { bubbles: true }));
+            const during = playerStore.state.currentTime;
+            await new Promise((r) => setTimeout(r, 600));
+            const held = Number(bar.value);
+            bar.dispatchEvent(new Event('change', { bubbles: true }));
+            await new Promise((r) => setTimeout(r, 900));
+            const result = { target, during, held, after: playerStore.state.currentTime, shown: Number(bar.value) };
+            player.pause();
+            return result;
+        });
+        await test.assert(sought.during < 5, 'dragging alone does not seek');
+        await test.assertEqual(sought.held, sought.target, 'the bar stays under the finger');
+        await test.assert(sought.after >= sought.target && sought.after < sought.target + 4, JSON.stringify(sought));
+        await test.assert(Math.abs(sought.shown - sought.after) < 2, JSON.stringify(sought));
+    });
+
     await test.teardown();
 })();
