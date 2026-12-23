@@ -9,7 +9,6 @@
  */
 
 import { defineComponent, html, when, Component } from 'vdx/framework.js';
-import { coverStyle } from '../components/cover.js';
 import { songs as songsApi, getStreamUrl } from '../offline/offline-api.js';
 import { getAudioUrl } from '../offline/offline-audio.js';
 import { player } from '../stores/player-store.js';
@@ -1526,7 +1525,6 @@ export class LoopsongPage extends Component {
                     <div class="loop-badge">${analyzing ? 'Analyzing...' : 'Loop Mode'}</div>
 
                     <div class="song-info">
-                        <span class="cover" style="${coverStyle(song)}"></span>
                         <h1 class="song-title">${song?.title || 'Unknown'}</h1>
                         <div class="song-artist">${song?.artist || 'Unknown Artist'}</div>
                         ${when(song?.album, html`
@@ -1839,11 +1837,6 @@ export class LoopsongPage extends Component {
         }
 
         @media (max-width: 480px) {
-            .song-info .cover {
-                width: 120px;
-                margin-bottom: 1rem;
-            }
-
             .song-info,
             .loop-badge {
                 margin-bottom: 1rem;
@@ -1862,11 +1855,6 @@ export class LoopsongPage extends Component {
             }
         }
 
-        .song-info .cover {
-            width: 180px;
-            margin: 0 auto 1.5rem;
-            border-radius: var(--radius-lg);
-        }
     `
 }
 

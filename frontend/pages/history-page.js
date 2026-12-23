@@ -17,7 +17,6 @@ import { player } from '../stores/player-store.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum } from '../components/song-context-menu.js';
 import '../components/scroll-to-top.js';
 import 'vdxui/button/button.js';
-import { coverStyle } from '../components/cover.js';
 import 'vdxui/overlay/dialog.js';
 import 'vdxui/misc/spinner.js';
 
@@ -449,7 +448,6 @@ export class HistoryPage extends Component {
                      on-click="${() => this.handleItemClick(item)}"
                      on-contextmenu="${(e) => this.handleItemContextMenu(item, e)}">
                     <span class="history-num">${index + 1}</span>
-                    <span class="cover" style="${coverStyle(item)}"></span>
                     <div class="history-info">
                         <div class="song-title">${this.getDisplayTitle(item)}</div>
                         <div class="song-meta">
@@ -480,7 +478,6 @@ export class HistoryPage extends Component {
                      on-click="${() => this.handleItemClick(item)}"
                      on-contextmenu="${(e) => this.handleItemContextMenu(item, e)}">
                     <span class="play-count-badge">${item.play_count}</span>
-                    <span class="cover" style="${coverStyle(item)}"></span>
                     <div class="history-info">
                         <div class="song-title">${this.getDisplayTitle(item)}</div>
                         <div class="song-meta">
@@ -1059,7 +1056,6 @@ export class HistoryPage extends Component {
         }
 
         @media (max-width: 767px) {
-            .history-num,
             .history-meta .duration {
                 display: none;
             }

@@ -21,7 +21,6 @@ import offlineStore from '../offline/offline-store.js';
 import { searchOfflineSongs } from '../offline/offline-db.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum, navigateToFolder } from '../components/song-context-menu.js';
 import 'vdxui/button/button.js';
-import { coverStyle } from '../components/cover.js';
 import 'vdxui/misc/spinner.js';
 
 export class QuickSearchPage extends Component {
@@ -911,7 +910,6 @@ export class QuickSearchPage extends Component {
                                                  on-touchstart-passive="${(e) => this.handleTouchStart(song, e)}"
                                                  on-touchmove-passive="handleTouchMove"
                                                  on-touchend="handleTouchEnd">
-                                                <span class="cover" style="${coverStyle(song)}"></span>
                                                 <div class="song-info">
                                                     <div class="song-title">${this.getDisplayTitle(song)}</div>
                                                     <div class="song-meta">
@@ -948,7 +946,7 @@ export class QuickSearchPage extends Component {
                                 <div class="section-items artists-grid">
                                     ${each(results.artists.slice(0, this.state.artistsLimit), artist => html`
                                         <div class="artist-card" on-click="${() => this.handleArtistClick(artist)}">
-                                            <div class="cover plain artist-avatar" style="${coverStyle({ artist: artist.name })}"><i class="mi mi-user"></i></div>
+                                            <div class="tile"><i class="mi mi-user"></i></div>
                                             <div class="artist-info">
                                                 <div class="artist-name">${artist.name}</div>
                                                 <div class="artist-count">${artist.song_count} ${artist.song_count === 1 ? 'song' : 'songs'}</div>
@@ -977,11 +975,10 @@ export class QuickSearchPage extends Component {
                                 <div class="section-items albums-grid">
                                     ${each(results.albums.slice(0, this.state.albumsLimit), album => html`
                                         <div class="album-card" on-click="${() => this.handleAlbumClick(album)}">
-                                            <div class="cover album-art" style="${coverStyle({ album: album.name })}"></div>
+                                            <div class="tile"><i class="mi mi-disc"></i></div>
                                             <div class="album-info">
                                                 <div class="album-name">${album.name}</div>
-                                                <div class="album-artist">${album.artist || 'Unknown Artist'}</div>
-                                                <div class="album-count">${album.song_count} ${album.song_count === 1 ? 'song' : 'songs'}</div>
+                                                <div class="album-artist">${album.artist || 'Unknown Artist'} • ${album.song_count} ${album.song_count === 1 ? 'song' : 'songs'}</div>
                                             </div>
                                             <div class="card-actions">
                                                 <button class="action-btn" title="Queue All"
@@ -1012,7 +1009,6 @@ export class QuickSearchPage extends Component {
                                              on-touchstart-passive="${(e) => this.handleTouchStart(song, e)}"
                                              on-touchmove-passive="handleTouchMove"
                                              on-touchend="handleTouchEnd">
-                                            <span class="cover" style="${coverStyle(song)}"></span>
                                             <div class="song-info">
                                                 <div class="song-title">${this.getDisplayTitle(song)}</div>
                                                 <div class="song-meta">
@@ -1043,7 +1039,7 @@ export class QuickSearchPage extends Component {
                                 <div class="section-items folders-list">
                                     ${each(results.folders.slice(0, this.state.foldersLimit), folder => html`
                                         <div class="folder-item" on-click="${() => this.handleFolderClick(folder)}">
-                                            <div class="folder-icon"><i class="mi mi-folder"></i></div>
+                                            <div class="tile"><i class="mi mi-folder"></i></div>
                                             <div class="folder-info">
                                                 <div class="folder-name">${folder.name}</div>
                                                 <div class="folder-path">${folder.path}</div>
@@ -1391,7 +1387,8 @@ export class QuickSearchPage extends Component {
         }
 
         /* Artists Grid */
-        .artists-grid {
+        .artists-grid,
+        .albums-grid {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
             gap: 0.75rem;
@@ -1415,7 +1412,9 @@ export class QuickSearchPage extends Component {
             background: var(--surface-300);
         }
 
-        .artist-card {
+        .artist-card,
+        .album-card {
+            min-height: 52px;
             display: flex;
             align-items: center;
             gap: 0.75rem;
@@ -1425,13 +1424,9 @@ export class QuickSearchPage extends Component {
             transition: background 0.15s;
         }
 
-        .artist-card:hover {
+        .artist-card:hover,
+        .album-card:hover {
             background: var(--surface-100);
-        }
-
-        .artist-avatar {
-            width: 48px;
-            border-radius: 50%;
         }
 
         .artist-info {
@@ -1486,39 +1481,8 @@ export class QuickSearchPage extends Component {
         }
 
         /* Albums Grid */
-        .albums-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-            gap: 0.75rem;
-        }
-
-        .album-card {
-            display: flex;
-            flex-direction: column;
-            padding: 0.5rem;
-            border-radius: var(--radius);
-            cursor: pointer;
-            transition: background 0.15s;
-            position: relative;
-        }
-
-        .album-card .card-actions {
-            position: absolute;
-            top: 0.875rem;
-            right: 0.875rem;
-        }
-
-        .album-card:hover {
-            background: var(--surface-100);
-        }
-
-        .album-art {
-            width: 100%;
-            border-radius: var(--radius);
-            margin-bottom: 0.625rem;
-        }
-
         .album-info {
+            flex: 1;
             overflow: hidden;
         }
 
@@ -1536,12 +1500,6 @@ export class QuickSearchPage extends Component {
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-        }
-
-        .album-count {
-            font-size: 0.75rem;
-            color: var(--text-muted);
-            margin-top: 0.125rem;
         }
 
         /* Songs List */
@@ -1651,17 +1609,6 @@ export class QuickSearchPage extends Component {
             background: var(--surface-100);
         }
 
-        .folder-icon {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            width: 38px;
-            height: 38px;
-            border-radius: 8px;
-            background: var(--surface-100);
-            color: var(--text-secondary);
-        }
-
         .folder-info {
             flex: 1;
             overflow: hidden;
@@ -1709,11 +1656,6 @@ export class QuickSearchPage extends Component {
                 grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
             }
 
-            .albums-grid {
-                gap: 0.25rem;
-                grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-            }
-
             .add-btn,
             .radio-btn,
             .card-actions {
@@ -1724,11 +1666,13 @@ export class QuickSearchPage extends Component {
         @media (max-width: 767px) {
             .song-item,
             .folder-item,
-            .artist-card {
+            .artist-card,
+            .album-card {
                 padding: 0 0.25rem;
             }
 
-            .artists-grid {
+            .artists-grid,
+            .albums-grid {
                 grid-template-columns: 1fr;
                 gap: 0.25rem;
             }
@@ -1747,7 +1691,8 @@ export class QuickSearchPage extends Component {
 
         /* Out of the flow until wanted, so a hidden pair of buttons does not truncate the name */
         @media (min-width: 768px) {
-            .artist-card:not(:hover) .card-actions {
+            .artist-card:not(:hover) .card-actions,
+            .album-card:not(:hover) .card-actions {
                 display: none;
             }
         }

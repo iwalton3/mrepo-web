@@ -17,7 +17,6 @@ import offlineStore, { shouldShowOfflineWarnings, setDownloadProgress, computeOf
 import { downloadSong, canCacheOffline } from '../offline/offline-audio.js';
 import { player } from '../stores/player-store.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum } from '../components/song-context-menu.js';
-import { coverStyle } from '../components/cover.js';
 import '../components/scroll-to-top.js';
 import '../components/playlist-download-btn.js';
 import 'vdxui/button/button.js';
@@ -1219,7 +1218,6 @@ export class PlaylistsPage extends Component {
                               on-touchend="${(e) => g.handleTouchEnd(e)}"><i class="mi mi-grip"></i></span>
                     `))}
                     <span class="song-num">${index + 1}</span>
-                    <span class="cover" style="${coverStyle(song)}"></span>
                     <div class="song-info">
                         <div class="song-title">${song.disc_number > 1 || song.track_number ? html`<span class="track-number">${song.disc_number > 1 ? `${song.disc_number}-` : ''}${song.track_number ? String(song.track_number).padStart(2, '0') : ''}</span>` : ''}${this.getDisplayTitle(song)}</div>
                         <div class="song-meta">
@@ -1449,7 +1447,7 @@ export class PlaylistsPage extends Component {
                                     <div class="playlist-list">
                                         ${each(myPlaylists, playlist => html`
                                             <div class="playlist-item" on-click="${() => this.handlePlaylistClick(playlist)}">
-                                                <span class="cover plain" style="${coverStyle(playlist)}">
+                                                <span class="tile">
                                                     <i class="mi ${playlist.name === 'Favorites' ? 'mi-heart-fill' : 'mi-playlist'}"></i>
                                                 </span>
                                                 <div class="playlist-info">
@@ -1489,7 +1487,7 @@ export class PlaylistsPage extends Component {
                                 <div class="playlist-list">
                                     ${each(publicPlaylists, playlist => html`
                                         <div class="playlist-item" on-click="${() => this.handlePlaylistClick(playlist)}">
-                                            <span class="cover plain" style="${coverStyle(playlist)}">
+                                            <span class="tile">
                                                     <i class="mi ${playlist.name === 'Favorites' ? 'mi-heart-fill' : 'mi-playlist'}"></i>
                                                 </span>
                                             <div class="playlist-info">
@@ -1629,9 +1627,6 @@ export class PlaylistsPage extends Component {
 
                 ${when(currentPlaylist, () => html`
                         <div class="playlist-header">
-                            <span class="cover plain" style="${coverStyle(currentPlaylist)}">
-                                <i class="mi ${currentPlaylist.name === 'Favorites' ? 'mi-heart-fill' : 'mi-playlist'}"></i>
-                            </span>
                             <div class="playlist-heading">
                                 <h1>${currentPlaylist.name}</h1>
                                 ${when(currentPlaylist.description, html`
@@ -2034,7 +2029,7 @@ export class PlaylistsPage extends Component {
             display: flex;
             align-items: center;
             gap: 0.875rem;
-            min-height: 64px;
+            min-height: 56px;
             padding: 0 0.5rem;
             border-radius: var(--radius);
             cursor: pointer;
@@ -2047,11 +2042,6 @@ export class PlaylistsPage extends Component {
 
         .playlist-icon {
             font-size: 1.25rem;
-        }
-
-        .playlist-item .cover {
-            width: 48px;
-            font-size: 1.125rem;
         }
 
         .playlist-info {
@@ -2154,15 +2144,7 @@ export class PlaylistsPage extends Component {
         }
 
         .playlist-header {
-            display: flex;
-            align-items: center;
-            gap: 1.25rem;
             margin-bottom: 1.25rem;
-        }
-
-        .playlist-header .cover {
-            width: 112px;
-            font-size: 2rem;
         }
 
         .playlist-heading {
@@ -2809,7 +2791,6 @@ export class PlaylistsPage extends Component {
             }
 
             .playlists-page:not(.detail-view) .page-title,
-            .song-num,
             .song-duration {
                 display: none;
             }
@@ -2828,12 +2809,7 @@ export class PlaylistsPage extends Component {
             }
 
             .playlist-header {
-                gap: 1rem;
                 margin-bottom: 1rem;
-            }
-
-            .playlist-header .cover {
-                width: 80px;
             }
 
             .playlist-header h1 {

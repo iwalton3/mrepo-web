@@ -20,7 +20,6 @@ import offlineStore, { shouldUseOffline } from '../offline/offline-store.js';
 import eqPresetsStore from '../stores/eq-presets-store.js';
 import { setBiquadQ } from '../stores/biquad-q.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum, navigateToCategory, navigateToGenre, navigateToFolder } from '../components/song-context-menu.js';
-import { coverStyle } from '../components/cover.js';
 import '../components/scroll-to-top.js';
 import 'vdxui/form/slider.js';
 import 'vdxui/button/button.js';
@@ -1384,7 +1383,6 @@ export class NowPlayingPage extends Component {
                                               on-touchend="${(e) => g.handleTouchEnd(e)}"><i class="mi mi-grip"></i></span>
                                     `)}
                                     <span class="queue-index">${index + 1}</span>
-                                    <span class="cover" style="${coverStyle(item)}"></span>
                                     <div class="queue-info">
                                         <div class="queue-title">${item.track_number ? html`<span class="track-number">${String(item.track_number).padStart(2, '0')}</span>` : ''}${this.getDisplayTitle(item)}</div>
                                         <div class="queue-meta">
@@ -1444,7 +1442,6 @@ export class NowPlayingPage extends Component {
                 ${when(visibleQueueLength > 0, () => html`
                     <div class="bottom-bar">
                         <div class="np-song">
-                            <span class="cover" style="${coverStyle(song)}"></span>
                             <div class="np-text">
                                 <div class="np-title">${song ? this.getDisplayTitle(song) : 'Nothing playing'}</div>
                                 <div class="np-artist">${song ? (song.artist || 'Unknown') : 'Pick a song from the queue'}</div>
@@ -2169,10 +2166,6 @@ export class NowPlayingPage extends Component {
             min-width: 0;
         }
 
-        .np-song .cover {
-            width: 52px;
-        }
-
         .np-text {
             min-width: 0;
         }
@@ -2676,10 +2669,13 @@ export class NowPlayingPage extends Component {
                 padding: 0 0.25rem;
             }
 
-            .queue-index,
             .queue-album,
             .queue-duration {
                 display: none;
+            }
+
+            .queue-index {
+                min-width: 1.5rem;
             }
 
             .queue-header {
@@ -2707,10 +2703,6 @@ export class NowPlayingPage extends Component {
             .bottom-bar {
                 display: block;
                 padding: 0.625rem 0.75rem 0.5rem;
-            }
-
-            .np-song .cover {
-                width: 44px;
             }
 
             .np-text {

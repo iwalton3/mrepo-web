@@ -12,7 +12,6 @@ import { browse } from '../offline/offline-api.js';
 import { player, playerStore } from '../stores/player-store.js';
 import offlineStore from '../offline/offline-store.js';
 import 'vdxui/button/button.js';
-import { coverStyle } from '../components/cover.js';
 import 'vdxui/selection/dropdown.js';
 import 'vdxui/misc/spinner.js';
 
@@ -247,10 +246,6 @@ export class RadioPage extends Component {
                         ${when(currentSong, () => html`
                             <!-- Now Playing -->
                             <div class="now-playing">
-                                <div class="album-art">
-                                    <div class="cover art-placeholder ${isPlaying ? 'playing' : ''}" style="${coverStyle(currentSong)}"></div>
-                                </div>
-
                                 <div class="song-info">
                                     <h2 class="song-title">${currentSong.title}</h2>
                                     <p class="song-artist">${currentSong.artist || 'Unknown Artist'}</p>
@@ -292,7 +287,6 @@ export class RadioPage extends Component {
                                     ${each(queue.slice(0, 10), (song, index) => html`
                                         <div class="queue-item">
                                             <span class="queue-num">${index + 1}</span>
-                                                <span class="cover" style="${coverStyle(song)}"></span>
                                             <div class="queue-info">
                                                 <div class="queue-title">${song.title}</div>
                                                 <div class="queue-artist">${song.artist || 'Unknown'}</div>
@@ -464,26 +458,6 @@ export class RadioPage extends Component {
             margin-bottom: 2rem;
         }
 
-        .album-art {
-            width: 180px;
-            height: 180px;
-            margin: 0 auto 1.5rem;
-        }
-
-        .art-placeholder {
-            width: 100%;
-            border-radius: var(--radius-lg);
-        }
-
-        .art-placeholder.playing {
-            animation: pulse-art 2s ease-in-out infinite;
-        }
-
-        @keyframes pulse-art {
-            0%, 100% { transform: scale(1); }
-            50% { transform: scale(1.02); }
-        }
-
         .song-title {
             font-size: 1.25rem;
             font-weight: 700;
@@ -583,14 +557,6 @@ export class RadioPage extends Component {
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-        }
-
-        /* Mobile */
-        @media (max-width: 767px) {
-            .album-art {
-                width: 140px;
-                height: 140px;
-            }
         }
     `
 }

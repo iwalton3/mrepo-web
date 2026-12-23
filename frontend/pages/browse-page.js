@@ -20,7 +20,6 @@ import '../components/vfs-folder-manager.js';
 import offlineStore, { setDownloadProgress, computeOfflineFilterSets, formatBytes } from '../offline/offline-store.js';
 import { downloadSong, canCacheOffline, downloadFolder, downloadByFilter, deleteOfflineFolderDownload } from '../offline/offline-audio.js';
 import { showSongContextMenu } from '../components/song-context-menu.js';
-import { coverStyle } from '../components/cover.js';
 import '../components/scroll-to-top.js';
 import 'vdxui/data/virtual-list.js';
 import 'vdxui/button/button.js';
@@ -1091,19 +1090,12 @@ export class BrowsePage extends Component {
         });
     }
 
-    /** Leading tile of a row: albums and songs get their cover, everything else an icon. */
     renderItemIcon(item) {
         const isPath = this.state.viewMode === 'filepath';
         const level = this.state.level;
-        if (item.uuid || (!isPath && level === 'songs')) {
-            return html`<span class="cover item-icon" style="${coverStyle(item)}"></span>`;
-        }
-        if (!isPath && level === 'album') {
-            return html`<span class="cover item-icon" style="${coverStyle({ album: item.name })}"></span>`;
-        }
-        const icon = isPath ? 'folder'
-            : ({ category: 'grid', genre: 'tag', artist: 'user', artists: 'user' })[level] || 'folder';
-        return html`<span class="item-icon"><i class="mi mi-${icon}"></i></span>`;
+        const icon = item.uuid ? 'note' : isPath ? 'folder'
+            : ({ category: 'grid', genre: 'tag', artist: 'user', artists: 'user', album: 'disc', songs: 'note' })[level] || 'folder';
+        return html`<span class="tile item-icon"><i class="mi mi-${icon}"></i></span>`;
     }
 
     getItemSubtitle(item) {
@@ -1845,7 +1837,7 @@ export class BrowsePage extends Component {
                                                 if (!item) {
                                                     return html`
                                                         <div class="item loading-placeholder">
-                                                            <span class="item-icon"><i class="mi mi-folder"></i></span>
+                                                            <span class="tile item-icon"><i class="mi mi-folder"></i></span>
                                                             <div class="item-info">
                                                                 <div class="item-name">Loading...</div>
                                                             </div>
@@ -2300,22 +2292,7 @@ export class BrowsePage extends Component {
             background: var(--surface-100);
         }
 
-        .item-icon {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex: none;
-            width: 38px;
-            height: 38px;
-        }
-
-        .item-icon:not(.cover) {
-            border-radius: 8px;
-            background: var(--surface-100);
-            color: var(--text-secondary);
-        }
-
-        .item:hover .item-icon:not(.cover) {
+        .item:hover .item-icon {
             background: var(--surface-200);
         }
 

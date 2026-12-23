@@ -179,31 +179,17 @@ button, input, select, textarea { font-family: inherit; }
 .mi-more { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23000'%3E%3Ccircle cx='5.5' cy='12' r='1.8'/%3E%3Ccircle cx='12' cy='12' r='1.8'/%3E%3Ccircle cx='18.5' cy='12' r='1.8'/%3E%3C/svg%3E"); }
 .mi-grip { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23000'%3E%3Cg%3E%3Ccircle cx='9' cy='6' r='1.5'/%3E%3Ccircle cx='15' cy='6' r='1.5'/%3E%3Ccircle cx='9' cy='12' r='1.5'/%3E%3Ccircle cx='15' cy='12' r='1.5'/%3E%3Ccircle cx='9' cy='18' r='1.5'/%3E%3Ccircle cx='15' cy='18' r='1.5'/%3E%3C/g%3E%3C/svg%3E"); }
 
-/* ---- Cover tile: the app has no album art, so a record in a colour derived from the
-       album (components/cover.js) stands in for it. Same album, same colour. ---- */
-.cover {
+/* Neutral icon box in front of a row that is not a song (folder, artist, album, playlist) */
+.tile {
     display: flex;
     align-items: center;
     justify-content: center;
     flex: none;
-    width: 36px;
-    aspect-ratio: 1;
-    border-radius: 18%;
-    overflow: hidden;
-    color: hsl(var(--cover-h, 210) 60% 88% / 0.9);
-    background:
-        radial-gradient(circle at var(--cover-x, 70%) var(--cover-y, 75%),
-            hsl(var(--cover-h, 210) 30% 12%) 0 7%,
-            hsl(var(--cover-h, 210) 48% 70%) 7.5% 17%,
-            transparent 17.5%),
-        repeating-radial-gradient(circle at var(--cover-x, 70%) var(--cover-y, 75%),
-            hsl(var(--cover-h, 210) 28% 28%) 0 5%,
-            hsl(calc(var(--cover-h, 210) + 14) 30% 33%) 5.5% 10%);
-}
-
-/* An icon tile instead of a record: playlists, artists */
-.cover.plain {
-    background: linear-gradient(145deg, hsl(var(--cover-h, 210) 32% 36%), hsl(var(--cover-h, 210) 34% 22%));
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    background: var(--surface-100);
+    color: var(--text-secondary);
 }
 
 /* ---- Shared page furniture ---- */

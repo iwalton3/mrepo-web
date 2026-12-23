@@ -8,7 +8,6 @@
 import { defineComponent, html, when, contain, Component } from 'vdx/framework.js';
 import { debounce } from 'vdx/utils.js';
 import { player, playerStore } from '../stores/player-store.js';
-import { coverStyle } from './cover.js';
 
 export class MiniPlayer extends Component {
     static stores = { player: playerStore }
@@ -103,7 +102,6 @@ export class MiniPlayer extends Component {
         return html`
             <div class="mini-player">
                 <button class="song-info" on-click="openNowPlaying" title="Open Now Playing">
-                    <span class="cover" style="${coverStyle(song)}"></span>
                     <span class="song-text">
                         <span class="title">${song.title}</span>
                         <span class="artist">
@@ -190,17 +188,12 @@ export class MiniPlayer extends Component {
             grid-area: song;
             display: flex;
             align-items: center;
-            gap: 0.75rem;
             min-width: 0;
             padding: 0;
             border: none;
             background: none;
             text-align: left;
             cursor: pointer;
-        }
-
-        .cover {
-            width: 52px;
         }
 
         .song-text {
@@ -350,10 +343,6 @@ export class MiniPlayer extends Component {
 
             .song-info {
                 flex: 1;
-            }
-
-            .cover {
-                width: 42px;
             }
 
             .volume-section,

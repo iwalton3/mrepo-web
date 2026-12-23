@@ -1,8 +1,8 @@
 {
-  "version": "2fe0369d",
-  "timestamp": 1797982837444,
-  "generatedAt": "2026-12-22T23:40:37.444Z",
-  "fileCount": 60,
+  "version": "32ce6748",
+  "timestamp": 1797985558916,
+  "generatedAt": "2026-12-23T00:25:58.916Z",
+  "fileCount": 59,
   "files": [
     "/api/music-api.js",
     "/componentlib/button/button.js",
@@ -13,7 +13,6 @@
     "/componentlib/overlay/scroll-lock.js",
     "/componentlib/overlay/toast.js",
     "/componentlib/selection/dropdown.js",
-    "/components/cover.js",
     "/components/eq-response-canvas.js",
     "/components/loudness-curve.js",
     "/components/mini-player.js",
