@@ -388,6 +388,30 @@ const secondTab = async (route) => {
         await test.assertEqual(await shown(), 'BC');
     });
 
+    await test.test('an answer that comes in the temporary queue leaves that queue alone', async () => {
+        for (const [what, request] of [['a change', 'queue_add"'], ['a read', 'queue_list"']]) {
+            await fill(songs.slice(0, 2));
+            await open('/');
+            const rows = await inPage(async (player, ac, [request, c]) => {
+                const real = window.fetch;
+                let letGo;
+                const later = new Promise((r) => { letGo = r; });
+                window.fetch = async (url, options) => { const answer = await real(url, options); if ((options?.body || '').includes(request)) await later; return answer; };
+                const asked = request.startsWith('queue_add') ? player.addToQueue(c) : ac.refreshQueue();
+                await new Promise((r) => setTimeout(r, 200));
+                await player.enterTempQueueMode();
+                letGo();
+                await asked;
+                await new Promise((r) => setTimeout(r, 300));
+                window.fetch = real;
+                const rows = player.state.queue.length;
+                await player.exitTempQueueMode();
+                return rows;
+            }, [request, songs[2]]);
+            await test.assertEqual(rows, 0, `${what} put ${rows} rows into the temporary queue`);
+        }
+    });
+
     await test.test('no answer, then a server that cannot list the queue for a while: its queue shows in the end', async () => {
         await fill(songs.slice(0, 2));
         await open('/');

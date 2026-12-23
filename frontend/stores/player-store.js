@@ -1291,7 +1291,8 @@ class AudioController {
         try {
             result = await request();
             if (result.error) throw new Error(result.error);
-            if (!this._overlap && result.items) this._showQueue(result);
+            // The temporary queue may have been opened meanwhile: the answer is for the other one
+            if (!this._overlap && result.items && !this.store.state.tempQueueMode) this._showQueue(result);
             return result;
         } finally {
             this._changes--;
@@ -1306,14 +1307,14 @@ class AudioController {
 
     /**
      * The queue, and this device's number when it was asked for. [null] if that failed, if the queue was
-     * changed from here meanwhile, or if it is only the stored copy and a queue is on screen. (Working
+     * changed from here or the temporary one opened meanwhile, or if it is only the stored copy and a queue is on screen. (Working
      * offline the stored copy is the queue, and not marked.)
      */
     async _readQueue() {
         await this._indexSaved;  // else the answer does not know of it
         const asked = getCurrentQueueSeq(), before = this._changeEvents;
         const result = await queueApi.list({ limit: 10000 });
-        const old = this._changeEvents !== before || result.fromCache && this.store.state.queue.length > 0;
+        const old = this._changeEvents !== before || this.store.state.tempQueueMode || result.fromCache && this.store.state.queue.length > 0;
         return result.error || old ? [null] : [result, asked];
     }
 
@@ -5630,11 +5631,11 @@ class AudioController {
         return !el.paused && !el.ended && isFinite(el.duration) && this._left(el) <= HANDOFF_FINISH_S;
     }
 
-    /** Whether the other element still has the song before this one, as this one has not come yet. */
+    /** Whether the other element still has the song before this one, as this one has not come yet. (Not: one that has stalled.) */
     _isWaiting() {
         const { audio, preloadAudio } = this;
         return !this.preloadedSong && !!preloadAudio.getAttribute('src') && !!audio.getAttribute('src')
-            && !audio.error && audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
+            && !audio.error && audio.played.length === 0 && audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
     }
 
     /** Seconds until a song's end, at the speed it plays. */

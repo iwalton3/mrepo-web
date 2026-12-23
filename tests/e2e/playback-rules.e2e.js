@@ -445,6 +445,22 @@ const cases = {
         await plays(B);
     },
 
+    'the last song stalls, then Pause and Play: the song before it stays silent': async () => {
+        await go([A, B]);
+        await preloaded();
+        end(1);
+        await plays(B);
+        await wait(700);
+        Object.defineProperty(ac.audio, 'readyState', { configurable: true, get: () => 2 });
+        player.pause();
+        await wait(200);
+        player.resume();
+        await wait(300);
+        is(on(ac.preloadAudio), false, 'A plays');
+        delete ac.audio.readyState;
+        await plays(B);
+    },
+
     // ---- history
 
     'history: one entry and one update for each song that has played': async () => {
