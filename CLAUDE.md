@@ -172,8 +172,13 @@ Configure Web Audio API ReplayGain nodes BEFORE calling `play()` on secondary au
 
 ## Audio Player Patterns
 
+- **A new song goes through `play()`, and only `_start()` starts the current element** (for `play()`, `resume()` and a rebuild). `_settle()` alone sets `isPlaying`, both volumes and which element is silent. Do not set them elsewhere, and do not add a check for one case where `_settle()` can force the state.
+- A press that chooses a song calls `_press()`, which also ends a Pause; `play()` never does. If it has to wait for the server, it starts the song only if `_pressed` is still its number.
+- `queueIndex` is set in many places. While a song plays, `_settle()` corrects it to that song's row. Nothing corrects it for a paused one.
+- **The current song loops near its end, at 0.05 once it comes round**, so that Android does not freeze the page when the next one is late. Never reload or pause the old element before the new one is heard.
+- Known, and left: presses a few ms apart can show one song and play another, or leave it silent, and the next press puts it right; a system pause in the instant of a rebuild is lost; a next song that never arrives and never fails leaves the old one at 0.05, and Next gets out, Pause and Play do not; after five broken songs in a row the player stops.
 - **Per-track vs global controls**: ReplayGain uses Web Audio API gain nodes; user volume uses HTML5 `audio.volume`
-- **Dual-mode architecture**: Simple mode is `source → EQ → destination`; crossfade mode adds `replayGainNode → fadeGain → mixer`
+- **Web Audio only when crossfade or an effect needs it**: then `source → replayGainNode → fadeGain → mixer → EQ → destination`, for both elements. Without it `_setFade()` turns the element itself down
 - **Mobile latencyHint**: Use `'playback'` on mobile to prevent crackling
 - **Lazy AnalyserNode**: Create only when visualizer is open (FFT runs even when not read)
 
