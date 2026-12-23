@@ -1102,7 +1102,7 @@ class AudioController {
         const node = this._fadeGains[index], el = this._audioElements[index];
         if (this._dualPipelineActive) {
             if (Math.abs(node.gain.value - value) > 0.001) this._forceRecreateGainAtIndex(index, value);
-        } else if (value !== 1) {  // no mixer: turn the element itself down
+        } else if (value === LOOP_VOLUME) {  // no mixer: turn the element itself down. 0 is a paused one's
             el.volume = Math.min(el.volume, value);
             el._quiet = true;
         } else if (el._quiet && el === this.audio) {
@@ -1638,6 +1638,7 @@ class AudioController {
             }
         }
 
+        if (this._isWaiting()) this.preloadAudio.play().catch(() => {});  // round again, see _settle()
         try {
             await this._start(op);
             this.playStartTime = Date.now();
@@ -5675,6 +5676,13 @@ class AudioController {
         return !el.paused && !el.ended && isFinite(el.duration) && this._left(el) <= HANDOFF_FINISH_S;
     }
 
+    /** Whether the other element still has the song before this one, as this one has not come yet. */
+    _isWaiting() {
+        const { audio, preloadAudio } = this;
+        return !this.preloadedSong && !!preloadAudio.getAttribute('src') && !!audio.getAttribute('src')
+            && !audio.error && audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
+    }
+
     /** Seconds until a song's end, at the speed it plays. */
     _left(el = this.audio) {
         return (el.duration - el.currentTime) / (el.playbackRate || 1);
@@ -5738,6 +5746,7 @@ class AudioController {
                 });
                 if (!el.paused && !el.ended) return;  // the new song is late, and this one goes on for it
             }
+            if (this._isWaiting()) return;  // paused meanwhile: resume() needs it again
 
             // Try offline audio first
             let audioUrl = await getAudioUrl(nextSong.uuid);

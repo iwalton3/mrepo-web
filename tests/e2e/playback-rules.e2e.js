@@ -421,6 +421,29 @@ const cases = {
         is(quiet > 20 && heardAt.filter(([, a, b]) => !b && a !== 1 && a !== 0.05).length <= 1, true, 'then the old one at 0.05: ' + quiet + ' of ' + late);
         await plays(B);
     },
+    'L1 the next song is 6 s late, with Pause and Play in between: how loud': async () => {
+        player.setVolume(1);
+        mode[B.uuid] = 'slow10000';
+        await go([A, B, C], 0);
+        is(ac._dualPipelineActive, false, 'Web Audio');
+        const heardAt = [], begun = performance.now();
+        let paused = false;
+        end(1);
+        await until('the seek', () => loud(ac.audio));
+        while (nm(ac.audio.src) !== 'B' || ac.audio.currentTime < 2.5) {
+            if (performance.now() - begun > 16000) throw new Error('B never comes: ' + now());
+            if (!paused && performance.now() - begun > 3500) { paused = true; player.pause(); await silent(400); player.resume(); await wait(300); }
+            const v = Object.fromEntries(ac._audioElements.map((el) => [nm(el.src), loud(el)]));
+            heardAt.push([Math.round(performance.now() - begun), v.A ?? 0, v.B ?? 0]);
+            await wait(100);
+        }
+        const mute = heardAt.filter(([, a, b]) => !a && !b);
+        is(mute.length, 0, 'moments of silence');
+        const quiet = heardAt.filter(([, a, b]) => !b && a === 0.05).length, late = heardAt.filter(([, , b]) => !b).length;
+        is(heardAt[0].slice(1), [1, 0], 'at first');
+        is(quiet > 20 && heardAt.filter(([, a, b]) => !b && a !== 1 && a !== 0.05).length <= 1, true, 'then the old one at 0.05: ' + quiet + ' of ' + late);
+        await plays(B);
+    },
 
     // ---- history
 
