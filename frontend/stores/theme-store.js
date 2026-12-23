@@ -10,11 +10,13 @@ import { createStore } from 'vdx/framework.js';
 const STORAGE_KEY = 'mrepo-theme';
 const METERS_KEY = 'mrepo-meters';
 
-// meter: what <player-readout> draws ('spectrum' | 'vu'); chrome: the browser's own UI colour
+// meter: what <player-readout> draws ('spectrum' | 'scope' | 'vu'); chrome: the browser's own UI colour
 export const THEMES = [
     { id: 'default', name: 'Midnight', blurb: 'Quiet and dark.', chrome: '#0e1114' },
     { id: 'llama', name: 'Llama', blurb: 'Bevelled steel, a green LCD and a spectrum analyser.', chrome: '#30324a', meter: 'spectrum' },
+    { id: 'alloy', name: 'Alloy', blurb: 'Satin silver, navy glass and pale blue light.', chrome: '#b4c1d0', meter: 'spectrum' },
     { id: 'gel', name: 'Gel', blurb: 'Glass, gloss and full-colour icons.', chrome: '#cfe3f5', meter: 'spectrum' },
+    { id: 'obsidian', name: 'Obsidian', blurb: 'Polished black with a blue glow and a live waveform.', chrome: '#05080b', meter: 'scope' },
     { id: 'hifi', name: 'Hi-Fi', blurb: 'Walnut, brushed aluminium and a pair of VU meters.', chrome: '#2a1a10', meter: 'vu' },
     { id: 'pocket', name: 'Pocket', blurb: 'White plastic around a small grey screen.', chrome: '#eef0ee' }
 ];

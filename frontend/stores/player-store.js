@@ -2113,7 +2113,7 @@ class AudioController {
     /**
      * Read-only view of what is playing, for the theme meters. It branches off the end of the
      * chain, so nothing in the signal path is rewired. Builds the chain if there is none.
-     * @returns {Promise<Object|null>} { attach, spectrum, rms, close }
+     * @returns {Promise<Object|null>} { attach, spectrum, rms, wave, close }
      */
     async openTap() {
         await this._ensureAudioPipeline();
@@ -2178,6 +2178,13 @@ class AudioController {
                 for (const s of wave) sum += s * s;
                 return Math.sqrt(sum / wave.length) * makeup();
             }),
+            /** The last ~45 ms of the left channel, -1..1. */
+            wave: () => {
+                analysers[0].getFloatTimeDomainData(wave);
+                const gain = makeup();
+                for (let i = 0; i < wave.length; i++) wave[i] *= gain;
+                return wave;
+            },
             close: () => {
                 try { end?.disconnect(input); } catch (e) { /* context may be closed */ }
                 input.disconnect();

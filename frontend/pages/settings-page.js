@@ -1330,6 +1330,14 @@ export class SettingsPage extends Component {
         .swatch-llama b { font-family: 'mrepo Dot', monospace; }
         .swatch-llama .swatch-play { border-radius: 0; height: 26px; background: #4c4f70; color: #dfe1f5; box-shadow: inset 1px 1px 0 #9fa2c8, inset -1px -1px 0 #1b1c2b; }
 
+        .swatch-alloy { background: linear-gradient(#eef2f7, #a5b4c6 52%, #93a4b8 56%, #b4c1d0); }
+        .swatch-alloy .swatch-screen { background: linear-gradient(#1a2f49, #0c1828); color: #a8dcff; border-radius: 10px; box-shadow: inset 0 2px 4px #000; }
+        .swatch-alloy .swatch-play { background: radial-gradient(circle at 50% 22%, #fff, #d5dde7 48%, #9fb0c3); color: #14487e; box-shadow: 0 1px 3px rgba(5, 12, 22, 0.6); }
+
+        .swatch-obsidian { background: linear-gradient(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.1) 47%, transparent 48%), radial-gradient(70% 90% at 50% 125%, rgba(53, 184, 255, 0.7), transparent), #06090c; color: #fff; }
+        .swatch-obsidian .swatch-screen i { background: #35b8ff; }
+        .swatch-obsidian .swatch-play { background: radial-gradient(70% 44% at 50% 20%, rgba(255, 255, 255, 0.8), transparent), radial-gradient(circle at 50% 118%, #35b8ff, #0c3850 48%, #04080b 82%); box-shadow: 0 0 0 2px #7c8c98, 0 0 9px rgba(53, 184, 255, 0.6); }
+
         .swatch-gel { background: linear-gradient(#3f6e9c 0 48%, #12324f 50%, #1d4a70); color: #fff; }
         .swatch-gel .swatch-screen i { background: #8fd8ff; }
         .swatch-gel .swatch-play { background: radial-gradient(circle at 50% 120%, #7fe0ff, #1b7fd6 60%, #0c4f9c); box-shadow: inset 0 12px 8px -6px rgba(255, 255, 255, 0.75), 0 0 0 2px rgba(255, 255, 255, 0.35); }

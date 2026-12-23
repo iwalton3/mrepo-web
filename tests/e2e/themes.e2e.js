@@ -9,7 +9,7 @@
 const TestHelper = require('../test-helper');
 const test = new TestHelper();
 
-const THEMES = ['default', 'llama', 'gel', 'hifi', 'pocket'];
+const THEMES = ['default', 'llama', 'alloy', 'gel', 'obsidian', 'hifi', 'pocket'];
 const PHONE = { width: 360, height: 640, isMobile: true, hasTouch: true };
 const DESKTOP = { width: 1280, height: 800 };
 
@@ -135,7 +135,7 @@ const watchMeter = (n = 8) => test.page.evaluate(async (count) => {
     });
 
     await test.test('meters move with the music, survive an effect being switched, and rest when paused', async () => {
-        for (const theme of ['llama', 'hifi']) {
+        for (const theme of ['llama', 'obsidian', 'hifi']) {
             await reloadWith(theme, true);
             await test.goto('/');
             await toggle();

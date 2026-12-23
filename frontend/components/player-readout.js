@@ -89,7 +89,8 @@ export class PlayerReadout extends Component {
         }
         const dt = Math.min(0.1, (now - (this._last || now)) / 1000);
         this._last = now;
-        const moving = currentTheme().meter === 'vu' ? this._drawVu(canvas, dt) : this._drawSpectrum(canvas, dt);
+        const draw = { vu: this._drawVu, scope: this._drawScope, spectrum: this._drawSpectrum }[currentTheme().meter];
+        const moving = draw(canvas, dt);
         // Paused: let it fall to rest, then stop drawing until playback resumes
         if (this._playing || moving) this._raf = requestAnimationFrame(this._frame);
     }
@@ -162,6 +163,36 @@ export class PlayerReadout extends Component {
             }
         }
         return moving;
+    }
+
+    /** Oscilloscope: the wave itself, started at a rising edge so it holds still like a real one. */
+    _drawScope(canvas, dt) {
+        const ctx = this._prepare(canvas);
+        const { w, h, low, high } = this._look;
+        const wave = this._tap.wave();
+        const span = wave.length >> 1;
+        let start = 1;
+        while (start < span && !(wave[start - 1] < 0 && wave[start] >= 0)) start++;
+        if (start === span) start = 1;
+
+        const loud = this._playing ? 1 : 0;
+        this._levels[0] = (this._levels[0] ?? 0) + (loud - (this._levels[0] ?? 0)) * (1 - Math.exp(-dt / 0.12));
+        const gain = this._levels[0] * h * 0.62;
+        ctx.beginPath();
+        for (let x = 0; x <= w; x++) {
+            const y = h / 2 - Math.max(-0.46 * h, Math.min(0.46 * h, wave[start + Math.floor(x / w * (span - 1))] * gain));
+            if (x) ctx.lineTo(x, y);
+            else ctx.moveTo(x, y);
+        }
+        ctx.lineJoin = 'round';
+        for (const [colour, width, alpha] of [[low, 5, 0.45], [low, 2.5, 0.9], [high, 1.1, 1]]) {
+            ctx.strokeStyle = colour;
+            ctx.lineWidth = width;
+            ctx.globalAlpha = alpha;
+            ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        return this._levels[0] > 0.01;
     }
 
     /** Two moving-coil meters. The needle takes ~300 ms to a steady tone, as the standard asks. */

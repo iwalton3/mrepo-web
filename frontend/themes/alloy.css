@@ -1,0 +1,186 @@
+/*
+ * Alloy: silver and blue, the way skins looked once they could have curves. A satin metal body
+ * with soft highlights, navy glass set into it, pale blue light on everything that reports.
+ */
+:root[data-theme="alloy"] {
+    --metal: linear-gradient(#eef2f7, #c3cedb 18%, #a5b4c6 52%, #93a4b8 56%, #b4c1d0);
+    --button: linear-gradient(#fbfcfe, #d5dde7 45%, #b0bdcc 55%, #cdd7e2);
+    --ice: #a8dcff;
+
+    --primary-100: #e6f3ff;
+    --primary-200: #ffffff;
+    --primary-300: #a8dcff;
+    --primary-400: #7cc0f5;
+    --primary-500: #2f69a8;
+    --primary-600: #25558a;
+    --primary-800: #2f5680;
+    --primary-900: #274769;
+
+    --shell-bg: #16212f;
+    --surface-50: #1b2939;
+    --surface-100: #213246;
+    --surface-200: #2c4159;
+    --surface-300: #3e5873;
+    --surface-400: #5f7c99;
+    --sidebar-bg: #b4c1d0;
+    --bar-bg: #b4c1d0;
+    --selected-bg: #34608f;
+    --border-color: #2a3d53;
+
+    --text-primary: #e3edf7;
+    --text-secondary: #a9c0d6;
+    --text-tertiary: #93abc3;
+    --text-muted: #93abc3;
+
+    --c-blue: #7cc0f5;
+    --c-teal: #7fd6de;
+    --c-green: #93d6a5;
+    --c-amber: #f0cd84;
+    --c-orange: #f0a982;
+    --c-pink: #f095a8;
+    --c-violet: #b9b4f2;
+
+    --radius-sm: 5px;
+    --radius: 9px;
+    --radius-lg: 14px;
+}
+:root[data-theme="alloy"] body { font-family: 'Trebuchet MS', 'Lucida Grande', 'Segoe UI', 'Fira Sans', system-ui, sans-serif; }
+
+/* The metal carries dark engraved text; popups opened from it are metal too */
+:root[data-theme="alloy"] :is(.sidebar, .player-bar:not(.plain), .tabbar, .queue-header) {
+    --text-primary: #17283b;
+    --text-secondary: #2b4159;
+    --text-muted: #21364b;
+    --surface-50: #dbe3ec;
+    --surface-100: #dbe3ec;
+    --surface-200: #c6d1dd;
+    --surface-300: #94a5b8;
+    --primary-300: #1c4f86;
+    --primary-400: #245c98;
+    --primary-800: #a9c6e4;
+    --primary-900: #bcd4ec;
+    --danger-100: #f0d3d3;
+    --danger-300: #8f1f1f;
+    --c-blue: #1f5f9f; --c-teal: #14666e; --c-green: #1f6a38; --c-amber: #7a5200;
+    --c-orange: #8f3f12; --c-pink: #a32348; --c-violet: #4e3f9c;
+    color: var(--text-primary);
+}
+
+/* ---- Body ---- */
+:root[data-theme="alloy"] .sidebar {
+    background: linear-gradient(90deg, #f4f7fa, #c9d3df 9%, #b3c0cf 55%, #99a9bc 94%, #7f91a6);
+    border-right: none;
+    border-radius: 0 0 26px 0;
+    box-shadow: 3px 0 8px rgba(5, 12, 22, 0.55);
+    z-index: 1;
+}
+:root[data-theme="alloy"] .brand { font-style: italic; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7); }
+:root[data-theme="alloy"] .brand .mi { color: #245c98; }
+:root[data-theme="alloy"] .nav-item { border-radius: 17px; height: 34px; margin-bottom: 2px; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45); }
+:root[data-theme="alloy"] .nav-item:hover { background: rgba(255, 255, 255, 0.4); }
+:root[data-theme="alloy"] .nav-item.active {
+    /* A slot milled into the metal, with the display showing through */
+    --c-blue: #7cc0f5; --c-teal: #7fd6de; --c-green: #93d6a5; --c-amber: #f0cd84;
+    --c-orange: #f0a982; --c-pink: #f095a8; --c-violet: #b9b4f2;
+    background: linear-gradient(#0f1c2c, #20364f);
+    color: var(--ice);
+    text-shadow: none;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+:root[data-theme="alloy"] .account { border-top-color: rgba(23, 40, 59, 0.25); }
+:root[data-theme="alloy"] .queue-header { background: var(--metal); border-bottom: 1px solid #0b1420; }
+:root[data-theme="alloy"] .queue-action-btn { border-radius: 16px; height: 30px; }
+:root[data-theme="alloy"] .queue-action-btn:hover:not(:disabled) { background: var(--button); box-shadow: 0 1px 2px rgba(5, 12, 22, 0.4); }
+
+/* ---- Lists ---- */
+:root[data-theme="alloy"] :is(.queue-item, .song-item) { border-radius: 0; }
+:root[data-theme="alloy"] .queue-item.current {
+    background: linear-gradient(#4a7fb8, #2d5c90);
+    --text-secondary: #e6f3ff;
+}
+:root[data-theme="alloy"] .playing-bars i { background: var(--ice) !important; }
+:root[data-theme="alloy"] :is(.settings-section, .admin-section, .filter-section, .eq-enable-row, .stereo-image-section, .loudness-section, .noise-section) { box-shadow: inset 0 0 0 1px #2e445c, inset 0 1px 0 1px rgba(255, 255, 255, 0.05); }
+
+/* ---- Buttons ---- */
+:root[data-theme="alloy"] .cl-button { border-radius: 19px; }
+:root[data-theme="alloy"] .cl-button.secondary:not(.outlined):not(.text) {
+    background: var(--button) !important;
+    border-color: #6b7f95 !important;
+    color: #17283b;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
+    box-shadow: 0 1px 3px rgba(5, 12, 22, 0.5);
+}
+:root[data-theme="alloy"] .cl-button.primary:not(.outlined):not(.text) {
+    background: linear-gradient(#6fa8e0, #2f69a8 50%, #25558a 54%, #3673b4) !important;
+    border-color: #173a60 !important;
+    text-shadow: 0 1px 1px rgba(5, 12, 22, 0.5);
+    box-shadow: 0 1px 3px rgba(5, 12, 22, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+:root[data-theme="alloy"] .cl-button:hover:not(:disabled) { filter: brightness(1.06); }
+:root[data-theme="alloy"] .seg, :root[data-theme="alloy"] .view-toggle { border-radius: 20px; background: #0f1a27; box-shadow: inset 0 1px 3px #000; }
+:root[data-theme="alloy"] :is(.tab, .view-toggle button) { border-radius: 17px; }
+:root[data-theme="alloy"] :is(.tab, .view-toggle button, .eq-tab, .noise-mode-btn).active { background: var(--button); color: #17283b; box-shadow: 0 1px 2px #000; }
+:root[data-theme="alloy"] .toggle-slider { box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6); }
+:root[data-theme="alloy"] .toggle-slider::before { background: var(--button); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
+
+/* ---- The player ---- */
+:root[data-theme="alloy"] .player-bar { --pa1: var(--ice); }
+:root[data-theme="alloy"] .player-bar.radio { --pa1: #a4efb4; }
+:root[data-theme="alloy"] .player-bar.temp { --pa1: #ffd58a; }
+:root[data-theme="alloy"] .player-bar:not(.plain) {
+    background: var(--metal);
+    border-top: none;
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 -2px 8px rgba(5, 12, 22, 0.6), inset 0 1px 0 #fff;
+}
+:root[data-theme="alloy"] :is(.mini-player .song-info, .np-song) {
+    align-self: stretch;
+    padding: 6px 16px;
+    border-radius: 14px;
+    background:
+        radial-gradient(90% 55% at 50% 0, rgba(168, 220, 255, 0.28), transparent),
+        linear-gradient(#1a2f49, #0c1828);
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+:root[data-theme="alloy"] :is(.title, .np-title) { color: var(--pa1); font-size: 0.9375rem; }
+:root[data-theme="alloy"] :is(.artist, .np-artist) { color: color-mix(in srgb, var(--pa1) 78%, #16304d); }
+:root[data-theme="alloy"] .np-text { flex: 1; }
+:root[data-theme="alloy"] player-readout { display: block; flex: none; }
+:root[data-theme="alloy"] .mini-player .song-info:has(.live) { gap: 14px; }
+:root[data-theme="alloy"] .readout-time { display: none; }
+:root[data-theme="alloy"] .meter { width: 92px; height: 40px; --meter-low: #3f86c9; --meter-mid: #7cc0f5; --meter-high: #e3f4ff; --meter-peak: #ffffff; --meter-cell: 2; --meter-bar: 4; --meter-gap: 2; }
+:root[data-theme="alloy"] .player-bar .ctrl-btn {
+    color: #1c4f86;
+    background: var(--button);
+    box-shadow: 0 1px 3px rgba(5, 12, 22, 0.55), inset 0 1px 0 #fff;
+}
+:root[data-theme="alloy"] .player-bar .ctrl-btn:hover { color: #0f3a69; filter: brightness(1.05); }
+:root[data-theme="alloy"] .player-bar .ctrl-btn:active { box-shadow: inset 0 2px 4px rgba(5, 12, 22, 0.5); }
+:root[data-theme="alloy"] .player-bar .ctrl-btn.active { background: linear-gradient(#0f1c2c, #20364f); color: var(--ice); }
+:root[data-theme="alloy"] .player-bar .np-song .fav-btn { background: none; box-shadow: none; color: #8fb0cf; }
+:root[data-theme="alloy"] .player-bar .np-song .fav-btn.active { background: none; color: #ff93aa; }
+:root[data-theme="alloy"] .player-bar .play-btn, :root[data-theme="alloy"] .player-bar .play-btn:hover { color: #14487e; background: radial-gradient(circle at 50% 22%, #fff, #d5dde7 48%, #9fb0c3); }
+:root[data-theme="alloy"] :is(.progress-track, .seek-slider) { height: 8px; border-radius: 4px; background-color: #14233a; box-shadow: inset 0 1px 2px #000, 0 1px 0 rgba(255, 255, 255, 0.8); }
+:root[data-theme="alloy"] .seek-slider::-webkit-slider-thumb { width: 26px; height: 14px; border-radius: 7px; background: var(--button); box-shadow: 0 1px 3px rgba(5, 12, 22, 0.7), inset 0 1px 0 #fff; }
+:root[data-theme="alloy"] .seek-slider::-moz-range-thumb { width: 26px; height: 14px; border: none; border-radius: 7px; background: #d5dde7; }
+:root[data-theme="alloy"] .player-bar .volume-slider { accent-color: #245c98; }
+
+@media (min-width: 768px) {
+    :root[data-theme="alloy"] .player-bar { grid-template-columns: minmax(0, 1.4fr) minmax(0, 420px) minmax(0, 0.8fr); }
+    :root[data-theme="alloy"] .player-bar:not(.plain) .play-btn { width: 44px; height: 44px; }
+    :root[data-theme="alloy"] .player-bar .controls-left { margin-right: 84px; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+    :root[data-theme="alloy"] .player-bar { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; }
+    :root[data-theme="alloy"] .meter { width: 56px; }
+}
+@media (max-width: 767px) {
+    :root[data-theme="alloy"] .mini-player .progress-track { height: 3px; left: 20px; background-color: transparent; box-shadow: none; }
+    :root[data-theme="alloy"] .mini-player .progress-row { left: 20px; right: 20px; }
+    :root[data-theme="alloy"] .mini-player .progress-fill { background: #245c98; }
+    :root[data-theme="alloy"] .mini-player .meter { width: 52px; height: 26px; }
+    :root[data-theme="alloy"] .mini-player .controls { gap: 6px; }
+    :root[data-theme="alloy"] .mini-player .ctrl-btn:not(.play-btn) { width: 38px; height: 38px; background: var(--button); color: #1c4f86; }
+    :root[data-theme="alloy"] .tabbar { background: linear-gradient(#a9b7c7, #c9d3df); border-top-color: #7f91a6; }
+    :root[data-theme="alloy"] .tab-item.active { font-weight: 700; }
+}

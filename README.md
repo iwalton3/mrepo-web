@@ -10,7 +10,7 @@ It builds on a decade of me managing a music collection and being really frustra
 - **Synced Queue** - Play music on your desktop, then pick up where you left off on your phone! (Optional temporary queue also available for ad-hoc playback.)
 - **Offline Sync** - Download arbitrary folders, playlists, genres, artists, etc to your phone and play them on the go, even with airplane mode. Downloads automatically take priority, saving your cellular bandwidth and reducing glitches.
 - **Audio Pipeline** - Replaygain, Crossfade, Parametric EQ (incl AutoEQ import), Crossfeed, Tempo Control, Fletcher Munson Loudness Compensation, Customizable White Noise - it's all supported even on mobile!
-- **Themes** - A quiet dark default, or skins in the spirit of late-90s and 2000s players: a green LCD with a spectrum analyser, glossy glass, a walnut hi-fi with VU meters, a white pocket player.
+- **Themes** - A quiet dark default, or skins in the spirit of late-90s and 2000s players: a green LCD with a spectrum analyser, silver and blue alloy, glossy glass in white or black, a walnut hi-fi with VU meters, a white pocket player.
 - **Visualizers** - Winamp-style visualizers are included thanks to Butterchurn, even on mobile!
 - **Multi User** - Create playlists and share them with other users
 - **Browse & Search** - Browse and search your library by filesystem, category, genre, artist, and albums
