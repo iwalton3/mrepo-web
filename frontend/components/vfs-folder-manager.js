@@ -217,6 +217,11 @@ export class VfsFolderManager extends Component {
             padding: 0.5rem 0;
         }
 
+        /* The dialog is as wide as what is in it, and a sentence would take the whole screen */
+        .mappings-content {
+            max-width: 36rem;
+        }
+
         .form-row {
             margin-bottom: 1rem;
         }
