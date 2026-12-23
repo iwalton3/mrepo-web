@@ -1,8 +1,8 @@
 {
-  "version": "9d657cb8",
-  "timestamp": 1798005411633,
-  "generatedAt": "2026-12-23T05:56:51.633Z",
-  "fileCount": 77,
+  "version": "08d2196b",
+  "timestamp": 1798005596899,
+  "generatedAt": "2026-12-23T05:59:56.899Z",
+  "fileCount": 78,
   "files": [
     "/api/music-api.js",
     "/componentlib/button/button.js",
@@ -64,6 +64,7 @@
     "/scroll-memory.js",
     "/stores/biquad-q.js",
     "/stores/eq-presets-store.js",
+    "/stores/follow-selection.js",
     "/stores/iso226.js",
     "/stores/loudness-dsp.js",
     "/stores/loudness-table.js",

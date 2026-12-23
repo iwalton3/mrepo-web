@@ -9,11 +9,12 @@
  * - Volume control
  */
 
-import { defineComponent, html, when, each, memoEach, contain, Component } from 'vdx/framework.js';
+import { defineComponent, html, when, each, memoEach, contain, createEffect, Component } from 'vdx/framework.js';
 import { debounce, rafThrottle } from 'vdx/utils.js';
 import { createWindowing } from 'vdx/windowing.js';
 import { createRowGestures, gapToRemoveInsertIndex } from 'vdx/gestures.js';
 import { player, playerStore } from '../stores/player-store.js';
+import { followSelection } from '../stores/follow-selection.js';
 import { playlists as playlistsApi } from '../offline/offline-api.js';
 import * as offlineApi from '../offline/offline-api.js';
 import offlineStore, { shouldUseOffline } from '../offline/offline-store.js';
@@ -87,20 +88,16 @@ export class NowPlayingPage extends Component {
                 const queueLen = this.stores.player.queue.length;
                 if (fromIndices.length > 1) {
                     // Group drag: reorderQueueBatch requires toIndex < length, so
-                    // a gap below the last row clamps to the last row. Remap the
-                    // selection to the landed contiguous positions.
+                    // a gap below the last row clamps to the last row.
                     const target = Math.min(gap, queueLen - 1);
                     const sorted = [...fromIndices].sort((a, b) => a - b);
                     let adjustedTarget = target;
                     for (const idx of sorted) if (idx < target) adjustedTarget--;
                     adjustedTarget = Math.max(0, Math.min(adjustedTarget, queueLen - sorted.length));
-                    const newSet = new Set();
-                    for (let i = 0; i < sorted.length; i++) newSet.add(adjustedTarget + i);
+                    this._expectMove(sorted, adjustedTarget);
                     player.reorderQueueBatch(fromIndices, target);
-                    this.state.selectedIndices = newSet;
                 } else {
-                    const from = fromIndices[0];
-                    player.reorderQueue(from, gapToRemoveInsertIndex(from, gap));
+                    this._moveRow(fromIndices[0], gapToRemoveInsertIndex(fromIndices[0], gap));
                 }
             }
         });
@@ -178,6 +175,20 @@ export class NowPlayingPage extends Component {
             }
         });
 
+        // Selected rows stay on their songs when the queue changes
+        this._stopFollowing = createEffect(() => {
+            const { queue } = this.stores.player;
+            const selected = this.state.selectedIndices;
+            if (queue.version === this._rowsVersion) return;  // the selection changed, not the queue
+            this._rowsVersion = queue.version;
+            const before = this._rowUuids, move = this._expectedMove;
+            const after = this._rowUuids = queue.map(s => s.uuid);
+            this._expectedMove = null;
+            if (!before || selected.size === 0) return;
+            const next = move?.after.join() === after.join() ? move.selected : followSelection(selected, before, after);
+            if (next !== selected) this.state.selectedIndices = next;
+        });
+
         // Listen for temp queue exit to scroll to restored queue position
         this._onTempQueueExited = () => {
             // Wait for the restored queue to re-render before scrolling
@@ -235,6 +246,8 @@ export class NowPlayingPage extends Component {
                 this._scrollTarget.removeEventListener('scroll', this._scrollHandler);
             }
         }
+
+        this._stopFollowing?.dispose();
 
         // Clean up queue index subscription
         if (this._unsubscribeQueueIndex) {
@@ -911,10 +924,28 @@ export class NowPlayingPage extends Component {
     }
 
     // Queue reordering
+
+    /** The rows `moved` are about to land at `start`, in one block: the selection goes with its songs. */
+    _expectMove(moved, start) {
+        const uuids = this.stores.player.queue.map(s => s.uuid);
+        const order = uuids.map((_, i) => i).filter(i => !moved.includes(i));
+        order.splice(start, 0, ...moved);
+        const { selectedIndices } = this.state;
+        this._expectedMove = {
+            after: order.map(i => uuids[i]),
+            selected: new Set(order.flatMap((was, now) => selectedIndices.has(was) ? [now] : []))
+        };
+    }
+
+    _moveRow(from, to) {
+        this._expectMove([from], to);
+        player.reorderQueue(from, to);
+    }
+
     handleMoveUp(index, e) {
         e.stopPropagation();
         if (index > 0) {
-            player.reorderQueue(index, index - 1);
+            this._moveRow(index, index - 1);
         }
     }
 
@@ -922,7 +953,7 @@ export class NowPlayingPage extends Component {
         e.stopPropagation();
         const queue = this.stores.player.queue;
         if (index < queue.length - 1) {
-            player.reorderQueue(index, index + 1);
+            this._moveRow(index, index + 1);
         }
     }
 

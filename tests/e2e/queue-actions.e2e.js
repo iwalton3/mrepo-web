@@ -4,6 +4,7 @@
  */
 
 const TestHelper = require('../test-helper');
+const { installQueueDriver, desktopDrag } = require('./_queue-driver');
 const test = new TestHelper();
 
 const queue = async () => (await test.apiCall('queue_list')).result.items.map((s) => s.uuid);
@@ -248,6 +249,71 @@ const secondTab = async (route) => {
         } finally {
             sql(`UPDATE songs SET uuid = '${songs[0].uuid}' WHERE uuid = 'away'`);
         }
+    });
+
+    await test.test('followSelection: kept, shifted, or cleared', async () => {
+        const got = await test.page.evaluate(async () => {
+            const { followSelection } = await import('/stores/follow-selection.js');
+            const run = (rows, before, after) => [...followSelection(new Set(rows), [...before], [...after])].sort().join('');
+            return {
+                same: run([1, 2], 'abcd', 'abcd'),
+                append: run([1, 2], 'abcd', 'abcdef'),
+                above: run([1, 2], 'abcd', 'xyabcd'),
+                between: run([1, 3], 'abcd', 'abxcd'),
+                below: run([1], 'abcd', 'abcxd'),
+                removedAbove: run([2, 3], 'abcd', 'bcd'),
+                removedItself: run([1, 3], 'abcd', 'acd'),
+                removedRun: run([0, 1, 4], 'abcde', 'ade'),
+                duplicates: run([1, 2], 'aab', 'aaab'),
+                otherQueue: run([0, 1], 'abcd', 'wxyz'),
+                sorted: run([0, 1], 'abcd', 'dcba'),
+                twoPlaces: run([2], 'abcde', 'bcd'),
+                emptied: run([0], 'ab', ''),
+            };
+        });
+        await test.assertEqual(JSON.stringify(got), JSON.stringify({
+            same: '12', append: '12', above: '34', between: '14', below: '1', removedAbove: '12', removedItself: '2',
+            removedRun: '02', duplicates: '13', otherQueue: '', sorted: '', twoPlaces: '', emptied: '',
+        }));
+    });
+
+    await test.test('the selection stays on its songs', async () => {
+        const selected = () => test.page.evaluate(() => {
+            const page = document.querySelector('now-playing-page');
+            return [...page.state.selectedIndices].sort((a, b) => a - b).map((i) => page.stores.player.queue[i]?.uuid).join();
+        });
+        const select = (rows) => test.page.evaluate((all) => {
+            const page = document.querySelector('now-playing-page');
+            page.state.selectionMode = true;
+            page.state.selectedIndices = new Set(all);
+        }, rows);
+        const want = [songs[6], songs[7]].map((s) => s.uuid).join();
+        await fill(songs.slice(0, 10));
+        await open('/');
+        await select([6, 7]);
+        await menu(3, 'Play Next');
+        await waitToast('will play next');
+        await test.wait(200);
+        await test.assertEqual(await selected(), want);
+
+        // One row dragged, neither of the two; then one of them, as the selected group
+        await installQueueDriver(test);
+        const row = (await queue()).indexOf(songs[8].uuid);
+        await desktopDrag(test, row, 2, 'upper');
+        await test.wait(600);
+        await test.assertEqual((await queue())[2], songs[8].uuid, 'the row moved');
+        await test.assertEqual(await selected(), want);
+        const at = (await queue()).indexOf(songs[6].uuid);
+        await desktopDrag(test, at, 1, 'upper');
+        await test.wait(600);
+        await test.assertEqual((await queue()).slice(1, 3).join(), want, 'the group moved');
+        await test.assertEqual(await selected(), want);
+
+        await test.page.evaluate(() => document.querySelector('now-playing-page').handleDeleteSelected());
+        await test.wait(400);
+        const left = await queue();
+        await test.assertEqual(left.length, 9);  // ten, one more by Play Next, two gone
+        await test.assert(!left.includes(songs[6].uuid) && !left.includes(songs[7].uuid), 'the two selected songs went');
     });
 
     await test.test('an empty result leaves the queue', async () => {
