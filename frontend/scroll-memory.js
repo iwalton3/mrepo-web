@@ -12,7 +12,8 @@ const SETTLE_MS = 400;
 export function rememberScroll(scroller) {
     const places = new Map();
     let entry = null;
-    let holding = 0;  // the running hold; 0 = none
+    let holding = false;
+    let latest = 0;  // number of the last hold; only grows, so an old one never passes for it
 
     const arrive = () => {
         const known = history.state?.entry;
@@ -22,16 +23,17 @@ export function rememberScroll(scroller) {
     };
 
     const hold = (target) => {
-        const mine = ++holding;
+        const mine = ++latest;
+        holding = true;
         const started = performance.now();
         let since = null;
         const step = (now) => {
-            if (holding !== mine) return;
+            if (!holding || latest !== mine) return;
             const there = Math.abs(scroller.scrollTop - target) < 2;
             if (!there) scroller.scrollTop = target;
             since = Math.abs(scroller.scrollTop - target) < 2 ? since ?? now : null;
             if (now - started > HOLD_MS || (since !== null && now - since > SETTLE_MS)) {
-                holding = 0;
+                holding = false;
                 places.set(entry, scroller.scrollTop);
                 return;
             }
@@ -46,7 +48,7 @@ export function rememberScroll(scroller) {
         // have emptied the old list, which scrolls it to 0
         if (!holding && history.state?.entry === entry) places.set(entry, scroller.scrollTop);
     };
-    const onUser = () => { holding = 0; };
+    const onUser = () => { holding = false; };
     const userEvents = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
 
     arrive();
@@ -55,7 +57,7 @@ export function rememberScroll(scroller) {
     for (const e of userEvents) window.addEventListener(e, onUser, { passive: true, capture: true });
 
     return () => {
-        holding = 0;
+        holding = false;
         window.removeEventListener('hashchange', arrive);
         scroller.removeEventListener('scroll', onScroll);
         for (const e of userEvents) window.removeEventListener(e, onUser, { capture: true });

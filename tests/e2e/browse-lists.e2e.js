@@ -112,5 +112,34 @@ const typeFilter = async (text) => {
         await test.assertEqual(await test.page.$eval('.filter-input', (e) => e.value), '');
     });
 
+    await test.test('leaving a page while it still holds its place does not undo the next one', async () => {
+        const top = await test.page.evaluate(async () => {
+            const { rememberScroll } = await import('/scroll-memory.js');
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            const box = document.createElement('div');
+            box.style.cssText = 'position:fixed;top:0;width:200px;height:200px;overflow:auto';
+            box.innerHTML = '<div style="height:5000px"></div>';
+            document.body.append(box);
+            const arrive = (entry) => {
+                history.replaceState({ ...history.state, entry }, '');
+                window.dispatchEvent(new HashChangeEvent('hashchange'));
+            };
+            const stop = rememberScroll(box);
+            arrive('one');
+            await wait(700);
+            box.scrollTop = 900;
+            await wait(100);
+            arrive('two');
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true }));
+            arrive('one');
+            await wait(700);
+            const top = box.scrollTop;
+            stop();
+            box.remove();
+            return top;
+        });
+        await test.assertEqual(top, 900);
+    });
+
     await test.teardown();
 })();
