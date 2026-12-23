@@ -9,7 +9,7 @@
  */
 
 import * as api from '../api/music-api.js';
-import { getCurrentQueueSeq } from './offline-api.js';
+import { getCurrentQueueSeq, keepQueue } from './offline-api.js';
 import * as offlineDb from './offline-db.js';
 import offlineStore, {
     setLastSyncTime,
@@ -359,6 +359,7 @@ function toOpType(type, operation) {
         'queue.remove': 'queue.remove',
         'queue.clear': 'queue.clear',
         'queue.setIndex': 'queue.setIndex',
+        'queue.order': 'queue.order',
         'queue.reorder': 'queue.reorder',
         'queue.reorderBatch': 'queue.reorderBatch',
         'playlists.addSong': 'playlists.addSong',
@@ -831,15 +832,7 @@ export async function syncQueueState() {
         const asked = getCurrentQueueSeq();
         const fullServerState = await fetchQueueInBatches();
 
-        await offlineDb.saveQueueCache({
-            items: fullServerState.items,
-            queueIndex: fullServerState.queueIndex,
-            activeDeviceId: fullServerState.activeDeviceId || null,
-            activeDeviceSeq: fullServerState.activeDeviceSeq || 0,
-            scaEnabled: fullServerState.scaEnabled,
-            playMode: fullServerState.playMode,
-            lastSyncedAt: Date.now()
-        });
+        await keepQueue(fullServerState);
 
         // Notify player to refresh
         window.dispatchEvent(new CustomEvent('queue-items-restored', {

@@ -4796,8 +4796,9 @@ class AudioController {
         this._asking = true;
         try {
             for (let wait = 1000; this._unknown; wait = Math.min(wait * 2, 30000)) {
-                // Offline mode has its own way back (sync-manager)
-                if (this.store.state.tempQueueMode || shouldUseOffline()) return;
+                if (this.store.state.tempQueueMode) return;
+                // Then the stored copy is the queue. The way back online reads the server's (sync-manager)
+                if (shouldUseOffline()) return void await this.refreshQueue();
                 this._unknown = false;  // a change that ends during this read asks for another
                 if (await this.refreshQueue()) continue;
                 this._unknown = true;
@@ -4896,9 +4897,10 @@ class AudioController {
         // toIndex is the final row, as in the temp-queue splice above, and as the
         // backend's pop(from)/insert(to) takes it. Do NOT subtract one for downward
         // moves: handleDrop already did (gap > from ? gap - 1 : gap).
+        const { uuid } = queue[fromIndex];
         const [fromPos, toPos] = await this._storedRows([fromIndex, toIndex]);
         if (fromPos < 0 || toPos < 0) return this.reloadQueue();
-        await this._change(() => queueApi.reorder(fromPos, toPos));
+        await this._change(() => queueApi.reorder(fromPos, toPos, uuid));
     }
 
     /**
@@ -4967,7 +4969,7 @@ class AudioController {
         }
 
         // It shows already; if it fails, _change() reads the queue
-        await this._change(() => queueApi.reorderBatch(fromPos, toPos));
+        await this._change(() => queueApi.reorderBatch(fromPos, toPos, itemsToMove.map(s => s.uuid)));
     }
 
     /**

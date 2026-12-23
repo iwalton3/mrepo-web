@@ -134,6 +134,107 @@ const player = (method, ...args) => test.page.evaluate(async (m, a) => (await im
         await test.assertEqual((await serverQueue()).join(), B.uuid);
     });
 
+    const letters = (uuids) => uuids.map((u) => 'ABCDE'[[A, B, C, D, E].findIndex((s) => s.uuid === u)] ?? '-').join('');
+    const onServer = async () => {
+        const { items, queueIndex } = (await test.apiCall('queue_list')).result;
+        return `${letters(items.map((s) => s.uuid))} ${letters([items[queueIndex]?.uuid])}`;
+    };
+    /** The queue on screen, and the song of the marked row. */
+    const onScreen = async () => {
+        const s = await store();
+        return `${letters(s.queue)} ${letters([s.queue[s.index]])}`;
+    };
+    /** Two changes at once, as names of player methods with their arguments. */
+    const atOnce = (...calls) => test.page.evaluate(async (all) => {
+        const { player } = await import('/stores/player-store.js');
+        await Promise.all(all.map(([m, ...a]) => player[m](...a)));
+    }, calls);
+
+    await test.test('two removals at once: the two chosen songs go', async () => {
+        await start([A, B, C, D], 3);
+        await atOnce(['removeFromQueue', 0], ['removeFromQueue', 1]);
+        await test.wait(200);
+        await test.assertEqual(await onScreen(), 'CD D');
+        await synced();
+        await test.assertEqual(await onServer(), 'CD D');
+    });
+
+    await test.test('two moves at once: each takes the song it was given', async () => {
+        await start([A, B, C, D], 0);
+        await atOnce(['reorderQueue', 0, 3], ['reorderQueue', 1, 0]);  // A to the end, B to the top
+        await test.wait(200);
+        await test.assertEqual(await onScreen(), 'BCDA A');
+        await synced();
+        await test.assertEqual(await onServer(), 'BCDA A');
+    });
+
+    await test.test('a removal during a sort holds', async () => {
+        await start([C, B, A], 0);
+        await atOnce(['sortQueue', 'title', 'asc'], ['removeFromQueue', 1]);
+        await test.wait(200);
+        const want = [A, C].sort((x, y) => x.title.toLowerCase() < y.title.toLowerCase() ? -1 : 1);
+        await test.assertEqual(await onScreen(), `${letters(want.map((s) => s.uuid))} C`);
+        await synced();
+        await test.assertEqual(await onServer(), `${letters(want.map((s) => s.uuid))} C`);
+    });
+
+    await test.test('a queue that cannot be stored leaves no write for the sync either', async () => {
+        await start([A, B]);
+        const before = (await pending()).length;
+        const said = await test.page.evaluate(async (id) => {
+            const { player } = await import('/stores/player-store.js');
+            const put = IDBObjectStore.prototype.put;
+            IDBObjectStore.prototype.put = function (...args) {
+                const request = put.apply(this, args);
+                if (this.name === 'queue-cache') this.transaction.abort();
+                return request;
+            };
+            await player.addByPlaylist(id, false, { replace: true });
+            IDBObjectStore.prototype.put = put;
+            return [...document.querySelectorAll('.toast-message')].map((e) => e.innerText).join();
+        }, here);
+        await test.assertEqual((await pending()).length, before);
+        await test.assert(said.includes('Your queue has not changed'), said);
+        await synced();
+        await test.assertEqual(await onServer(), 'AB A');
+    });
+
+    /** Offline, the queue is sorted by title with its second song playing. */
+    const byTitle = [A, B, C].sort((x, y) => x.title.toLowerCase() < y.title.toLowerCase() ? -1 : 1);
+    const sorted = letters(byTitle.map((s) => s.uuid)), last = byTitle[2];
+    const sortOffline = async () => {
+        await start([byTitle[0], last, byTitle[1]], 1);
+        await player('playAtIndex', 1);
+        await test.wait(400);
+        await player('sortQueue', 'title', 'asc');
+        await test.wait(200);
+    };
+
+    await test.test('a sort made offline is kept, and the playing song stays the current one', async () => {
+        await sortOffline();
+        await test.assertEqual(await onScreen(), `${sorted} ${sorted[2]}`);
+        await synced();
+        await test.assertEqual(await onServer(), `${sorted} ${sorted[2]}`);
+        await test.assertEqual(await onScreen(), `${sorted} ${sorted[2]}`);
+    });
+
+    await test.test('a row removed after a sort, both offline: that row goes on the server', async () => {
+        await sortOffline();
+        await player('removeFromQueue', 0);
+        await synced();
+        await test.assertEqual(await onServer(), `${sorted.slice(1)} ${sorted[2]}`);
+    });
+
+    await test.test('a row played offline stays the current one when another device has removed one above it', async () => {
+        await start([A, B, C]);
+        await player('playAtIndex', 1);
+        await test.wait(300);
+        await test.page.evaluate((uuid) => fetch('/api/', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ method: 'queue_remove', args: [], kwargs: { items: [{ position: 0, uuid }] }, version: 2 }) }), A.uuid);
+        await synced();
+        await test.assertEqual(await onServer(), 'BC B');
+    });
+
     await test.test('back online and paused: Next and Pause while the queue is read, and that song stays', async () => {
         await start([A, B, C]);
         await test.page.evaluate(() => {

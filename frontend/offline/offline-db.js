@@ -786,18 +786,31 @@ export async function searchOfflineSongs(query) {
  * @param {number} [queueData.activeDeviceSeq] - Sequence number for conflict resolution
  */
 export async function saveQueueCache(queueData) {
+    return saveQueueChange(queueData);
+}
+
+/**
+ * Save the queue cache and, for the next sync, the pending write of the change that made it: both or neither.
+ * @param {Object} queueData - As in saveQueueCache
+ * @param {Object} [write] - As in addPendingWrite
+ */
+export async function saveQueueChange(queueData, write = null) {
     const db = await getDb();
 
     return new Promise((resolve, reject) => {
-        const tx = db.transaction(STORES.QUEUE_CACHE, 'readwrite');
-        const store = tx.objectStore(STORES.QUEUE_CACHE);
+        const tx = db.transaction(write ? [STORES.QUEUE_CACHE, STORES.PENDING_WRITES] : [STORES.QUEUE_CACHE], 'readwrite');
+        // A request that fails, or a handler that throws, aborts it
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error || new Error('The queue could not be stored'));
 
+        if (write) tx.objectStore(STORES.PENDING_WRITES).add(pendingRecord(write));
+
+        const store = tx.objectStore(STORES.QUEUE_CACHE);
         // Get existing record to preserve activeDevice fields if not explicitly provided
         const existingRequest = store.get('current');
         existingRequest.onsuccess = () => {
             const existing = existingRequest.result || {};
-
-            const record = {
+            store.put({
                 id: 'current',
                 items: queueData.items || [],
                 queueIndex: queueData.queueIndex || 0,
@@ -812,13 +825,8 @@ export async function saveQueueCache(queueData) {
                 playMode: queueData.playMode || 'sequential',
                 lastSyncedAt: queueData.lastSyncedAt || Date.now(),
                 localTimestamp: Date.now()
-            };
-
-            const putRequest = store.put(record);
-            putRequest.onsuccess = () => resolve();
-            putRequest.onerror = () => reject(putRequest.error);
+            });
         };
-        existingRequest.onerror = () => reject(existingRequest.error);
     });
 }
 
@@ -1133,6 +1141,8 @@ export async function isFavorite(uuid) {
 // Pending Writes
 // =============================================================================
 
+const pendingRecord = ({ type, operation, payload }) => ({ type, operation, payload, createdAt: Date.now(), retryCount: 0 });
+
 /**
  * Add a pending write to the queue
  */
@@ -1143,15 +1153,7 @@ export async function addPendingWrite(write) {
         const tx = db.transaction(STORES.PENDING_WRITES, 'readwrite');
         const store = tx.objectStore(STORES.PENDING_WRITES);
 
-        const record = {
-            type: write.type,
-            operation: write.operation,
-            payload: write.payload,
-            createdAt: Date.now(),
-            retryCount: 0
-        };
-
-        const request = store.add(record);
+        const request = store.add(pendingRecord(write));
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
     });
