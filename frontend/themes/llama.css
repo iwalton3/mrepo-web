@@ -1,0 +1,209 @@
+/*
+ * Llama: the skinned players of 1998. Blue-grey steel with one-pixel bevels, everything that
+ * reports state on a black LCD, lists in green on black. No rounded corner anywhere.
+ */
+:root[data-theme="llama"] {
+    --primary-200: #ffffff;
+    --primary-300: #ffd878;
+    --primary-400: #f2c14b;
+    --primary-500: #4a55b5;
+    --primary-600: #3b4599;
+    --primary-800: #2a2d78;
+    --primary-900: #1c1e5c;
+
+    --steel: #474a6b;
+    --steel-light: #9296c0;
+    --steel-dark: #1b1c2b;
+    --up: inset 1px 1px 0 var(--steel-light), inset -1px -1px 0 var(--steel-dark);
+    --down: inset 1px 1px 0 var(--steel-dark), inset -1px -1px 0 var(--steel-light);
+    --lcd: #2bf52b;
+
+    --shell-bg: #000;
+    --surface-50: #0b0c14;
+    --surface-100: #191a2a;
+    --surface-200: #33365a;
+    --surface-300: #4c5080;
+    --surface-400: #6c709a;
+    --sidebar-bg: var(--steel);
+    --bar-bg: var(--steel);
+    --selected-bg: #1212a8;
+    --border-color: #2b2d45;
+
+    --text-primary: #2bf52b;
+    --text-secondary: #22b822;
+    --text-tertiary: #1f9f1f;
+    --text-muted: #1f9f1f;
+
+    --c-blue: #6fb7ff;
+    --c-teal: #46e8d8;
+    --c-green: #57f257;
+    --c-amber: #ffc93c;
+    --c-orange: #ff9a4a;
+    --c-pink: #ff6f91;
+    --c-violet: #c3a6ff;
+
+    --radius-sm: 0px;
+    --radius: 0px;
+    --radius-lg: 0px;
+    --shadow-pop: var(--up), 3px 3px 0 rgba(0, 0, 0, 0.6);
+}
+
+:root[data-theme="llama"] body { font-family: Tahoma, Verdana, 'DejaVu Sans', Geneva, sans-serif; }
+:root[data-theme="llama"] :is(.tile, .cl-button, .cl-dialog, select, input, .tab, .toast-inner) { border-radius: 0 !important; }
+
+/* Metal parts carry light text; the lists behind them stay green */
+:root[data-theme="llama"] :is(.sidebar, .tabbar, .sheet, .player-bar:not(.plain), .queue-header, .cl-dialog, .dialog, .modal-dialog, .context-menu, .selection-bar, .preset-menu) {
+    --text-primary: #eef0ff;
+    --text-secondary: #c6c9e6;
+    --text-muted: #cdd0ee;
+    --surface-50: #3d4060;
+    --surface-100: #3d4060;
+    --surface-200: #565a82;
+    --surface-300: #6c709a;
+    color: var(--text-primary);
+}
+
+/* ---- Window furniture ---- */
+:root[data-theme="llama"] .sidebar { background: linear-gradient(90deg, #3c3f5c, #4c5074 45%, #3a3d59); border-right: none; box-shadow: var(--up); }
+:root[data-theme="llama"] .brand {
+    margin: 3px;
+    padding: 0.5rem 0.625rem;
+    font-size: 0.875rem;
+    letter-spacing: 0.02em;
+    /* The title bar's gold grooves, covered where the name sits */
+    background: repeating-linear-gradient(#e0c270 0 1px, #6b5a2a 1px 2px, #3a3d59 2px 5px) center / 100% 10px no-repeat;
+}
+:root[data-theme="llama"] .brand .mi { background-color: var(--c-amber); }
+:root[data-theme="llama"] .brand-name { padding: 0 0.5rem; background: #454868; }
+:root[data-theme="llama"] .nav-item { height: 34px; border-radius: 0; font-size: 0.8125rem; font-weight: 400; }
+:root[data-theme="llama"] .nav-item:hover { background: var(--surface-200); }
+:root[data-theme="llama"] .nav-item.active { background: #000; color: var(--lcd); box-shadow: var(--down); }
+:root[data-theme="llama"] .account { border-top: none; box-shadow: inset 0 1px 0 var(--steel-dark), inset 0 2px 0 var(--steel-light); }
+
+:root[data-theme="llama"] .queue-header {
+    background:
+        repeating-linear-gradient(#e0c270 0 1px, #6b5a2a 1px 2px, transparent 2px 5px) center / 100% 10px no-repeat,
+        linear-gradient(#565a82, #3c3f5c);
+    border-bottom: none;
+    box-shadow: var(--up);
+}
+:root[data-theme="llama"] .queue-header :is(h3, .queue-actions) { padding: 0 0.5rem; background: #494c6f; }
+:root[data-theme="llama"] .queue-action-btn { height: 28px; border-radius: 0; font-weight: 400; }
+:root[data-theme="llama"] .queue-action-btn:hover:not(:disabled) { background: var(--steel); box-shadow: var(--up); }
+:root[data-theme="llama"] .queue-action-btn:active:not(:disabled) { box-shadow: var(--down); }
+
+/* ---- Lists: the playlist editor ---- */
+:root[data-theme="llama"] :is(.queue-title, .song-title, .item-name, .playlist-name, .artist-name, .album-name) { font-weight: 400; }
+:root[data-theme="llama"] :is(.queue-item, .song-item, .item, .history-item, .playlist-item) { border-radius: 0; }
+:root[data-theme="llama"] :is(.queue-item, .song-item, .item, .history-item, .playlist-item):hover { background: #10121f; }
+:root[data-theme="llama"] .queue-item.current { background: var(--selected-bg); --text-secondary: #c9d2ff; --text-muted: #c9d2ff; }
+:root[data-theme="llama"] .queue-item.current .queue-title { color: #fff; font-weight: 400; }
+:root[data-theme="llama"] .playing-bars i { background: var(--lcd); }
+:root[data-theme="llama"] .tile { background: #000; box-shadow: var(--down); }
+:root[data-theme="llama"] :is(.settings-section, .admin-section, .filter-section, .eq-enable-row, .stereo-image-section, .loudness-section, .noise-section) { box-shadow: var(--down); }
+
+/* ---- Buttons and fields ---- */
+:root[data-theme="llama"] .seg, :root[data-theme="llama"] .view-toggle { padding: 2px; background: #000; box-shadow: var(--down); }
+:root[data-theme="llama"] :is(.cl-button.primary, .cl-button.secondary):not(.text) {
+    background: linear-gradient(#5f638d, #41446a) !important;
+    border-color: transparent !important;
+    color: #eef0ff;
+    font-weight: 400;
+    box-shadow: var(--up);
+}
+:root[data-theme="llama"] .cl-button.primary:not(.text) { background: linear-gradient(#6d78d8, #3a429a) !important; }
+:root[data-theme="llama"] .cl-button:active:not(:disabled) { box-shadow: var(--down) !important; transform: translate(1px, 1px); }
+:root[data-theme="llama"] :is(.sort-toggle, .select-toggle, .skip-filter) { border-radius: 0; box-shadow: var(--up); }
+:root[data-theme="llama"] :is(.tab, .view-toggle button).active { background: var(--steel); color: #fff; box-shadow: var(--up); border-radius: 0; }
+:root[data-theme="llama"] :is(.filter-input, .search-box, .dialog-input, select, .toggle-slider) { box-shadow: var(--down); }
+:root[data-theme="llama"] :is(.toggle-slider, .toggle-slider::before) { border-radius: 0; }
+:root[data-theme="llama"] .toggle input:not(:checked) + .toggle-slider { background: #1b1c2b; }
+:root[data-theme="llama"] .toggle input:not(:checked) + .toggle-slider::before { background: var(--surface-400); }
+:root[data-theme="llama"] :is(.btn-primary, .btn-secondary, .btn-small, .btn-danger) { border-radius: 0; font-weight: 400; box-shadow: var(--up); }
+
+/* ---- The player ---- */
+:root[data-theme="llama"] .player-bar:not(.plain) {
+    --pa1: var(--lcd);
+    background: linear-gradient(#5a5e88, #474a6b 12%, #3a3d5a);
+    border-top: none;
+    box-shadow: var(--up);
+}
+:root[data-theme="llama"] .player-bar.plain { --pa1: var(--lcd); }
+:root[data-theme="llama"] .player-bar.radio { --pa1: #46e8d8; }
+:root[data-theme="llama"] .player-bar.temp { --pa1: #ffc93c; }
+:root[data-theme="llama"] :is(.mini-player .song-info, .np-song) {
+    align-self: stretch;
+    gap: 12px;
+    padding: 4px 10px;
+    background:
+        linear-gradient(rgba(255, 255, 255, 0.05) 50%, transparent 50%),
+        repeating-linear-gradient(#000 0 2px, #060a06 2px 3px);
+    box-shadow: var(--down);
+    color: var(--pa1);
+}
+:root[data-theme="llama"] :is(.song-text, .np-text) { flex: 1; container-type: inline-size; overflow: hidden; }
+:root[data-theme="llama"] :is(.title, .np-title) {
+    /* A marquee, but only when the title is wider than its window */
+    width: max-content;
+    overflow: visible;
+    font: 16px/1.25 'mrepo Dot', Tahoma, sans-serif;
+    color: var(--pa1);
+    animation: llama-marquee 9s linear infinite alternate;
+}
+:root[data-theme="llama"] .mini-player .song-info:hover .title { text-decoration: none; }
+@keyframes llama-marquee {
+    0%, 20% { transform: none; }
+    80%, 100% { transform: translateX(min(0px, calc(100cqw - 100%))); }
+}
+:root[data-theme="llama"] :is(.artist, .np-artist) { font-size: 0.75rem; color: color-mix(in srgb, var(--pa1) 72%, #000); }
+:root[data-theme="llama"] player-readout { display: block; flex: none; }
+:root[data-theme="llama"] .readout { flex-direction: column; align-items: flex-start; gap: 5px; }
+:root[data-theme="llama"] .readout-time { font: 24px/1 'mrepo Dot', monospace; color: var(--pa1); text-shadow: 0 0 6px color-mix(in srgb, var(--pa1) 45%, transparent); }
+:root[data-theme="llama"] .meter {
+    width: 88px;
+    height: 24px;
+    image-rendering: pixelated;
+    --meter-low: #1fc41f;
+    --meter-mid: #e8d420;
+    --meter-high: #ff4a1c;
+    --meter-peak: #a9b0d8;
+    --meter-cell: 1;
+    --meter-bar: 4;
+    --meter-gap: 1;
+}
+:root[data-theme="llama"] :is(.controls, .controls-center) { gap: 2px; }
+:root[data-theme="llama"] .player-bar .ctrl-btn {
+    border-radius: 0;
+    background: linear-gradient(#61658f, #41446a);
+    color: #dfe2ff;
+    box-shadow: var(--up);
+}
+:root[data-theme="llama"] .player-bar .ctrl-btn:active { box-shadow: var(--down); }
+:root[data-theme="llama"] .player-bar .ctrl-btn.active { background: #000; color: var(--pa1); box-shadow: var(--down); }
+:root[data-theme="llama"] .player-bar .fav-btn, :root[data-theme="llama"] .player-bar .fav-btn.active { background: none; box-shadow: none; }
+:root[data-theme="llama"] .player-bar .play-btn { background: linear-gradient(#61658f, #41446a); color: var(--pa1); }
+:root[data-theme="llama"] .player-bar .time { font: 16px/1 'mrepo Dot', monospace; color: #dfe2ff; }
+:root[data-theme="llama"] :is(.progress-track, .seek-slider) { height: 10px; border-radius: 0; background-color: #15162a; box-shadow: var(--down); }
+:root[data-theme="llama"] .seek-slider::-webkit-slider-thumb { width: 28px; height: 12px; border-radius: 0; background: linear-gradient(90deg, #d9b659 0 45%, #6b5a2a 45% 55%, #d9b659 55%); box-shadow: var(--up); }
+:root[data-theme="llama"] .seek-slider::-moz-range-thumb { width: 28px; height: 12px; border: none; border-radius: 0; background: #d9b659; }
+
+@media (min-width: 768px) {
+    :root[data-theme="llama"] .player-bar { grid-template-columns: minmax(0, 1.35fr) minmax(0, 420px) minmax(0, 0.8fr); column-gap: 1rem; }
+    :root[data-theme="llama"] .player-bar .ctrl-btn { width: 38px; height: 30px; }
+    :root[data-theme="llama"] .player-bar:not(.plain) .play-btn { width: 50px; height: 34px; }
+    :root[data-theme="llama"] .player-bar .fav-btn { width: 30px; }
+    :root[data-theme="llama"] .player-bar .controls-left { margin-right: 84px; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+    :root[data-theme="llama"] .player-bar { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto; }
+    :root[data-theme="llama"] .readout-time { font-size: 16px; }
+    :root[data-theme="llama"] .meter { width: 54px; }
+}
+@media (max-width: 767px) {
+    :root[data-theme="llama"] :is(.mini-player .song-info, .np-song) { padding: 5px 8px; }
+    :root[data-theme="llama"] .mini-player .readout-time { font-size: 16px; }
+    :root[data-theme="llama"] .mini-player .meter { height: 14px; width: 52px; }
+    :root[data-theme="llama"] .mini-player .progress-track { height: 3px; box-shadow: none; background: transparent; }
+    :root[data-theme="llama"] .tabbar { background: linear-gradient(#53567c, #3a3d59); border-top: none; box-shadow: var(--up); }
+    :root[data-theme="llama"] .tab-item.active { background: #000; color: var(--lcd); box-shadow: var(--down); }
+}

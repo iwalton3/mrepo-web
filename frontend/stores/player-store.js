@@ -2111,6 +2111,82 @@ class AudioController {
     }
 
     /**
+     * Read-only view of what is playing, for the theme meters. It branches off the end of the
+     * chain, so nothing in the signal path is rewired. Builds the chain if there is none.
+     * @returns {Promise<Object|null>} { attach, spectrum, rms, close }
+     */
+    async openTap() {
+        await this._ensureAudioPipeline();
+        const ctx = this._audioContext;
+        if (!ctx) return null;
+
+        // A splitter leaves the second output silent for mono; this upmixes first
+        const input = ctx.createGain();
+        input.channelCount = 2;
+        input.channelCountMode = 'explicit';
+        const splitter = ctx.createChannelSplitter(2);
+        input.connect(splitter);
+        const analysers = [0, 1].map((channel) => {
+            const a = ctx.createAnalyser();
+            a.fftSize = 2048;
+            a.smoothingTimeConstant = 0.6;
+            splitter.connect(a, channel);
+            return a;
+        });
+        const wave = new Float32Array(analysers[0].fftSize);
+        const bins = new Uint8Array(analysers[0].frequencyBinCount);
+        let end = null;
+
+        // Element volume is already in the signal; a meter should show the music, not the knob
+        const makeup = () => 1 / Math.max(0.05, this.audio.volume * (this._userVolumeGain?.gain.value ?? 1));
+
+        return {
+            /** Call every frame: rebuilding part of the chain drops the branch. False = chain gone. */
+            attach: () => {
+                if (this._audioContext !== ctx) return false;
+                const now = this._getChainEndNode();
+                if (!now) return false;
+                if (end && end !== now) {
+                    try { end.disconnect(input); } catch (e) { /* already dropped */ }
+                }
+                end = now;
+                end.connect(input);  // connecting twice is a no-op
+                return true;
+            },
+            /** Levels 0..1 for `count` bands, spaced like hearing: 50 Hz to 16 kHz, log scale. */
+            spectrum: (count) => {
+                const out = new Array(count).fill(0);
+                const gain = 20 * Math.log10(makeup()) / 70;  // the byte range spans 70 dB
+                for (const a of analysers) {
+                    a.getByteFrequencyData(bins);
+                    const hz = ctx.sampleRate / a.fftSize;
+                    for (let i = 0; i < count; i++) {
+                        const from = Math.max(1, Math.floor(50 * Math.pow(320, i / count) / hz));
+                        const to = Math.max(from + 1, Math.ceil(50 * Math.pow(320, (i + 1) / count) / hz));
+                        let v = 0;
+                        for (let b = from; b < to && b < bins.length; b++) v = Math.max(v, bins[b]);
+                        // Music falls off towards the treble; tilt it so every bar has work to do
+                        if (v) out[i] = Math.max(out[i], Math.min(1, v / 255 + gain) * (0.78 + 0.3 * i / count));
+                    }
+                }
+                return out.map(v => Math.min(1, v * v * 1.15));
+            },
+            /** Average level of the last ~45 ms, left and right, 0..1. */
+            rms: () => analysers.map((a) => {
+                a.getFloatTimeDomainData(wave);
+                let sum = 0;
+                for (const s of wave) sum += s * s;
+                return Math.sqrt(sum / wave.length) * makeup();
+            }),
+            close: () => {
+                try { end?.disconnect(input); } catch (e) { /* context may be closed */ }
+                input.disconnect();
+                splitter.disconnect();
+            }
+        };
+    }
+
+    /**
      * Get the actual end node of the audio processing chain.
      * This accounts for crossfeed/stereo image processing if active.
      */
@@ -6495,6 +6571,7 @@ export const player = {
     connectExternalAudio: (el) => audioController.connectExternalAudio(el),
     insertAnalyser: (analyser) => audioController.insertAnalyser(analyser),
     removeAnalyser: () => audioController.removeAnalyser(),
+    openTap: () => audioController.openTap(),
     switchLatencyMode: (hint) => audioController.switchLatencyMode(hint),
     setLowLatencyAlways: (enabled) => audioController.setLowLatencyAlways(enabled),
 

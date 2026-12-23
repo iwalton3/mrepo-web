@@ -1678,7 +1678,7 @@ export class LoopsongPage extends Component {
             width: 72px;
             height: 72px;
             border-radius: 50%;
-            background: linear-gradient(135deg, var(--pa1), var(--pa2));
+            background: var(--pa1);
             border: none;
             color: var(--shell-bg);
             font-size: 1.75rem;
@@ -1719,7 +1719,7 @@ export class LoopsongPage extends Component {
 
         .progress-fill {
             height: 100%;
-            background: linear-gradient(90deg, var(--pa1), var(--pa2));
+            background: var(--pa1);
             border-radius: 4px;
             transition: width 0.1s linear;
         }
@@ -1781,7 +1781,8 @@ export class LoopsongPage extends Component {
         }
 
         .loop-count {
-            background: var(--surface-300, #404040);
+            background: var(--surface-200);
+            color: var(--text-primary);
             padding: 4px 12px;
             border-radius: 12px;
         }

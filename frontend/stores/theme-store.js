@@ -1,0 +1,84 @@
+/**
+ * Themes. The default look is theme.css alone; every other theme is one stylesheet in
+ * themes/<id>.css, scoped to :root[data-theme="<id>"] and loaded only while it is chosen.
+ *
+ * index.html applies the saved theme before first paint (same key, same <link id>), so there is
+ * no flash of the default. The choice is per device: a phone and a desktop can differ.
+ */
+import { createStore } from 'vdx/framework.js';
+
+const STORAGE_KEY = 'mrepo-theme';
+const METERS_KEY = 'mrepo-meters';
+
+// meter: what <player-readout> draws ('spectrum' | 'vu'); chrome: the browser's own UI colour
+export const THEMES = [
+    { id: 'default', name: 'Midnight', blurb: 'Quiet and dark.', chrome: '#0e1114' },
+    { id: 'llama', name: 'Llama', blurb: 'Bevelled steel, a green LCD and a spectrum analyser.', chrome: '#30324a', meter: 'spectrum' },
+    { id: 'gel', name: 'Gel', blurb: 'Glass, gloss and full-colour icons.', chrome: '#cfe3f5', meter: 'spectrum' },
+    { id: 'hifi', name: 'Hi-Fi', blurb: 'Walnut, brushed aluminium and a pair of VU meters.', chrome: '#2a1a10', meter: 'vu' },
+    { id: 'pocket', name: 'Pocket', blurb: 'White plastic around a small grey screen.', chrome: '#eef0ee' }
+];
+
+const isPhone = () => window.matchMedia('(pointer: coarse)').matches;
+
+function read(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+
+function write(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* private mode: lasts for the visit */ }
+}
+
+const find = (id) => THEMES.find(t => t.id === id) || THEMES[0];
+
+export const themeStore = createStore({
+    id: find(document.documentElement.dataset.theme).id,
+    // Off by default on phones: see player-readout.js for what the meters need
+    meters: read(METERS_KEY) === null ? !isPhone() : read(METERS_KEY) === 'true'
+});
+
+export const currentTheme = () => find(themeStore.state.id);
+
+function apply(id) {
+    const root = document.documentElement;
+    if (id === 'default') delete root.dataset.theme;
+    else root.dataset.theme = id;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = find(id).chrome;
+    themeStore.state.id = id;
+}
+
+export function setTheme(id) {
+    id = find(id).id;
+    write(STORAGE_KEY, id);
+    const old = document.getElementById('theme-link');
+    if (id === 'default') {
+        apply(id);
+        old?.remove();
+        return Promise.resolve();
+    }
+    // Switch once the new sheet is ready, then drop the old one: no unstyled moment between
+    return new Promise((resolve) => {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = `themes/${id}.css`;
+        link.onload = () => {
+            // A later choice may have overtaken this one
+            if (read(STORAGE_KEY) === id || read(STORAGE_KEY) === null) {
+                document.getElementById('theme-link')?.remove();
+                link.id = 'theme-link';
+                apply(id);
+            } else {
+                link.remove();
+            }
+            resolve();
+        };
+        link.onerror = () => { link.remove(); resolve(); };
+        document.head.appendChild(link);
+    });
+}
+
+export function setMeters(on) {
+    write(METERS_KEY, String(on));
+    themeStore.state.meters = on;
+}

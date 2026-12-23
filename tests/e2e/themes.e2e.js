@@ -1,0 +1,186 @@
+/**
+ * themes.e2e.js - picking a theme, keeping it, and what a theme may do to the audio.
+ *
+ * The level meters need the Web Audio chain, which plain playback deliberately does without
+ * (background playback on Android). So: a theme with meters may build it, a theme without must
+ * not, and on a touch device nothing may until the user asks.
+ */
+
+const TestHelper = require('../test-helper');
+const test = new TestHelper();
+
+const THEMES = ['default', 'llama', 'gel', 'hifi', 'pocket'];
+const PHONE = { width: 360, height: 640, isMobile: true, hasTouch: true };
+const DESKTOP = { width: 1280, height: 800 };
+
+const current = () => test.page.evaluate(() => document.documentElement.dataset.theme || 'default');
+
+const reloadWith = async (theme, meters) => {
+    await test.page.evaluate((t, m) => {
+        localStorage.setItem('mrepo-theme', t);
+        if (m === null) localStorage.removeItem('mrepo-meters');
+        else localStorage.setItem('mrepo-meters', String(m));
+    }, theme, meters);
+    await test.page.reload({ waitUntil: 'networkidle2' });
+    await test.wait(400);
+};
+
+const audio = () => test.page.evaluate(async () => {
+    const mod = await import('/stores/player-store.js');
+    return {
+        chain: !!mod.player.getAudioContext(),
+        time: mod.audioController.audio.currentTime,
+        paused: mod.audioController.audio.paused,
+    };
+});
+
+const toggle = () => test.page.evaluate(async () => {
+    const mod = await import('/stores/player-store.js');
+    await mod.player.togglePlayPause();
+});
+
+const waitPlaying = () => test.page.waitForFunction(async () => {
+    const mod = await import('/stores/player-store.js');
+    const a = mod.audioController.audio;
+    return !a.paused && a.currentTime > 0.3;
+}, { timeout: 15000 });
+
+/** Painted pixels in the visible meter, sampled `n` times: how many samples differ, and the last count. */
+const watchMeter = (n = 8) => test.page.evaluate(async (count) => {
+    const shots = [];
+    for (let i = 0; i < count; i++) {
+        await new Promise((r) => setTimeout(r, 120));
+        const c = [...document.querySelectorAll('.meter')].find((m) => m.getClientRects().length);
+        if (!c || !c.width) { shots.push(null); continue; }
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let sum = 0, painted = 0;
+        for (let j = 3; j < d.length; j += 4) if (d[j]) { painted++; sum = (sum * 31 + j + d[j - 3]) % 1e9; }
+        shots.push({ sum, painted });
+    }
+    return { distinct: new Set(shots.map((s) => s && s.sum)).size, last: shots[shots.length - 1] };
+}, n);
+
+(async () => {
+    await test.setup();
+    await test.login();
+    const songs = await test.apiCall('songs_list', { limit: 30 });
+    await test.apiCall('queue_clear');
+    await test.apiCall('queue_add', { song_uuids: songs.result.items.map((s) => s.uuid) });
+
+    console.log('Theme Tests');
+    console.log('-'.repeat(50));
+
+    await test.test('picking a theme in Settings applies it, and the default comes back clean', async () => {
+        await test.goto('/settings/');
+        const before = await test.page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+        const pick = async (name) => {
+            await test.page.evaluate((n) => [...document.querySelectorAll('.theme-card')]
+                .find((c) => c.querySelector('.theme-name').textContent.trim() === n).click(), name);
+            await test.wait(600);
+        };
+        await pick('Gel');
+        await test.assertEqual(await current(), 'gel');
+        await test.assertNotEqual(await test.page.evaluate(() => getComputedStyle(document.body).backgroundColor), before);
+        await pick('Hi-Fi');
+        await test.assertEqual(await test.page.evaluate(() => document.querySelectorAll('link[href^="themes/"]').length), 1,
+            'the previous theme sheet should be gone');
+        await pick('Midnight');
+        await test.assertEqual(await current(), 'default');
+        await test.assertEqual(await test.page.evaluate(() => getComputedStyle(document.body).backgroundColor), before);
+    });
+
+    await test.test('a saved theme is in place before the app starts, and an unknown one is harmless', async () => {
+        const probe = await test.page.evaluateOnNewDocument(() => {
+            document.addEventListener('DOMContentLoaded', () => {
+                window.__early = [document.documentElement.dataset.theme, document.getElementById('theme-link')?.sheet !== null];
+            });
+        });
+        await reloadWith('llama', null);
+        const early = await test.page.evaluate(() => window.__early);
+        await test.assertEqual(JSON.stringify(early), JSON.stringify(['llama', true]));
+        await test.page.removeScriptToEvaluateOnNewDocument(probe.identifier);
+        await reloadWith('nosuchtheme', null);
+        await test.assert(await test.page.evaluate(() => !!document.querySelector('.nav-item')), 'the app should still start');
+        await reloadWith('default', null);
+    });
+
+    await test.test('every theme: no sideways scroll, phone and desktop', async () => {
+        for (const theme of THEMES) {
+            await reloadWith(theme, null);
+            for (const viewport of [PHONE, DESKTOP]) {
+                await test.page.setViewport(viewport);
+                for (const route of ['/', '/browse/', '/playlists/', '/settings/', '/search/']) {
+                    await test.goto(route);
+                    const over = await test.page.evaluate(() => {
+                        const w = document.querySelector('.router-wrapper');
+                        return Math.max(w.scrollWidth - w.clientWidth,
+                            document.documentElement.scrollWidth - document.documentElement.clientWidth);
+                    });
+                    await test.assert(over <= 0, `${theme} ${route} at ${viewport.width}px scrolls sideways by ${over}px`);
+                }
+            }
+        }
+    });
+
+    await test.test('a theme without a meter leaves plain playback alone', async () => {
+        for (const theme of ['default', 'pocket']) {
+            await reloadWith(theme, true);
+            await test.goto('/');
+            await toggle();
+            await waitPlaying();
+            await test.wait(500);
+            await test.assertEqual((await audio()).chain, false, `${theme} built a Web Audio chain`);
+            await toggle();
+        }
+    });
+
+    await test.test('meters move with the music, survive an effect being switched, and rest when paused', async () => {
+        for (const theme of ['llama', 'hifi']) {
+            await reloadWith(theme, true);
+            await test.goto('/');
+            await toggle();
+            await waitPlaying();
+            await test.page.waitForSelector('.readout.live', { timeout: 8000 });
+            await test.wait(600);
+            const playing = await watchMeter();
+            await test.assert(playing.distinct >= 4, `${theme}: only ${playing.distinct} different frames of 8`);
+            const t1 = (await audio()).time;
+            await test.wait(600);
+            await test.assert((await audio()).time > t1 + 0.3, `${theme}: playback should carry on under the meter`);
+
+            // Crossfeed moves the end of the chain, which is where the meter listens
+            await test.page.evaluate(async () => {
+                const mod = await import('/stores/player-store.js');
+                await mod.audioController.setCrossfeedEnabled(true);
+            });
+            await test.wait(700);
+            const after = await watchMeter();
+            await test.assert(after.distinct >= 4, `${theme}: meter stopped after an effect was switched on`);
+            await test.page.evaluate(async () => {
+                const mod = await import('/stores/player-store.js');
+                await mod.audioController.setCrossfeedEnabled(false);
+            });
+
+            await toggle();
+            await test.wait(2500);
+            const paused = await watchMeter(4);
+            await test.assertEqual(paused.distinct, 1, `${theme}: still moving after pause`);
+            if (theme === 'llama') await test.assertEqual(paused.last.painted, 0, 'the spectrum should fall to nothing');
+        }
+    });
+
+    await test.test('touch devices: meters start off, so playback stays plain', async () => {
+        await test.page.setViewport(PHONE);
+        await reloadWith('llama', null);
+        await test.goto('/');
+        await toggle();
+        await waitPlaying();
+        await test.wait(500);
+        await test.assertEqual((await audio()).chain, false, 'a phone must not get a Web Audio chain from a theme');
+        await test.assertEqual(await test.page.evaluate(() => !!document.querySelector('.readout.live')), false);
+        await toggle();
+    });
+
+    await reloadWith('default', null);
+    await test.teardown();
+})();

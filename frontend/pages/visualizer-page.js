@@ -1334,7 +1334,7 @@ export class VisualizerPage extends Component {
         .ctrl-btn.play-btn {
             width: 44px;
             height: 44px;
-            background: linear-gradient(135deg, var(--pa1), var(--pa2));
+            background: var(--pa1);
             color: var(--shell-bg);
         }
 

@@ -9,6 +9,16 @@
     <link rel="manifest" href="manifest.json">
     <title>mrepo - Music Player</title>
     <link rel="stylesheet" href="theme.css">
+    <!-- The saved theme, before first paint. Key, attribute and id are theme-store.js's. -->
+    <script>
+        try {
+            var theme = localStorage.getItem('mrepo-theme');
+            if (theme && theme !== 'default' && /^[a-z]+$/.test(theme)) {
+                document.documentElement.dataset.theme = theme;
+                document.write('<link id="theme-link" rel="stylesheet" href="themes/' + theme + '.css">');
+            }
+        } catch (e) { /* no storage: the default */ }
+    </script>
 
     <!-- Runtime configuration -->
     <script src="config.js"></script>

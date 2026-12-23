@@ -21,6 +21,7 @@ import eqPresetsStore from '../stores/eq-presets-store.js';
 import { setBiquadQ } from '../stores/biquad-q.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum, navigateToCategory, navigateToGenre, navigateToFolder } from '../components/song-context-menu.js';
 import '../components/scroll-to-top.js';
+import '../components/player-readout.js';
 import 'vdxui/form/slider.js';
 import 'vdxui/button/button.js';
 import 'vdxui/overlay/dialog.js';
@@ -1442,6 +1443,7 @@ export class NowPlayingPage extends Component {
                 ${when(visibleQueueLength > 0, () => html`
                     <div class="bottom-bar player-bar ${scaEnabled ? 'radio' : (this.stores.player.tempQueueMode ? 'temp' : '')}">
                         <div class="np-song">
+                            <player-readout></player-readout>
                             <div class="np-text">
                                 <div class="np-title">${song ? this.getDisplayTitle(song) : 'Nothing playing'}</div>
                                 <div class="np-artist">${song ? (song.artist || 'Unknown') : 'Pick a song from the queue'}</div>
@@ -1961,6 +1963,10 @@ export class NowPlayingPage extends Component {
             color: var(--text-primary, #e0e0e0);
         }
 
+        .queue-item:is(.current, .selected) {
+            --text-muted: var(--text-secondary);
+        }
+
         .queue-item.current .queue-title {
             font-weight: 600;
             color: var(--primary-200);
@@ -2142,6 +2148,7 @@ export class NowPlayingPage extends Component {
 
         .selection-btn.danger {
             background: var(--danger-500, #dc3545);
+            color: #fff;
         }
 
         .selection-btn.danger:hover {
@@ -2265,7 +2272,7 @@ export class NowPlayingPage extends Component {
             height: 4px;
             -webkit-appearance: none;
             appearance: none;
-            background: linear-gradient(90deg, var(--pa1), var(--pa2)) 0 0 / var(--fill, 0%) 100% no-repeat, var(--surface-300);
+            background: linear-gradient(var(--pa1), var(--pa1)) 0 0 / var(--fill, 0%) 100% no-repeat, var(--surface-300);
             border-radius: 2px;
             cursor: pointer;
         }
@@ -2294,7 +2301,7 @@ export class NowPlayingPage extends Component {
 
         .progress-fill {
             height: 100%;
-            background: linear-gradient(90deg, var(--pa1), var(--pa2));
+            background: var(--pa1);
         }
 
         /* Controls Row */
@@ -2357,12 +2364,12 @@ export class NowPlayingPage extends Component {
         .play-btn {
             width: 40px;
             height: 40px;
-            background: linear-gradient(135deg, var(--pa1), var(--pa2));
+            background: var(--pa1);
             color: var(--shell-bg);
         }
 
         .play-btn:hover {
-            background: linear-gradient(135deg, var(--pa1), var(--pa2));
+            background: var(--pa1);
             color: var(--shell-bg);
             filter: brightness(1.1);
         }
@@ -2501,6 +2508,7 @@ export class NowPlayingPage extends Component {
             background: none;
             border: none;
             cursor: pointer;
+            color: inherit;
             font-size: 1rem;
             padding: 0.25rem;
             opacity: 0.7;

@@ -2486,6 +2486,7 @@ export class PlaylistsPage extends Component {
 
         .selection-btn.danger {
             background: var(--danger-500, #dc3545);
+            color: #fff;
         }
 
         .selection-btn.danger:hover {

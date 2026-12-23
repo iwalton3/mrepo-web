@@ -30,7 +30,9 @@ const ALWAYS_INCLUDE = [
 
 // Directories to scan for vendor files (include all files)
 const VENDOR_DIRS = [
-    'vendor/butterchurn'
+    'vendor/butterchurn',
+    'themes',
+    'fonts'
 ];
 
 // File extensions to cache

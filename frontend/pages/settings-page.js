@@ -7,10 +7,11 @@
  * - Radio EOPP mode
  */
 
-import { defineComponent, html, when, Component } from 'vdx/framework.js';
+import { defineComponent, html, when, each, Component } from 'vdx/framework.js';
 import { preferences, auth, ai } from '../offline/offline-api.js';
 import { profile } from '#profile';
 import player from '../stores/player-store.js';
+import { THEMES, themeStore, currentTheme, setTheme, setMeters } from '../stores/theme-store.js';
 import offlineStore, { forceReloadWithUpdate, requestCacheStatus } from '../offline/offline-store.js';
 import 'vdxui/button/button.js';
 import '../components/offline-settings.js';
@@ -35,7 +36,7 @@ function getDefaultLowLatency() {
 }
 
 export class SettingsPage extends Component {
-    static stores = { offline: offlineStore }
+    static stores = { offline: offlineStore, theme: themeStore }
 
     constructor(props) {
         super(props);
@@ -389,6 +390,41 @@ export class SettingsPage extends Component {
         return html`
             <div class="settings-page">
                 <h1 class="page-title">Settings</h1>
+
+                <div class="settings-section">
+                    <h2>Theme</h2>
+                    <p class="section-help">Applies right away, on this device only.</p>
+                    <div class="theme-grid" role="radiogroup" aria-label="Theme">
+                        ${each(THEMES, theme => html`
+                            <button class="theme-card ${this.stores.theme.id === theme.id ? 'active' : ''}"
+                                    role="radio" aria-checked="${this.stores.theme.id === theme.id ? 'true' : 'false'}"
+                                    on-click="${() => setTheme(theme.id)}">
+                                <span class="swatch swatch-${theme.id}" aria-hidden="true">
+                                    <span class="swatch-screen"><b>03:47</b><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                                    <span class="swatch-play"></span>
+                                </span>
+                                <span class="theme-name">${theme.name}</span>
+                                <span class="theme-blurb">${theme.blurb}</span>
+                            </button>
+                        `, theme => theme.id)}
+                    </div>
+                    ${when(currentTheme().meter, () => html`
+                        <div class="setting-row">
+                            <label>Live Meters</label>
+                            <div class="setting-control">
+                                <label class="toggle">
+                                    <input type="checkbox" checked="${this.stores.theme.meters}"
+                                           on-change="${(e) => setMeters(e.target.checked)}">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                            <p class="setting-help">
+                                Shows the level of what is playing. Uses the same audio path as the equalizer.
+                                Turn it off if you hear crackling, or to save battery.
+                            </p>
+                        </div>
+                    `)}
+                </div>
 
                 <!-- Update Available Banner -->
                 ${when(updateAvailable, html`
@@ -1186,6 +1222,146 @@ export class SettingsPage extends Component {
             .setting-control input[type="range"],
             .slider-control .slider {
                 width: 120px;
+            }
+        }
+
+        /* Theme picker. Each swatch is a drawing of its theme, not the theme itself. */
+        .theme-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+            gap: 0.75rem;
+            margin: 0.75rem 0;
+        }
+
+        .theme-card {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            padding: 0.5rem 0.5rem 0.75rem;
+            border: 2px solid transparent;
+            border-radius: var(--radius);
+            background: var(--surface-100);
+            color: var(--text-primary);
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .theme-card:hover {
+            background: var(--surface-200);
+        }
+
+        .theme-card.active {
+            border-color: var(--primary-400);
+        }
+
+        .theme-name {
+            margin-top: 0.375rem;
+            padding: 0 0.25rem;
+            font-weight: 600;
+        }
+
+        .theme-blurb {
+            padding: 0 0.25rem;
+            font-size: 0.8125rem;
+            line-height: 1.35;
+            color: var(--text-secondary);
+        }
+
+        .swatch {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            height: 72px;
+            padding: 0 12px;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+
+        .swatch-screen {
+            flex: 1;
+            display: flex;
+            align-items: flex-end;
+            gap: 2px;
+            height: 34px;
+            padding: 6px 8px;
+        }
+
+        .swatch-screen b {
+            margin-right: auto;
+            align-self: center;
+            font-size: 16px;
+            font-weight: 400;
+        }
+
+        .swatch-screen i {
+            width: 3px;
+            height: 40%;
+            background: currentColor;
+        }
+
+        .swatch-screen i:nth-of-type(2n) { height: 85%; }
+        .swatch-screen i:nth-of-type(3n) { height: 60%; }
+
+        .swatch-play {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+        }
+
+        .swatch-play::before {
+            content: '';
+            margin-left: 3px;
+            border: solid transparent;
+            border-width: 6px 0 6px 10px;
+            border-left-color: currentColor;
+        }
+
+        .swatch-default { background: #14181c; color: #e9edf1; }
+        .swatch-default .swatch-screen { align-items: center; }
+        .swatch-default .swatch-screen i { display: none; }
+        .swatch-default .swatch-play { background: #62a9f7; color: #0e1114; }
+
+        .swatch-llama { background: linear-gradient(#5a5d80, #35374f); }
+        .swatch-llama .swatch-screen { background: #000; color: #2bf52b; box-shadow: inset 1px 1px 0 #1b1c2b, inset -1px -1px 0 #8386ad; }
+        .swatch-llama b { font-family: 'mrepo Dot', monospace; }
+        .swatch-llama .swatch-play { border-radius: 0; height: 26px; background: #4c4f70; color: #dfe1f5; box-shadow: inset 1px 1px 0 #9fa2c8, inset -1px -1px 0 #1b1c2b; }
+
+        .swatch-gel { background: linear-gradient(#3f6e9c 0 48%, #12324f 50%, #1d4a70); color: #fff; }
+        .swatch-gel .swatch-screen i { background: #8fd8ff; }
+        .swatch-gel .swatch-play { background: radial-gradient(circle at 50% 120%, #7fe0ff, #1b7fd6 60%, #0c4f9c); box-shadow: inset 0 12px 8px -6px rgba(255, 255, 255, 0.75), 0 0 0 2px rgba(255, 255, 255, 0.35); }
+
+        .swatch-hifi { background: linear-gradient(90deg, #5b3418 0 8px, transparent 8px calc(100% - 8px), #5b3418 calc(100% - 8px)), linear-gradient(#d8d4c9, #a9a498); padding: 0 18px; }
+        .swatch-hifi .swatch-screen { background: #150e08; color: #ffb347; border-radius: 3px; box-shadow: inset 0 2px 4px #000; }
+        .swatch-hifi b { font-family: 'mrepo Dot', monospace; }
+        .swatch-hifi .swatch-play { background: conic-gradient(#f4f2ec, #99948a, #f4f2ec, #99948a, #f4f2ec); color: #2a2420; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5); }
+
+        .swatch-pocket { background: linear-gradient(#fdfefd, #dfe3e0); }
+        .swatch-pocket .swatch-screen { background: #c3ccc0; color: #20281f; border-radius: 4px; box-shadow: inset 0 0 0 1px #8d968b; }
+        .swatch-pocket b { font-family: 'mrepo Pixel', monospace; }
+        .swatch-pocket .swatch-screen i { display: none; }
+        .swatch-pocket .swatch-play { background: #f3f5f3; color: #8d968b; box-shadow: 0 0 0 1px #c5cbc6, inset 0 0 0 8px #e4e8e4; }
+
+        @media (max-width: 767px) {
+            .theme-grid {
+                grid-template-columns: 1fr 1fr;
+                gap: 0.5rem;
+            }
+
+            .swatch {
+                gap: 6px;
+                padding: 0 8px;
+            }
+
+            .swatch-screen {
+                padding: 6px;
+            }
+
+            .swatch-screen i:nth-of-type(n+4) {
+                display: none;
             }
         }
     `

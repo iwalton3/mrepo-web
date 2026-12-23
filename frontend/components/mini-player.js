@@ -8,6 +8,7 @@
 import { defineComponent, html, when, contain, Component } from 'vdx/framework.js';
 import { debounce } from 'vdx/utils.js';
 import { player, playerStore } from '../stores/player-store.js';
+import './player-readout.js';
 
 export class MiniPlayer extends Component {
     static stores = { player: playerStore }
@@ -102,6 +103,7 @@ export class MiniPlayer extends Component {
         return html`
             <div class="mini-player player-bar ${scaEnabled ? 'radio' : (this.stores.player.tempQueueMode ? 'temp' : '')}">
                 <button class="song-info" on-click="openNowPlaying" title="Open Now Playing">
+                    <player-readout></player-readout>
                     <span class="song-text">
                         <span class="title">${song.title}</span>
                         <span class="artist">
@@ -132,7 +134,7 @@ export class MiniPlayer extends Component {
                         <span class="time">${this.formatTime(this.stores.player.currentTime)}</span>
                         <div class="progress-bar ${this.isSeekable() ? 'seekable' : ''}"
                              on-click="handleSeek">
-                            <div class="progress-track">
+                            <div class="progress-track" style="--fill: ${this.getProgressPercent()}%">
                                 <div class="progress-fill" style="width: ${this.getProgressPercent()}%"></div>
                             </div>
                         </div>
@@ -140,7 +142,7 @@ export class MiniPlayer extends Component {
                     </div>
                 `)}
 
-                <div class="volume-section">
+                <div class="volume-section" style="--vol: ${this.stores.player.muted ? 0 : this.stores.player.volume}">
                     <button class="ctrl-btn volume-btn" on-click="handleToggleMute"
                             title="${this.stores.player.muted ? 'Unmute' : 'Mute'}"
                             aria-label="${this.stores.player.muted ? 'Unmute' : 'Mute'}">
@@ -262,7 +264,7 @@ export class MiniPlayer extends Component {
         .play-btn:hover {
             width: 40px;
             height: 40px;
-            background: linear-gradient(135deg, var(--pa1), var(--pa2));
+            background: var(--pa1);
             color: var(--shell-bg);
         }
 
@@ -309,7 +311,7 @@ export class MiniPlayer extends Component {
 
         .progress-fill {
             height: 100%;
-            background: linear-gradient(90deg, var(--pa1), var(--pa2));
+            background: var(--pa1);
         }
 
         .volume-section {
