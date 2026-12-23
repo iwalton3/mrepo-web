@@ -10,6 +10,7 @@
 
 import { defineComponent, html, when, Component } from 'vdx/framework.js';
 import { songs as songsApi, getStreamUrl } from '../offline/offline-api.js';
+import { moduleFailed } from '../modules/engine.js';
 import { getAudioUrl } from '../offline/offline-audio.js';
 import { player } from '../stores/player-store.js';
 
@@ -1304,11 +1305,17 @@ export class LoopsongPage extends Component {
 
             // Fetch and decode audio into buffer
             console.log('Loop: Fetching audio buffer...');
-            const response = await fetch(this._audioUrl);
-            const arrayBuffer = await response.arrayBuffer();
-
-            console.log('Loop: Decoding audio data...');
-            this._audioBuffer = await this._audioContext.decodeAudioData(arrayBuffer);
+            const decode = async () => {
+                const response = await fetch(this._audioUrl);
+                if (!response.ok) throw new Error(`Could not load the song (${response.status})`);
+                return this._audioContext.decodeAudioData(await response.arrayBuffer());
+            };
+            const { uuid, type } = this.state.song;
+            this._audioBuffer = await decode().catch(e => {
+                if (!moduleFailed(uuid, this._audioUrl)) throw e;
+                this._audioUrl = getStreamUrl(uuid, type);  // the server's transcode
+                return decode();
+            });
             this.state.duration = this._audioBuffer.duration;
 
             console.log('Loop: Audio buffer ready:', {

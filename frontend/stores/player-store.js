@@ -11,7 +11,7 @@
 
 import { createStore, versionedList } from 'vdx/framework.js';
 import { notify } from './notify.js';
-import { withEngine, moduleFailed } from '../modules/engine.js';
+import { withEngine, moduleFailed, setElements } from '../modules/engine.js';
 import { getStreamUrl, history, queue as queueApi, playback, sca, radio, preferences, songs as songsApi, playlists as playlistsApi, getDeviceId, getCurrentQueueSeq, canPlayAny, NONE_DOWNLOADED, shouldUseOffline } from '../offline/offline-api.js';
 import { getAudioUrl } from '../offline/offline-audio.js';
 import { profile } from '#profile';
@@ -387,6 +387,7 @@ class AudioController {
         // (play()), and crossfade mixes them. With a Web Audio pipeline, both
         // feed the mixer (the dual pipeline).
         this._audioElements = [new Audio(), new Audio()];  // Both always exist
+        setElements(() => this._audioElements);
         this._audioSources = [null, null];          // MediaElementSourceNodes (only used in dual mode)
         this._replayGainNodes = [null, null];       // GainNodes for per-source ReplayGain (dual mode only)
         this._fadeGains = [null, null];             // GainNodes for crossfade volume
@@ -1214,7 +1215,7 @@ class AudioController {
     _handleError(e) {
         console.error('Audio error:', e);
         const failing = this.store.state.currentSong;
-        if (failing && moduleFailed(failing.uuid, this.audio)) {
+        if (failing && moduleFailed(failing.uuid, this.audio.src)) {
             const transcode = { ...failing, seekable: 0 };
             // Not isPlaying: it is false until a song that was asked for has loaded
             if (!this.audio.paused) {
@@ -1462,7 +1463,7 @@ class AudioController {
             // The error event may have started the transcode already; that play() owns the state now
             if (op !== this._advanceSeq) return;
             // A preloaded module had its error event before it was the active element
-            if (newAudio.error && moduleFailed(song.uuid, newAudio)) return this.play(song, skipCount, op);
+            if (newAudio.error && moduleFailed(song.uuid, newAudio.src)) return this.play(song, skipCount, op);
             console.error('Playback failed:', error);
             if (!finishing) oldAudio.pause();
             this.store.state.error = 'Playback failed';
@@ -4254,7 +4255,7 @@ class AudioController {
                 await load(audioUrl);
             } catch (e) {
                 if (superseded()) return;
-                if (!moduleFailed(nextSong.uuid, newAudio)) throw e;
+                if (!moduleFailed(nextSong.uuid, newAudio.src)) throw e;
                 await load(getStreamUrl(nextSong.uuid, nextSong.type));  // the transcode
             }
             if (superseded()) return;
