@@ -697,6 +697,32 @@ class QueueReplaceContractTest(unittest.TestCase):
         self.assertEqual(wrong, [])
 
 
+class QueueRemoveChosenSongTest(unittest.TestCase):
+    """queue_remove(items=[{position, uuid}]) takes the song that was chosen, wherever it is now."""
+
+    setUp = SyncContractTest.setUp
+    tearDown = SyncContractTest.tearDown
+    _queue_uuids = SyncContractTest._queue_uuids
+
+    def test_second_session_with_an_old_list(self):
+        a, b, c, d = self.songs[:4]
+        queue_mod.queue_add([a, b, c, d], details=DETAILS)
+        queue_mod.queue_remove([0], items=[{'position': 0, 'uuid': a}], details=DETAILS)
+        r = queue_mod.queue_remove([1], items=[{'position': 1, 'uuid': b}], details=DETAILS)
+        self.assertEqual(self._queue_uuids(), [c, d])
+        self.assertEqual((r['removed'], r['skippedItems'], r['queueLength']), (1, 0, 2))
+        # Already gone: nothing goes, and the answer says so
+        r = queue_mod.queue_remove(items=[{'position': 1, 'uuid': b}], details=DETAILS)
+        self.assertEqual(self._queue_uuids(), [c, d])
+        self.assertEqual((r['removed'], r['skippedItems'], r['queueLength']), (0, 1, 2))
+
+    def test_positions_alone_still_work(self):
+        queue_mod.queue_add(self.songs[:4], details=DETAILS)
+        r = queue_mod.queue_remove([0, 2, 9], details=DETAILS)
+        self.assertEqual(self._queue_uuids(), [self.songs[1], self.songs[3]])
+        self.assertEqual(r['removed'], 2)
+
+
 class QueueReorderDragContractTest(unittest.TestCase):
     """End-to-end contract guard for the drag -> store -> backend reorder chain.
 

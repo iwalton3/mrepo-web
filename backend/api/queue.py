@@ -275,68 +275,104 @@ def queue_add_by_playlist(playlist_id, position=None, shuffle=False, replace=Fal
     return queue_add(uuids, position=position, replace=replace, details=details)
 
 
+def _resolve_verified_queue_positions(cur, user_id, items):
+    """Resolve queue positions a client saw against the CURRENT queue.
+
+    The client sends {position, uuid} pairs from the list it has. The queue may
+    have changed since (another device, or an offline batch replayed later), so
+    raw positions could hit the wrong songs. For each pair: if the uuid still sits at the recorded position, use it; else use
+    the nearest unclaimed occurrence of that uuid; if the uuid is gone, skip the
+    item. Pairs without a uuid (older clients / no cache) fall back to the raw
+    position when it still exists.
+
+    Returns (resolved_positions, skipped_count).
+    """
+    cur.execute("""
+        SELECT position, song_uuid FROM user_queue
+        WHERE user_id = ? ORDER BY position ASC
+    """, (user_id,))
+    rows = cur.fetchall()
+    by_pos = {row['position']: row['song_uuid'] for row in rows}
+    uuid_positions = {}
+    for row in rows:
+        uuid_positions.setdefault(row['song_uuid'], []).append(row['position'])
+
+    claimed = set()
+    resolved = []
+    skipped = 0
+    for item in items:
+        pos = item.get('position')
+        song_uuid = item.get('uuid')
+        if song_uuid is None:
+            if pos in by_pos and pos not in claimed:
+                claimed.add(pos)
+                resolved.append(pos)
+            else:
+                skipped += 1
+            continue
+        if pos is not None and by_pos.get(pos) == song_uuid and pos not in claimed:
+            claimed.add(pos)
+            resolved.append(pos)
+            continue
+        candidates = [p for p in uuid_positions.get(song_uuid, []) if p not in claimed]
+        if candidates:
+            anchor = pos if pos is not None else 0
+            nearest = min(candidates, key=lambda p: abs(p - anchor))
+            claimed.add(nearest)
+            resolved.append(nearest)
+        else:
+            skipped += 1
+    return resolved, skipped
+
+
 @api_method('queue_remove', require='user')
-def queue_remove(positions, details=None, _conn=None):
-    """Remove songs from queue by positions."""
+def queue_remove(positions=None, items=None, details=None, _conn=None):
+    """Remove songs from the queue.
+
+    items: [{position, uuid}], the rows as the client saw them; each is taken where that song
+    is now, or skipped (counted in skippedItems) if it is gone.
+    positions: row numbers alone, from older clients; used when there are no items.
+    """
     own_conn = _conn is None
     conn = _conn if _conn else get_db()
     cur = conn.cursor()
     user_id = details['user_id']
-
-    if not positions:
-        cur.execute("SELECT COUNT(*) FROM user_queue WHERE user_id = ?", (user_id,))
-        queue_length = cur.fetchone()[0]
-        return {'removed': 0, 'queueLength': queue_length}
 
     try:
         if own_conn:
             cur.execute("BEGIN IMMEDIATE")
         _close_gaps(cur, user_id)
 
-        # Sort descending to remove from end first
-        positions = sorted(positions, reverse=True)
+        resolved, skipped = _resolve_verified_queue_positions(
+            cur, user_id, items or [{'position': p} for p in positions or []])
+        removed = set(resolved)
 
-        for pos in positions:
-            cur.execute("""
-                DELETE FROM user_queue WHERE user_id = ? AND position = ?
-            """, (user_id, pos))
-
-        # Reorder positions
         cur.execute("""
             SELECT song_uuid FROM user_queue WHERE user_id = ? ORDER BY position
         """, (user_id,))
-        songs = cur.fetchall()
+        songs = [row['song_uuid'] for i, row in enumerate(cur.fetchall()) if i not in removed]
 
-        cur.execute("DELETE FROM user_queue WHERE user_id = ?", (user_id,))
+        if removed:
+            cur.execute("DELETE FROM user_queue WHERE user_id = ?", (user_id,))
+            cur.executemany("INSERT INTO user_queue (user_id, song_uuid, position) VALUES (?, ?, ?)",
+                            [(user_id, uuid, i) for i, uuid in enumerate(songs)])
 
-        for i, song in enumerate(songs):
-            cur.execute("""
-                INSERT INTO user_queue (user_id, song_uuid, position)
-                VALUES (?, ?, ?)
-            """, (user_id, song['song_uuid'], i))
-
-        # Maintain the currently-playing index across renumbering. Removal
-        # preserves relative order, so the current song shifts left by the
-        # number of removed positions before it. If the current song itself was
-        # removed, whatever song shifts into its slot becomes current. Without
-        # this, queue_index keeps pointing at a now-different song (remove a song
-        # before the one playing and the highlight/next-track advance desync).
-        cur.execute("SELECT queue_index FROM user_playback_state WHERE user_id = ?", (user_id,))
-        idx_row = cur.fetchone()
-        if idx_row is not None:
-            current_index = idx_row['queue_index'] or 0
-            removed_before = sum(1 for p in positions if p < current_index)
-            new_index = current_index - removed_before
-            new_index = 0 if not songs else max(0, min(new_index, len(songs) - 1))
-            cur.execute("""
-                UPDATE user_playback_state
-                SET queue_index = ?, updated_at = ?
-                WHERE user_id = ?
-            """, (new_index, datetime.utcnow(), user_id))
+            # Removal preserves order, so the current song moves up by the number of removed rows
+            # before it. If it was removed itself, the song that takes its row becomes current.
+            cur.execute("SELECT queue_index FROM user_playback_state WHERE user_id = ?", (user_id,))
+            idx_row = cur.fetchone()
+            if idx_row is not None:
+                current_index = idx_row['queue_index'] or 0
+                new_index = current_index - sum(1 for p in removed if p < current_index)
+                cur.execute("""
+                    UPDATE user_playback_state
+                    SET queue_index = ?, updated_at = ?
+                    WHERE user_id = ?
+                """, (max(0, min(new_index, len(songs) - 1)), datetime.utcnow(), user_id))
 
         if own_conn:
             cur.execute("COMMIT")
-        return {'removed': len(positions), 'queueLength': len(songs)}
+        return {'removed': len(removed), 'skippedItems': skipped, 'queueLength': len(songs)}
     except Exception as e:
         if own_conn:
             try:

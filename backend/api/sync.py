@@ -268,77 +268,11 @@ def _get_param(payload, *keys, default=None):
     return default
 
 
-def _resolve_verified_queue_positions(cur, user_id, items):
-    """Resolve offline-recorded queue positions against the CURRENT queue.
-
-    The offline client records {position, uuid} pairs against its snapshot of
-    the queue. By the time the batch replays, the server queue may have diverged
-    (another device edited it), so raw positions could hit the wrong songs. For
-    each pair: if the uuid still sits at the recorded position, use it; else use
-    the nearest unclaimed occurrence of that uuid; if the uuid is gone, skip the
-    item. Pairs without a uuid (older clients / no cache) fall back to the raw
-    position when it still exists.
-
-    Returns (resolved_positions, skipped_count).
-    """
-    cur.execute("""
-        SELECT position, song_uuid FROM user_queue
-        WHERE user_id = ? ORDER BY position ASC
-    """, (user_id,))
-    rows = cur.fetchall()
-    by_pos = {row['position']: row['song_uuid'] for row in rows}
-    uuid_positions = {}
-    for row in rows:
-        uuid_positions.setdefault(row['song_uuid'], []).append(row['position'])
-
-    claimed = set()
-    resolved = []
-    skipped = 0
-    for item in items:
-        pos = item.get('position')
-        song_uuid = item.get('uuid')
-        if song_uuid is None:
-            if pos in by_pos and pos not in claimed:
-                claimed.add(pos)
-                resolved.append(pos)
-            else:
-                skipped += 1
-            continue
-        if pos is not None and by_pos.get(pos) == song_uuid and pos not in claimed:
-            claimed.add(pos)
-            resolved.append(pos)
-            continue
-        candidates = [p for p in uuid_positions.get(song_uuid, []) if p not in claimed]
-        if candidates:
-            anchor = pos if pos is not None else 0
-            nearest = min(candidates, key=lambda p: abs(p - anchor))
-            claimed.add(nearest)
-            resolved.append(nearest)
-        else:
-            skipped += 1
-    return resolved, skipped
-
-
 def _sync_queue_remove(p, details, _conn):
-    """queue.remove: prefer verified items=[{position,uuid}]; fall back to raw
-    positions. Unresolvable items are skipped (counted), never fatal."""
+    """queue.remove: items=[{position,uuid}], or raw positions from older clients."""
     from . import queue
-    user_id = details['user_id']
-    items = p.get('items')
-    if items:
-        cur = _conn.cursor()
-        queue._close_gaps(cur, user_id)
-        positions, skipped = _resolve_verified_queue_positions(cur, user_id, items)
-        if not positions:
-            return {'removed': 0, 'skippedItems': skipped}
-        result = queue.queue_remove(positions, details=details, _conn=_conn)
-        if isinstance(result, dict):
-            result['skippedItems'] = skipped
-        return result
-    positions = _get_param(p, 'positions', default=[])
-    if not positions:
-        return {'removed': 0}
-    return queue.queue_remove(positions, details=details, _conn=_conn)
+    return queue.queue_remove(_get_param(p, 'positions', default=[]), items=p.get('items'),
+                              details=details, _conn=_conn)
 
 
 def _sync_queue_reorder(p, details, _conn):
@@ -355,7 +289,7 @@ def _sync_queue_reorder(p, details, _conn):
     queue._close_gaps(cur, user_id)
     song_uuid = p.get('uuid')
     if song_uuid is not None:
-        resolved, _skipped = _resolve_verified_queue_positions(
+        resolved, _skipped = queue._resolve_verified_queue_positions(
             cur, user_id, [{'position': from_pos, 'uuid': song_uuid}])
         if not resolved:
             raise ValueError('Song not found at position')  # harmless skip
@@ -382,7 +316,7 @@ def _sync_queue_reorder_batch(p, details, _conn):
         cur = _conn.cursor()
         queue._close_gaps(cur, user_id)
         items = [{'position': pos, 'uuid': u} for pos, u in zip(from_positions, uuids)]
-        from_positions, _skipped = _resolve_verified_queue_positions(cur, user_id, items)
+        from_positions, _skipped = queue._resolve_verified_queue_positions(cur, user_id, items)
         if not from_positions:
             return {'success': True, 'moved': 0}
     return queue.queue_reorder_batch(from_positions, to_position, details=details, _conn=_conn)
