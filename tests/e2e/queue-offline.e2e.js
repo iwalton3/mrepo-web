@@ -134,6 +134,34 @@ const player = (method, ...args) => test.page.evaluate(async (m, a) => (await im
         await test.assertEqual((await serverQueue()).join(), B.uuid);
     });
 
+    await test.test('back online and paused: Next and Pause while the queue is read, and that song stays', async () => {
+        await start([A, B, C]);
+        await test.page.evaluate(() => {
+            const real = window.fetch;
+            const later = new Promise((r) => { window.letGo = r; });
+            window.fetch = async (url, options) => {
+                const answer = await real(url, options);
+                if (/"queue_list"/.test(options?.body || '')) { window.held = true; await later; }
+                return answer;
+            };
+        });
+        await offline(false);
+        await test.page.waitForFunction(() => window.held, { timeout: 8000 });
+        await test.page.evaluate(async () => {
+            const { player } = await import('/stores/player-store.js');
+            player.next();
+            await new Promise((r) => setTimeout(r, 50));
+            player.pause();
+            await new Promise((r) => setTimeout(r, 500));
+            window.letGo();
+        });
+        await test.wait(700);
+        const now = await store();
+        await test.assertEqual(now.song, B.uuid, `it shows ${songs.find((s) => s.uuid === now.song)?.title}`);
+        await test.assertEqual((await test.apiCall('queue_list')).result.queueIndex, 1);
+        await synced();
+    });
+
     for (const temp of [false, true]) {
         const which = temp ? 'temporary queue' : 'queue';
         for (const [what, act] of [

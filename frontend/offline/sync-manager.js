@@ -9,6 +9,7 @@
  */
 
 import * as api from '../api/music-api.js';
+import { getCurrentQueueSeq } from './offline-api.js';
 import * as offlineDb from './offline-db.js';
 import offlineStore, {
     setLastSyncTime,
@@ -827,6 +828,7 @@ export async function syncQueueState() {
     try {
         // After batch sync, server has authoritative state - just fetch it
         // All local changes were already synced via syncPendingWrites()
+        const asked = getCurrentQueueSeq();
         const fullServerState = await fetchQueueInBatches();
 
         await offlineDb.saveQueueCache({
@@ -841,10 +843,7 @@ export async function syncQueueState() {
 
         // Notify player to refresh
         window.dispatchEvent(new CustomEvent('queue-items-restored', {
-            detail: {
-                items: fullServerState.items,
-                queueIndex: fullServerState.queueIndex
-            }
+            detail: { ...fullServerState, asked }
         }));
 
         // Record sync completion time for refresh cooldown

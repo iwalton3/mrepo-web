@@ -915,7 +915,7 @@ class AudioController {
      * Updates in-memory queue with full metadata while preserving playback state.
      */
     _handleQueueRestored(detail) {
-        const { items, queueIndex } = detail;
+        const { items } = detail;
         if (!items) return;
 
         // Don't overwrite temp queue when exiting offline mode
@@ -924,7 +924,7 @@ class AudioController {
             return;
         }
 
-        this._showQueue({ items, queueIndex }, getCurrentQueueSeq());
+        this._showQueue(detail, detail.asked);
 
         // Update currentSong metadata if it was incomplete
         const currentSong = this.store.state.currentSong;
