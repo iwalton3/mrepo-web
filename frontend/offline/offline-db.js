@@ -615,6 +615,7 @@ export async function saveSongMetadata(song, playlistIds = [], downloadSource = 
             type: song.type,
             track_number: song.track_number,
             disc_number: song.disc_number,
+            year: song.year,
             category: song.category,
             genre: song.genre,
             replay_gain_track: song.replay_gain_track,

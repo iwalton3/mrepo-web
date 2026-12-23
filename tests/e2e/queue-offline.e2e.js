@@ -218,6 +218,25 @@ const player = (method, ...args) => test.page.evaluate(async (m, a) => (await im
         await test.assertEqual(await onScreen(), `${sorted} ${sorted[2]}`);
     });
 
+    await test.test('songs added offline can be sorted by year', async () => {
+        const dated = (await test.apiCall('songs_list', { limit: 200 })).result.items.filter((s) => s.year).sort((x, y) => y.year - x.year);
+        const [newer, older] = [dated[0], dated.at(-1)];
+        await test.assert(newer.year > older.year, 'the library has two years');
+        await start([A]);
+        const got = await test.page.evaluate(async (pair) => {
+            const db = await import('/offline/offline-db.js');
+            const { queue } = await import('/offline/offline-api.js');
+            for (const s of pair) await db.saveSongMetadata(s);
+            await queue.clear();
+            await queue.add(pair.map((s) => s.uuid));
+            await queue.sort('year', 'asc');
+            return (await queue.list()).items.map((s) => s.uuid).join();
+        }, [newer, older]);
+        await synced();
+        await test.assertEqual(got, ids([older, newer]));
+        await test.assertEqual((await serverQueue()).join(), ids([older, newer]));
+    });
+
     await test.test('a row removed after a sort, both offline: that row goes on the server', async () => {
         await sortOffline();
         await player('removeFromQueue', 0);
