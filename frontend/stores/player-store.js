@@ -1200,7 +1200,7 @@ class AudioController {
         if (this.store.state.repeatMode === 'one') {
             const { queue, queueIndex } = this.store.state;
             const song = queue[queueIndex] || currentSong;
-            if (song) await this.play(song, 0, ++this._advanceSeq, true);
+            if (song) await this.play(song, 0, null, true);
             return;
         }
 
@@ -1341,7 +1341,6 @@ class AudioController {
     }
 
     async _playNow(song, skipCount = 0, opToken = null, auto = false) {
-        if (opToken === null) this._silent = null;
         // If the sleep timer has run out, the song is made ready but does not start
         this._checkSleepTimerAndMaybeSleep();
         if (this._fade?.timer) this._endFade();
@@ -1576,7 +1575,7 @@ class AudioController {
             const index = this.store.state.queueIndex || 0;
             song = this.store.state.queue[index];
             if (song) {
-                return this.play(song, 0, ++this._advanceSeq);
+                return this.play(song);
             }
         }
 
@@ -4512,7 +4511,7 @@ class AudioController {
 
             if (playNow) {
                 state.queueIndex = newIndex;
-                await this.play(rows[0], 0, ++this._advanceSeq);
+                await this.play(rows[0]);
             }
             await this._saveTempQueueState();
         } else {
@@ -4527,7 +4526,7 @@ class AudioController {
                 if (newIndex < 0) throw new Error('the added song is not in the queue');
                 state.queueIndex = newIndex;
                 this._persistQueueIndex(newIndex);
-                await this.play(state.queue[newIndex], 0, ++this._advanceSeq);
+                await this.play(state.queue[newIndex]);
             }
         }
 
@@ -4699,7 +4698,7 @@ class AudioController {
             if (!this.store.state.tempQueueMode) this._persistQueueIndex(0);
 
             // Use play() which handles offline skipping
-            await this.play(song, 0, ++this._advanceSeq);  // leaves a Pause pressed meanwhile alone
+            await this.play(song);
             return;
         } catch (e) {
             console.error('Autoplay failed:', e);
@@ -5139,7 +5138,7 @@ class AudioController {
 
             if (result.queue && result.queue.length > 0) {
                 await this._setServerIndex(0);
-                await this.play(result.queue[0], 0, ++this._advanceSeq);
+                await this.play(result.queue[0]);
             }
         } catch (e) {
             console.error('Failed to start SCA from queue:', e);
@@ -5191,7 +5190,7 @@ class AudioController {
 
             if (result.queue && result.queue.length > 0) {
                 await this._setServerIndex(0);
-                await this.play(result.queue[0], 0, ++this._advanceSeq);
+                await this.play(result.queue[0]);
             }
         } catch (e) {
             console.error('Failed to start SCA from playlist:', e);
@@ -5252,7 +5251,7 @@ class AudioController {
                 this.store.state.queue.replace(fullQueue);
                 this.store.state.queueIndex = 0;
                 // No need to call setIndex - backend already set it
-                await this.play(fullQueue[0], 0, ++this._advanceSeq);
+                await this.play(fullQueue[0]);
             }
         } catch (e) {
             console.error('Failed to start radio:', e);
@@ -5839,7 +5838,7 @@ export const player = {
         return playerStore.subscribe(callback);
     },
 
-    play: (song) => audioController.play(song),
+    play: (song) => { audioController._silent = null; return audioController.play(song); },  // a press
     pause: () => audioController.pause(),
     resume: () => audioController.resume(),
     togglePlayPause: () => audioController.togglePlayPause(),
