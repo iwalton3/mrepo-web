@@ -11,6 +11,10 @@
  * - Clients are notified to reload after update
  */
 
+// Tracker modules, rendered to audio in here. Adds its own fetch listener for xmp.wav.
+self.XMP_BASE = 'modules/';
+importScripts('modules/xmp-stream.js');
+
 const CACHE_PREFIX = 'music-static-v';
 const MANIFEST_URL = './cache-manifest.json';
 
@@ -423,6 +427,11 @@ self.addEventListener('fetch', (event) => {
 
     // Only handle GET requests
     if (event.request.method !== 'GET') {
+        return;
+    }
+
+    // Answered by modules/xmp-stream.js
+    if (url.pathname.endsWith('/xmp.wav')) {
         return;
     }
 

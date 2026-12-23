@@ -8,6 +8,7 @@
  */
 
 import { profile } from '#profile';
+import { moduleStreamUrl } from '../modules/engine.js';
 
 /**
  * Check if work offline mode is enabled.
@@ -936,7 +937,7 @@ export const sync = {
  * @param {string} [fileExt] - File extension (e.g., 'mp3', 'mod'). Optional.
  */
 export function getStreamUrl(uuid, fileExt = null) {
-    return profile.endpoints.audioUrl(uuid, fileExt);
+    return moduleStreamUrl(uuid, fileExt) ?? profile.endpoints.audioUrl(uuid, fileExt);
 }
 
 export default {

@@ -118,6 +118,20 @@ def stream_audio(uuid):
     return stream_file(file_path, ext)
 
 
+@bp.route('/stream/module/<uuid>')
+def stream_module(uuid):
+    """The tracker module itself, for the browser to render (frontend/modules)."""
+    cur = get_db().cursor()
+    cur.execute('SELECT file, type FROM songs WHERE uuid = ?', (uuid,))
+    song = cur.fetchone()
+    if not song or (song['type'] or '').lower().lstrip('.') not in TRANSCODE_FORMATS:
+        abort(404)
+    path = Path(song['file'])
+    if not path.is_file():
+        abort(404)
+    return send_file(path, mimetype='application/octet-stream', conditional=True)
+
+
 @bp.route('/stream/<uuid>.<ext>')
 def stream_audio_with_ext(uuid, ext):
     """Stream audio with explicit extension (for cache-busting)."""

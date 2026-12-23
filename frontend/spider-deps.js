@@ -32,11 +32,12 @@ const ALWAYS_INCLUDE = [
 const VENDOR_DIRS = [
     'vendor/butterchurn',
     'themes',
-    'fonts'
+    'fonts',
+    'modules'
 ];
 
 // File extensions to cache
-const CACHEABLE_EXTENSIONS = new Set(['.js', '.css', '.html', '.json', '.svg', '.png', '.jpg', '.woff', '.woff2']);
+const CACHEABLE_EXTENSIONS = new Set(['.js', '.css', '.html', '.json', '.svg', '.png', '.jpg', '.woff', '.woff2', '.wasm']);
 
 class DependencySpider {
     constructor() {

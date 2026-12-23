@@ -11,6 +11,7 @@
 
 import { defineComponent, html, when, each, Component } from 'vdx/framework.js';
 import { player, playerStore } from '../stores/player-store.js';
+import '../components/channel-view.js';
 import { profile } from '#profile';
 
 // Visualizer mode localStorage key
@@ -885,6 +886,9 @@ export class VisualizerPage extends Component {
                 <!-- 2D canvas for spectrogram/waveform/both -->
                 <canvas ref="canvas2d" class="visualizer-canvas canvas-2d ${mode === 'butterchurn' ? 'hidden' : ''}"></canvas>
 
+                <!-- Inside the picture area only: the toolbar stays below it -->
+                ${when(mode === 'channels', () => html`<div class="channels"><channel-view></channel-view></div>`)}
+
                 <!-- Preset selector overlay -->
                 ${when(showPresetMenu && !error, () => html`
                     <div class="preset-overlay" on-click="${() => this.state.showPresetMenu = false}">
@@ -940,7 +944,7 @@ export class VisualizerPage extends Component {
                         <!-- Mode selector dropdown -->
                         <div class="mode-dropdown">
                             <button class="toolbar-btn" on-click="${() => this.state.showModeMenu = !this.state.showModeMenu}" title="Visualizer mode">
-                                <i class="mi mi-${mode === 'butterchurn' ? 'sparkle' : mode === 'spectrogram' ? 'grid' : mode === 'waveform' ? 'wave' : 'layers'}"></i>
+                                <i class="mi mi-${mode === 'butterchurn' ? 'sparkle' : mode === 'spectrogram' ? 'grid' : mode === 'waveform' ? 'wave' : mode === 'channels' ? 'note' : 'layers'}"></i>
                             </button>
                             ${when(showModeMenu, () => html`
                                 <div class="mode-menu" on-click-outside-stop="closeModeMenu">
@@ -959,6 +963,10 @@ export class VisualizerPage extends Component {
                                     <button class="mode-item ${mode === 'both' ? 'active' : ''}"
                                             on-click="${() => this.setMode('both')}">
                                         <i class="mi mi-layers"></i> Both
+                                    </button>
+                                    <button class="mode-item ${mode === 'channels' ? 'active' : ''}"
+                                            on-click="${() => this.setMode('channels')}">
+                                        <i class="mi mi-note"></i> Module channels
                                     </button>
                                 </div>
                             `)}
@@ -1037,6 +1045,12 @@ export class VisualizerPage extends Component {
             left: 0;
             z-index: 0;
             flex: none;
+        }
+
+        .channels {
+            position: absolute;
+            inset: 0 0 var(--toolbar-h, 70px);
+            z-index: 2;
         }
 
         .canvas-2d {

@@ -11,6 +11,7 @@
 
 import { createStore, versionedList } from 'vdx/framework.js';
 import { notify } from './notify.js';
+import { withEngine } from '../modules/engine.js';
 import { getStreamUrl, history, queue as queueApi, playback, sca, radio, preferences, songs as songsApi, playlists as playlistsApi, getDeviceId, getCurrentQueueSeq } from '../offline/offline-api.js';
 import { getAudioUrl } from '../offline/offline-audio.js';
 import { profile } from '#profile';
@@ -485,7 +486,7 @@ class AudioController {
                 if (this.store.state.queue.length > 0) {
                     const song = this.store.state.queue[this.store.state.queueIndex];
                     if (song) {
-                        this.store.state.currentSong = { ...song };
+                        this.store.state.currentSong = withEngine({ ...song });
                         if (local?.currentSongUuid === song.uuid && local?.currentTime > 0) {
                             this.store.state.currentTime = local.currentTime;
                         }
@@ -572,7 +573,7 @@ class AudioController {
                     this.store.state.queueIndex = serverIndex;
                     const serverSong = items[serverIndex];
                     if (serverSong) {
-                        this.store.state.currentSong = { ...serverSong };
+                        this.store.state.currentSong = withEngine({ ...serverSong });
                         if (local?.currentSongUuid === serverSong.uuid && local?.currentTime > 0) {
                             this.store.state.currentTime = local.currentTime;
                         }
@@ -893,7 +894,7 @@ class AudioController {
             if (!wasPlaying && this.store.state.queue.length > 0) {
                 const serverSong = this.store.state.queue[this.store.state.queueIndex];
                 if (serverSong && serverSong.uuid !== currentUuid) {
-                    this.store.state.currentSong = { ...serverSong };
+                    this.store.state.currentSong = withEngine({ ...serverSong });
                     // Clear saved time since we're on a different song
                     this.store.state.currentTime = 0;
                     this._applyReplayGain();
@@ -1266,7 +1267,7 @@ class AudioController {
         this.store.state.error = null;
         // Copy - assigning the queue's own (untracked) object would let any
         // currentSong mutation silently edit the queue item
-        this.store.state.currentSong = { ...song };
+        this.store.state.currentSong = withEngine({ ...song });
         this.store.state.currentTime = 0;
         this.store.state.duration = song.duration_seconds || 0;
 
@@ -4248,7 +4249,7 @@ class AudioController {
             // Update state to reflect new song (UI updates during crossfade).
             // Copy - aliasing the untracked queue item lets currentSong
             // mutations silently edit the queue.
-            this.store.state.currentSong = { ...nextSong };
+            this.store.state.currentSong = withEngine({ ...nextSong });
             this.store.state.queueIndex = nextIndex;
             this.store.state.currentTime = 0;
             this.store.state.duration = nextSong.duration_seconds || secondaryAudio.duration || 0;
@@ -6124,7 +6125,7 @@ class AudioController {
                 if (this.store.state.queue.length > 0) {
                     const song = this.store.state.queue[this.store.state.queueIndex];
                     if (song) {
-                        this.store.state.currentSong = { ...song };
+                        this.store.state.currentSong = withEngine({ ...song });
                         this.store.state.duration = song.duration_seconds || 0;
                         this._applyReplayGain();
                         this._updateMediaSessionMetadata(song);
