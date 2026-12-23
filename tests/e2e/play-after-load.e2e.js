@@ -105,6 +105,9 @@ const CASES = [
     { name: 'visualizer mode during the start', stored: {}, how: 'visualizer mode during the start' },
 ];
 
+/** The name shown, which TEST_ONLY matches too: a case left out by it starts no browser. */
+const title = (c) => `plays after a load: ${c.name}`;
+
 async function run({ stored, how }) {
     const browser = await puppeteer.launch({
         headless: 'new', args: ['--no-sandbox', '--mute-audio', '--autoplay-policy=document-user-activation-required'],
@@ -144,7 +147,7 @@ async function run({ stored, how }) {
     await test.apiCall('queue_add', { song_uuids: songs.map((s) => s.uuid) });
     await test.apiCall('queue_set_index', { index: 0 });
 
-    const cases = CASES.filter((c) => !process.env.TEST_ONLY || new RegExp(process.env.TEST_ONLY).test(c.name));
+    const cases = CASES.filter((c) => !process.env.TEST_ONLY || new RegExp(process.env.TEST_ONLY).test(title(c)));
     const results = new Map();
     const waiting = [...cases];
     await Promise.all([1, 2, 3, 4].map(async () => {
@@ -152,7 +155,7 @@ async function run({ stored, how }) {
     }));
 
     for (const c of cases) {
-        await test.test(`plays after a load: ${c.name}`, async () => {
+        await test.test(title(c), async () => {
             const r = results.get(c);
             const said = JSON.stringify(r);
             await test.assert(!r.failed, said);
