@@ -236,6 +236,21 @@ async function rowsFor(songUuids) {
     return songUuids.map((uuid, i) => stored[i]?.unavailable ? { uuid } : stored[i]);
 }
 
+// Changing the stored queue is read, change, write: one at a time, or a late write brings back what
+// the one before it took out. (Playback saves its row beside whatever the user does.)
+let queueTurn = Promise.resolve();
+function inTurn(change) {
+    const turn = queueTurn.then(change);
+    queueTurn = turn.catch(() => {});
+    return turn;
+}
+
+/** Set fields of the stored queue, if there is one. */
+const patchStoredQueue = (fields) => inTurn(async () => {
+    const cached = await offlineDb.getQueueCache();
+    if (cached) await offlineDb.saveQueueCache({ ...cached, ...fields });
+});
+
 // A position is a row number in the whole queue, from 0, here and on the server. The current row
 // follows the server's rules: an insert at or above it, or a removal above it, moves it along.
 
@@ -243,7 +258,7 @@ async function rowsFor(songUuids) {
  * Change the queue offline: the write for the next sync, then the stored copy, which may not exist yet.
  * `change` gets the stored queue; the current row stays the current one unless `change` moves it.
  */
-async function changeOffline(operation, payload, change) {
+const changeOffline = (operation, payload, change) => inTurn(async () => {
     // The temp queue is never synced
     const queued = !playerStore.state.tempQueueMode;
     if (queued) await queueWrite('queue', operation, payload);
@@ -255,7 +270,7 @@ async function changeOffline(operation, payload, change) {
     cached.queueIndex = Math.max(0, Math.min(cached.queueIndex, cached.items.length - 1));
     await offlineDb.saveQueueCache(cached);
     return { success: true, queued, items: cached.items, queueIndex: cached.queueIndex, queueLength: cached.items.length };
-}
+});
 
 async function addOffline(songUuids, position = null) {
     if (songUuids.length === 0) return { success: true, added: 0 };
@@ -394,19 +409,7 @@ export const queue = {
      * Clear queue
      */
     async clear() {
-        const offlineHandler = async () => {
-            const cached = await offlineDb.getQueueCache();
-            if (cached) {
-                cached.items = [];
-                cached.queueIndex = 0;
-                await offlineDb.saveQueueCache(cached);
-            }
-            // Skip queueWrite in temp queue mode
-            if (!playerStore.state.tempQueueMode) {
-                await queueWrite('queue', 'clear', {});
-            }
-            return { success: true, queued: !playerStore.state.tempQueueMode };
-        };
+        const offlineHandler = () => changeOffline('clear', {}, cached => { cached.items = []; });
 
         return withOfflineFallback(
             async () => {
@@ -428,13 +431,7 @@ export const queue = {
         const seq = getNextQueueSeq();
 
         const offlineHandler = async () => {
-            const cached = await offlineDb.getQueueCache();
-            if (cached) {
-                cached.queueIndex = index;
-                cached.activeDeviceId = deviceId;
-                cached.activeDeviceSeq = seq;
-                await offlineDb.saveQueueCache(cached);
-            }
+            await patchStoredQueue({ queueIndex: index, activeDeviceId: deviceId, activeDeviceSeq: seq });
             // Skip queueWrite in temp queue mode
             if (!playerStore.state.tempQueueMode) {
                 // Include device_id and seq so sync can pass them to server
@@ -447,13 +444,7 @@ export const queue = {
             async () => {
                 // Save to local cache FIRST - if app is suspended mid-request,
                 // we still have the seq for comparison on resume
-                const cached = await offlineDb.getQueueCache();
-                if (cached) {
-                    cached.queueIndex = index;
-                    cached.activeDeviceId = deviceId;
-                    cached.activeDeviceSeq = seq;
-                    await offlineDb.saveQueueCache(cached);
-                }
+                await patchStoredQueue({ queueIndex: index, activeDeviceId: deviceId, activeDeviceSeq: seq });
                 // Then send to server
                 return await api.queue.setIndex(index, deviceId, seq);
             },
@@ -1767,13 +1758,9 @@ export const playback = {
      */
     async setState(state) {
         // Update local cache
-        const cached = await offlineDb.getQueueCache();
-        if (cached) {
-            if (state.queueIndex !== undefined) cached.queueIndex = state.queueIndex;
-            if (state.scaEnabled !== undefined) cached.scaEnabled = state.scaEnabled;
-            if (state.playMode !== undefined) cached.playMode = state.playMode;
-            await offlineDb.saveQueueCache(cached);
-        }
+        const { queueIndex, scaEnabled, playMode } = state;
+        await patchStoredQueue(Object.fromEntries(
+            Object.entries({ queueIndex, scaEnabled, playMode }).filter(([, value]) => value !== undefined)));
 
         if (shouldUseOffline()) {
             await queueWrite('playback', 'setState', state);

@@ -121,6 +121,19 @@ const player = (method, ...args) => test.page.evaluate(async (m, a) => (await im
         await test.assertEqual(queueIndex, 3, 'the second A is current on the server');
     });
 
+    await test.test('Clear, while playback saves its row, leaves the queue clear', async () => {
+        await start([A, B, C]);
+        const left = await test.page.evaluate(async (b) => {
+            const { queue } = await import('/offline/offline-api.js');
+            await Promise.all([queue.setIndex(1), queue.clear(), queue.setIndex(2)]);
+            await queue.add([b]);
+            return (await queue.list()).items.map((s) => s.uuid).join();
+        }, B.uuid);
+        await test.assertEqual(left, B.uuid);
+        await synced();
+        await test.assertEqual((await serverQueue()).join(), B.uuid);
+    });
+
     for (const temp of [false, true]) {
         const which = temp ? 'temporary queue' : 'queue';
         for (const [what, act] of [
