@@ -10,7 +10,7 @@
  */
 import { defineComponent, html, when, createEffect, Component } from 'vdx/framework.js';
 import { player, playerStore } from '../stores/player-store.js';
-import { themeStore, currentTheme } from '../stores/theme-store.js';
+import { themeStore, currentTheme, toggleMeterStyle } from '../stores/theme-store.js';
 
 const cssVar = (style, name, fallback) => style.getPropertyValue(name).trim() || fallback;
 
@@ -31,7 +31,8 @@ export class PlayerReadout extends Component {
             this._onScreen = entries[entries.length - 1].isIntersecting;
             this._sync();
         });
-        this._observer.observe(this.querySelector('.readout'));
+        // The bar, not this element: a theme may lay the readout out with display: contents
+        this._observer.observe(this.closest('.player-bar') || this);
         this._stopWatching = createEffect(() => {
             this._wanted = this.stores.theme.meters && !!currentTheme().meter;
             this._playing = this.stores.player.isPlaying;
@@ -47,6 +48,13 @@ export class PlayerReadout extends Component {
         this._observer.disconnect();
         this._stopWatching?.();
         this._release();
+    }
+
+    /** As it always worked: click the spectrum for the oscilloscope, and back. */
+    nextMeter() {
+        if (currentTheme().meter === 'vu') return;
+        this._levels = [];
+        toggleMeterStyle();
     }
 
     formatTime(seconds) {
@@ -89,7 +97,8 @@ export class PlayerReadout extends Component {
         }
         const dt = Math.min(0.1, (now - (this._last || now)) / 1000);
         this._last = now;
-        const draw = { vu: this._drawVu, scope: this._drawScope, spectrum: this._drawSpectrum }[currentTheme().meter];
+        const kind = currentTheme().meter === 'vu' ? 'vu' : this.stores.theme.meterStyle;
+        const draw = { vu: this._drawVu, scope: this._drawScope, spectrum: this._drawSpectrum }[kind];
         const moving = draw(canvas, dt);
         // Paused: let it fall to rest, then stop drawing until playback resumes
         if (this._playing || moving) this._raf = requestAnimationFrame(this._frame);
@@ -263,7 +272,7 @@ export class PlayerReadout extends Component {
             <div class="readout ${this.state.live && this.stores.theme.meters ? 'live' : ''}" aria-hidden="true">
                 ${when(wanted, () => html`
                     <span class="readout-time">${this.formatTime(this.stores.player.currentTime)}</span>
-                    <canvas class="meter"></canvas>
+                    <canvas class="meter" title="${currentTheme().meter === 'vu' ? '' : 'Click: spectrum or waveform'}" on-click-stop="nextMeter"></canvas>
                 `)}
             </div>
         `;
@@ -275,8 +284,6 @@ export class PlayerReadout extends Component {
         }
 
         .readout {
-            min-width: 1px;  /* an empty box never counts as on screen */
-            min-height: 1px;
             display: flex;
             align-items: center;
         }

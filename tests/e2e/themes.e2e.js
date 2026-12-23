@@ -169,6 +169,32 @@ const watchMeter = (n = 8) => test.page.evaluate(async (count) => {
         }
     });
 
+    await test.test('clicking the spectrum turns it into a waveform, without leaving the page', async () => {
+        await test.page.setViewport(DESKTOP);
+        await reloadWith('obsidian', true);
+        await test.goto('/browse/');
+        await toggle();
+        await waitPlaying();
+        await test.page.waitForSelector('mini-player .readout.live', { timeout: 8000 });
+        const style = () => test.page.evaluate(() => localStorage.getItem('mrepo-meter-style'));
+        await test.page.click('mini-player .meter');
+        await test.assertEqual(await style(), 'scope');
+        await test.assertEqual(await test.getRoute(), '/browse/', 'the click must not also open Now Playing');
+        await test.assert((await watchMeter()).distinct >= 4, 'the waveform should move');
+        await test.page.click('mini-player .meter');
+        await test.assertEqual(await style(), 'spectrum');
+        await toggle();
+    });
+
+    await test.test('phone tabs: a theme with drawn icons draws all of them', async () => {
+        await test.page.setViewport(PHONE);
+        await reloadWith('gel', null);
+        await test.goto('/browse/');
+        const plain = await test.page.evaluate(() => [...document.querySelectorAll('.tab-item .mi')]
+            .filter((i) => !getComputedStyle(i).backgroundImage.startsWith('url(')).length);
+        await test.assertEqual(plain, 0, `${plain} tabs still have a one-colour icon`);
+    });
+
     await test.test('touch devices: meters start off, so playback stays plain', async () => {
         await test.page.setViewport(PHONE);
         await reloadWith('llama', null);

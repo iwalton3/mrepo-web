@@ -1,40 +1,41 @@
 /*
- * Obsidian: the black media player that shipped with the glass desktop. Polished black, a hard
- * sheen across every bar, one capsule of controls in the middle, and blue light leaking out
- * from under whatever is active.
+ * Obsidian: the black media player that shipped with the glass desktop. Bars that are slate above
+ * a hard horizon and black below it, a royal-blue orb between two steel wings, lime spectrum bars.
  */
 :root[data-theme="obsidian"] {
-    --glow: #35b8ff;
-    --sheen: linear-gradient(rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.09) 48%, transparent 50%);
+    --glow: #5b8cff;
+    /* Slate above, black below, and no blending between them */
+    --polish: linear-gradient(#6a7390, #3d4459 48%, #0c0e14 50%, #14171f);
+    --lit: radial-gradient(70% 60% at 50% 105%, #4fb0ff, transparent), linear-gradient(#5f86dd, #2f57bd 48%, #10309a 50%, #1c47c4);
 
     --primary-100: #dff3ff;
     --primary-200: #ffffff;
-    --primary-300: #8fd8ff;
-    --primary-400: #52c0ff;
-    --primary-500: #0f6fb4;
-    --primary-600: #0b5a94;
-    --primary-800: #0e4163;
-    --primary-900: #0b2f49;
+    --primary-300: #a9c1ff;
+    --primary-400: #7ea2ff;
+    --primary-500: #2650c0;
+    --primary-600: #1c3f9e;
+    --primary-800: #203a80;
+    --primary-900: #182a5c;
 
-    --shell-bg: #05080b;
-    --surface-50: #0d1318;
-    --surface-100: #131b22;
-    --surface-200: #1d2831;
-    --surface-300: #2f3d49;
-    --surface-400: #4c5f6e;
+    --shell-bg: #07080c;
+    --surface-50: #101219;
+    --surface-100: #171a24;
+    --surface-200: #232836;
+    --surface-300: #3a4155;
+    --surface-400: #5d6680;
     --sidebar-bg: #020304;
     --bar-bg: #06090c;
-    --selected-bg: #0b2f49;
-    --border-color: #19232b;
+    --selected-bg: #182a5c;
+    --border-color: #1f2330;
 
     --text-primary: #eef4f8;
-    --text-secondary: #aebdc8;
-    --text-tertiary: #8b9ca9;
-    --text-muted: #8b9ca9;
+    --text-secondary: #b9c0d0;
+    --text-tertiary: #959eb3;
+    --text-muted: #959eb3;
 
     /* Cool light only; the one warm thing on screen is a favourite */
-    --c-blue: #6cc8ff; --c-teal: #6cc8ff; --c-green: #6cc8ff; --c-amber: #6cc8ff;
-    --c-orange: #6cc8ff; --c-violet: #6cc8ff; --c-pink: #ff7f9b;
+    --c-blue: #b9c8f2; --c-teal: #b9c8f2; --c-green: #b9c8f2; --c-amber: #b9c8f2;
+    --c-orange: #b9c8f2; --c-violet: #b9c8f2; --c-pink: #ff7f9b;
 
     --radius: 7px;
     --radius-lg: 9px;
@@ -43,88 +44,110 @@
 :root[data-theme="obsidian"] :is(.page-title, .playlist-header h1, .section-title) { font-weight: 300; letter-spacing: 0; }
 
 /* Light from above the page, like the empty area of the old library view */
-:root[data-theme="obsidian"] .router-wrapper { background: radial-gradient(90% 420px at 50% -140px, rgba(53, 184, 255, 0.24), transparent) no-repeat, var(--shell-bg); }
+:root[data-theme="obsidian"] .router-wrapper { background: radial-gradient(90% 420px at 50% -140px, rgba(70, 110, 230, 0.26), transparent) no-repeat, var(--shell-bg); }
 
 /* ---- Sidebar ---- */
 :root[data-theme="obsidian"] .sidebar { background: linear-gradient(90deg, #0d1216, #020304); border-right-color: #1f2a33; }
-:root[data-theme="obsidian"] .hued .mi { opacity: 0.9; }
-:root[data-theme="obsidian"] .nav-heading { text-transform: none; color: #7fb9d8; }
+:root[data-theme="obsidian"] :is(.sidebar, .sheet, .tabbar) { --c-pink: #b9c8f2; }
+:root[data-theme="obsidian"] .nav-heading { color: #9fb0dc; }
+:root[data-theme="obsidian"] .nav-item.active .mi { color: #fff; }
 :root[data-theme="obsidian"] .nav-item.active {
     color: #fff;
-    background: var(--sheen), radial-gradient(75% 130% at 50% 125%, rgba(53, 184, 255, 0.85), transparent), #10202c;
-    box-shadow: inset 0 0 0 1px rgba(110, 200, 255, 0.45), 0 0 12px rgba(53, 184, 255, 0.25);
+    background: var(--lit);
+    box-shadow: inset 0 0 0 1px #7fa4f5, 0 0 0 1px #0a0c12;
 }
-:root[data-theme="obsidian"] .queue-header { background: var(--sheen), linear-gradient(#1a232b, #0a0e12); border-bottom-color: #26333d; }
+:root[data-theme="obsidian"] .queue-header { background: var(--polish); border-bottom-color: #4c5470; }
 
 /* ---- Lists ---- */
-:root[data-theme="obsidian"] :is(.queue-item, .song-item, .item, .history-item, .playlist-item):not(.current, .selected):hover { background: linear-gradient(rgba(110, 200, 255, 0.14), rgba(110, 200, 255, 0.06)); }
-:root[data-theme="obsidian"] .queue-item.current {
-    background: linear-gradient(rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04) 49%, transparent 50%), radial-gradient(60% 150% at 50% 130%, rgba(53, 184, 255, 0.6), transparent), #0b2233;
-    box-shadow: inset 0 0 0 1px rgba(110, 200, 255, 0.35);
-    --text-secondary: #d3e9f6;
-}
-:root[data-theme="obsidian"] .playing-bars i { background: var(--glow) !important; }
+:root[data-theme="obsidian"] :is(.queue-item, .song-item, .item, .history-item, .playlist-item):not(.current, .selected):hover { background: rgba(126, 162, 255, 0.12); }
+:root[data-theme="obsidian"] .queue-item.current { background: linear-gradient(#3458b0, #1f3f94 49%, #142f7a 50%, #1b3b8f); box-shadow: inset 0 0 0 1px #5f86dd; --text-secondary: #dbe4ff; }
+:root[data-theme="obsidian"] .playing-bars i { background: #9be80c !important; }
 :root[data-theme="obsidian"] .tile { background: linear-gradient(#24303a, #0f151a); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15); }
 
 /* ---- Buttons ---- */
 :root[data-theme="obsidian"] .cl-button:is(.primary, .secondary):not(.outlined):not(.text) {
-    background: var(--sheen), linear-gradient(#26323c, #0d1216) !important;
-    border-color: #3a4a57 !important;
-    box-shadow: 0 1px 2px #000;
+    background: linear-gradient(#6a7a93, #434f63 48%, #171c26 50%, #252d3b) !important;
+    border-color: #8797ad !important;
+    box-shadow: 0 0 0 1px #0a0c12;
 }
-:root[data-theme="obsidian"] .cl-button.primary:not(.outlined):not(.text) { background: var(--sheen), radial-gradient(80% 110% at 50% 115%, #37b4f7, transparent), #0b4a78 !important; border-color: #2b87bd !important; }
-:root[data-theme="obsidian"] .cl-button:is(.primary, .secondary):hover:not(:disabled) { border-color: #6cc8ff !important; box-shadow: 0 0 9px rgba(53, 184, 255, 0.55); }
-:root[data-theme="obsidian"] :is(.tab, .view-toggle button, .eq-tab, .noise-mode-btn).active { background: var(--sheen), radial-gradient(70% 120% at 50% 130%, rgba(53, 184, 255, 0.7), transparent), #1a2730; color: #fff; }
+:root[data-theme="obsidian"] .cl-button.primary:not(.outlined):not(.text) { background: var(--lit) !important; border-color: #8fb0ff !important; }
+:root[data-theme="obsidian"] .cl-button:is(.primary, .secondary):hover:not(:disabled) { filter: brightness(1.15); }
+:root[data-theme="obsidian"] .seg, :root[data-theme="obsidian"] .view-toggle { background: var(--polish); box-shadow: inset 0 0 0 1px #4c5470; }
+:root[data-theme="obsidian"] :is(.tab, .view-toggle button, .eq-tab, .noise-mode-btn).active { background: var(--lit); color: #fff; }
 :root[data-theme="obsidian"] :is(.context-menu, .cl-dialog, .dialog, .sheet) { background: linear-gradient(#1a232b, #0c1115); }
 :root[data-theme="obsidian"] :is(.settings-section, .admin-section, .filter-section, .eq-enable-row, .stereo-image-section, .loudness-section, .noise-section) { box-shadow: inset 0 0 0 1px #1d2932; }
 
 /* ---- The bar ---- */
-:root[data-theme="obsidian"] .player-bar { --pa1: var(--glow); }
-:root[data-theme="obsidian"] .player-bar.radio { --pa1: #57e08a; }
-:root[data-theme="obsidian"] .player-bar.temp { --pa1: #ffb13d; }
+:root[data-theme="obsidian"] .player-bar .mi-play { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 4.5l12 7.5-12 7.5z'/%3E%3C/svg%3E"); }
+:root[data-theme="obsidian"] .player-bar .mi-pause { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5.5 4.5h5v15h-5zM13.5 4.5h5v15h-5z'/%3E%3C/svg%3E"); }
+:root[data-theme="obsidian"] .player-bar .mi-prev { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 5h3v14H4zM20 5v14L8 12z'/%3E%3C/svg%3E"); }
+:root[data-theme="obsidian"] .player-bar .mi-next { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M17 5h3v14h-3zM4 5v14l12-7z'/%3E%3C/svg%3E"); }
+:root[data-theme="obsidian"] .player-bar { --pa1: #5b8cff; --orb-deep: #0b2fb5; --orb-glow: #46d6ff; }
+:root[data-theme="obsidian"] .player-bar.radio { --pa1: #58d987; --orb-deep: #0c7a3c; --orb-glow: #a6ff9e; }
+:root[data-theme="obsidian"] .player-bar.temp { --pa1: #ffb13d; --orb-deep: #a8590a; --orb-glow: #ffe27a; }
 :root[data-theme="obsidian"] .player-bar:not(.plain) {
-    background:
-        linear-gradient(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.12) 47%, transparent 48%),
-        radial-gradient(45% 100% at 50% 125%, color-mix(in srgb, var(--pa1) 55%, transparent), transparent),
-        linear-gradient(#10161b, #000);
-    border-top: 1px solid #56646f;
-    --surface-100: #1a232b;
+    background: var(--polish);
+    border-top: 1px solid #7d86a0;
+    box-shadow: inset 0 1px 0 #4c5470, inset 0 -1px 0 #2c3350;
+    --surface-100: #1a1e2b;
 }
 :root[data-theme="obsidian"] :is(.title, .np-title) { text-shadow: 0 1px 2px #000; }
-:root[data-theme="obsidian"] :is(.artist, .np-artist) { color: #c3d3de; text-shadow: 0 1px 2px #000; }
-:root[data-theme="obsidian"] .player-bar .time { color: #c3d3de; }
+:root[data-theme="obsidian"] :is(.artist, .np-artist) { color: #cdd3e2; text-shadow: 0 1px 2px #000; }
+:root[data-theme="obsidian"] .player-bar .time { color: #cdd3e2; }
 :root[data-theme="obsidian"] player-readout { display: block; flex: none; }
 :root[data-theme="obsidian"] .mini-player .song-info:has(.live) { gap: 14px; }
 :root[data-theme="obsidian"] .readout-time { display: none; }
-:root[data-theme="obsidian"] .meter { width: 104px; height: 44px; border-radius: 5px; background: #000; box-shadow: inset 0 0 0 1px #33414c; --meter-low: #0d6fb0; --meter-high: #9be2ff; }
+/* The bars everyone remembers */
+:root[data-theme="obsidian"] .meter { width: 104px; height: 46px; border: 1px solid #6b738c; background: #000; --meter-low: #9be80c; --meter-high: #9be80c; --meter-peak: #ffffff; --meter-cell: 0; --meter-bar: 5; --meter-gap: 1; }
 
-/* One capsule holds the transport; the round button is larger than the capsule is tall */
+/* A thin outlined capsule; inside it two steel wings, tucked under the orb */
 :root[data-theme="obsidian"] :is(.controls, .controls-center) {
     justify-self: center;
-    gap: 2px;
-    height: 34px;
-    padding: 0 8px;
-    border-radius: 17px;
-    background: var(--sheen), linear-gradient(#2a3640, #0a0e12);
-    box-shadow: inset 0 0 0 1px #51616d, 0 2px 5px #000;
+    gap: 0;
+    height: 42px;
+    padding: 0 22px;
+    border-radius: 21px;
+    background: none;
+    box-shadow: inset 0 0 0 1px rgba(10, 12, 18, 0.9), inset 0 0 0 2px rgba(150, 162, 190, 0.45);
 }
-:root[data-theme="obsidian"] .player-bar .ctrl-btn:not(.play-btn, .fav-btn) { color: #dbe8f0; }
-:root[data-theme="obsidian"] .player-bar .ctrl-btn:not(.play-btn):hover { background: none; color: #fff; filter: drop-shadow(0 0 5px var(--pa1)); }
-:root[data-theme="obsidian"] .player-bar .ctrl-btn.active:not(.fav-btn) { background: none; color: var(--pa1); filter: drop-shadow(0 0 5px var(--pa1)); }
+:root[data-theme="obsidian"] .player-bar :is(.controls, .controls-center) .ctrl-btn:not(.play-btn) {
+    width: 52px;
+    height: 28px;
+    border-radius: 7px 0 0 7px;
+    background: linear-gradient(#93a5bd, #566880 48%, #1e2734 50%, #2f3d50);
+    box-shadow: inset 0 0 0 1px #a9bacd, 0 0 0 1px #0a0c12;
+    color: #eef2f8;
+    margin-right: -10px;
+    padding-right: 8px;
+}
+:root[data-theme="obsidian"] .player-bar :is(.controls, .controls-center) .ctrl-btn:last-child {
+    border-radius: 0 7px 7px 0;
+    margin: 0 0 0 -10px;
+    padding: 0 0 0 8px;
+}
+:root[data-theme="obsidian"] .player-bar :is(.controls, .controls-center) .ctrl-btn:not(.play-btn):hover { background: linear-gradient(#b4c6de, #6d84a3 48%, #1d3a6e 50%, #3a6fc4); filter: none; }
+:root[data-theme="obsidian"] .player-bar .ctrl-btn:not(.play-btn, .fav-btn) { color: #f2f5fa; }
+:root[data-theme="obsidian"] .player-bar .ctrl-btn:hover { background: none; color: #fff; filter: drop-shadow(0 0 4px var(--pa1)); }
+:root[data-theme="obsidian"] .player-bar .ctrl-btn.active:not(.fav-btn) { background: none; color: var(--pa1); filter: drop-shadow(0 0 4px var(--pa1)); }
+/* The orb: pale sky above, a hard horizon, deep water with light at the bottom */
 :root[data-theme="obsidian"] .player-bar .play-btn, :root[data-theme="obsidian"] .player-bar .play-btn:hover {
+    position: relative;
+    z-index: 1;
     color: #fff;
     background:
-        radial-gradient(70% 44% at 50% 20%, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.08) 95%, transparent),
-        radial-gradient(circle at 50% 118%, var(--pa1), color-mix(in srgb, var(--pa1) 38%, #000) 48%, #04080b 82%);
-    box-shadow: 0 0 0 1px #0a0e12, 0 0 0 2px #7c8c98, 0 0 10px 2px color-mix(in srgb, var(--pa1) 35%, transparent);
+        radial-gradient(75% 48% at 50% 104%, var(--orb-glow), transparent 78%),
+        linear-gradient(color-mix(in srgb, var(--orb-deep) 26%, #dfe6ff), color-mix(in srgb, var(--orb-deep) 55%, #c4d0ff) 47%, var(--orb-deep) 49%, color-mix(in srgb, var(--orb-deep) 80%, var(--orb-glow)));
+    box-shadow: 0 0 0 2px #0a0c12, 0 0 0 3px rgba(150, 162, 190, 0.6), inset 0 0 0 1px color-mix(in srgb, var(--orb-deep) 60%, #fff);
 }
-:root[data-theme="obsidian"] .player-bar .play-btn:hover { box-shadow: 0 0 0 1px #0a0e12, 0 0 0 2px #b9d3e2, 0 0 18px 5px color-mix(in srgb, var(--pa1) 70%, transparent); }
-:root[data-theme="obsidian"] :is(.progress-track, .seek-slider) { height: 6px; border-radius: 3px; background-color: #0a0f13; box-shadow: 0 0 0 1px #45545f; }
-:root[data-theme="obsidian"] .player-bar .progress-fill { background: linear-gradient(rgba(255, 255, 255, 0.55), transparent 60%), var(--pa1); box-shadow: 0 0 6px var(--pa1); }
-:root[data-theme="obsidian"] .seek-slider::-webkit-slider-thumb { width: 14px; height: 14px; background: radial-gradient(circle at 50% 28%, #fff, #a9bac6 60%, #5d6d79); box-shadow: 0 0 7px color-mix(in srgb, var(--pa1) 80%, transparent); }
+:root[data-theme="obsidian"] .player-bar .play-btn:hover { filter: brightness(1.12); box-shadow: 0 0 0 2px #0a0c12, 0 0 0 3px #c4d0ff, 0 0 14px 3px var(--pa1); }
+:root[data-theme="obsidian"] .player-bar .play-btn .mi { filter: drop-shadow(0 1px 1px rgba(0, 10, 60, 0.8)); }
+/* Blue line, glossy lozenge */
+:root[data-theme="obsidian"] :is(.progress-track, .seek-slider) { height: 5px; border-radius: 1px; background-color: #05060a; box-shadow: 0 0 0 1px #3f465c; }
+:root[data-theme="obsidian"] .seek-slider::-webkit-slider-thumb { width: 26px; height: 14px; border-radius: 7px; background: radial-gradient(70% 45% at 50% 100%, var(--orb-glow), transparent), linear-gradient(#ccd6ff, #7d92e6 46%, var(--orb-deep) 50%); box-shadow: 0 0 0 1px #0a0c12; }
+:root[data-theme="obsidian"] .seek-slider::-moz-range-thumb { width: 26px; height: 14px; border: none; border-radius: 7px; background: linear-gradient(#ccd6ff, #7d92e6 46%, #0b2fb5 50%); }
 
 @media (min-width: 768px) {
-    :root[data-theme="obsidian"] .player-bar { grid-template: "song controls tools" 50px "song progress tools" 20px / minmax(0, 1.25fr) minmax(0, 420px) minmax(0, 0.9fr); }
+    :root[data-theme="obsidian"] .player-bar { grid-template: "song controls tools" 52px "song progress tools" 20px / minmax(0, 1.25fr) minmax(0, 420px) minmax(0, 0.9fr); }
     :root[data-theme="obsidian"] .mini-player.player-bar { grid-template-areas: "song controls volume" "song progress volume"; }
     :root[data-theme="obsidian"] .player-bar:not(.plain) .play-btn { width: 50px; height: 50px; font-size: 1.25rem; }
 }
@@ -135,8 +158,10 @@
 @media (max-width: 767px) {
     :root[data-theme="obsidian"] .mini-player .progress-track { height: 2px; background-color: transparent; box-shadow: none; }
     :root[data-theme="obsidian"] .mini-player .meter { width: 60px; height: 34px; }
-    :root[data-theme="obsidian"] .bottom-bar .controls-center { height: 42px; border-radius: 21px; }
-    :root[data-theme="obsidian"] .tabbar { background: linear-gradient(#1c262e, #0a0e12 50%, #000); border-top-color: #2b3943; }
-    :root[data-theme="obsidian"] .tab-item.active { color: #fff; text-shadow: 0 0 8px var(--glow); }
-    :root[data-theme="obsidian"] .tab-item.active .mi { filter: drop-shadow(0 0 5px var(--glow)); }
+    :root[data-theme="obsidian"] .bottom-bar .controls-center { height: 58px; border-radius: 29px; padding: 0 18px; }
+    :root[data-theme="obsidian"] .player-bar .bottom-bar .controls-center .ctrl-btn:not(.play-btn), :root[data-theme="obsidian"] .bottom-bar .controls-center .ctrl-btn:not(.play-btn) { height: 38px; }
+    :root[data-theme="obsidian"] .mini-player .controls { padding: 0 12px 0 6px; }
+    :root[data-theme="obsidian"] .tabbar { background: var(--polish); border-top-color: #7d86a0; --text-muted: #cdd3e2; }
+    :root[data-theme="obsidian"] .tab-item.active { color: #fff; background: var(--lit); box-shadow: inset 0 0 0 1px #7fa4f5; }
+    :root[data-theme="obsidian"] .tab-item.active .mi { color: #fff; }
 }

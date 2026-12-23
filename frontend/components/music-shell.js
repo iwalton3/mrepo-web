@@ -137,9 +137,9 @@ export class MusicShell extends Component {
 
                 <div class="player-dock"><mini-player></mini-player></div>
 
-                <nav class="tabbar" aria-label="Main">
+                <nav class="tabbar hued" aria-label="Main">
                     ${each(this.tabs, item => html`
-                        <button class="tab-item ${active === item.key && !sheetOpen ? 'active hued' : ''}"
+                        <button class="tab-item ${active === item.key && !sheetOpen ? 'active' : ''}"
                                 aria-current="${active === item.key ? 'page' : 'false'}"
                                 on-click="${() => this.select(item)}">
                             <i class="mi mi-${item.icon}"></i>

@@ -46,14 +46,17 @@
 :root[data-theme="gel"] body { font-family: 'Lucida Grande', 'Segoe UI', 'Lucida Sans Unicode', Frutiger, 'Open Sans', system-ui, sans-serif; }
 
 /* ---- Full-colour icons, in place of the single-colour masks ---- */
-:root[data-theme="gel"] .hued :is(.mi-disc, .mi-search, .mi-library, .mi-playlist, .mi-list-plus, .mi-radio, .mi-history, .mi-clock, .mi-wave, .mi-eq, .mi-shield, .mi-settings, .mi-user, .mi-folder, .mi-grid, .mi-tag, .mi-note, .mi-heart-fill, .mi-heart, .mi-play, .mi-plus, .mi-download, .mi-info, .mi-sparkle) {
+:root[data-theme="gel"] .hued :is(.mi-disc, .mi-search, .mi-library, .mi-playlist, .mi-list-plus, .mi-radio, .mi-history, .mi-clock, .mi-wave, .mi-eq, .mi-shield, .mi-settings, .mi-user, .mi-folder, .mi-grid, .mi-tag, .mi-note, .mi-heart-fill, .mi-heart, .mi-play, .mi-plus, .mi-download, .mi-info, .mi-sparkle, .mi-menu) {
     -webkit-mask: none;
     mask: none;
     background: var(--art) center / contain no-repeat;
 }
 :root[data-theme="gel"] .nav-item .mi { font-size: 1.25rem; }
 :root[data-theme="gel"] .sheet-item .mi { font-size: 1.75rem; }
-:root[data-theme="gel"] .tab-item.active .mi { font-size: 1.375rem; margin: -2px 0; }
+:root[data-theme="gel"] .tab-item .mi { font-size: 1.375rem; margin: -2px 0; }
+:root[data-theme="gel"] .tab-item:not(.active) .mi { opacity: 0.85; }
+/* Plain symbols on white chrome are the blue of the buttons */
+:root[data-theme="gel"] :is(.queue-action-btn, .cl-button.secondary, .sort-toggle, .select-toggle, .item-action, .add-btn, .radio-btn, .search-icon, .back-btn, .help-toggle) .mi, :root[data-theme="gel"] .search-icon { color: #1a72c4; }
 :root[data-theme="gel"] .tile { background: none; }
 :root[data-theme="gel"] .tile .mi { font-size: 1.625rem; }
 :root[data-theme="gel"] .context-menu .menu-item .icon { font-size: 1.0625rem; }
@@ -82,6 +85,7 @@
 :root[data-theme="gel"] .hued .mi-download { --art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3CradialGradient id='a' cx='.5' cy='.95' r='.8'%3E%3Cstop stop-color='%238fdcff'/%3E%3Cstop offset='1' stop-color='%231767bd'/%3E%3C/radialGradient%3E%3ClinearGradient id='s' x2='0' y2='1'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23ffffff00'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='16' cy='16' r='13.5' fill='url(%23a)' stroke='%23123f78'/%3E%3Cpath d='M16 8.5v11M10.5 15l5.5 6 5.5-6' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Cellipse cx='16' cy='9' rx='9.5' ry='6' fill='url(%23s)' opacity='.75'/%3E%3C/svg%3E"); }
 :root[data-theme="gel"] .hued .mi-info { --art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3CradialGradient id='a' cx='.5' cy='.95' r='.8'%3E%3Cstop stop-color='%238fdcff'/%3E%3Cstop offset='1' stop-color='%231767bd'/%3E%3C/radialGradient%3E%3ClinearGradient id='s' x2='0' y2='1'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23ffffff00'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='16' cy='16' r='13.5' fill='url(%23a)' stroke='%23123f78'/%3E%3Cpath d='M16 14.5v8' stroke='%23fff' stroke-width='3.6' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='9.8' r='2.1' fill='%23fff'/%3E%3Cellipse cx='16' cy='9' rx='9.5' ry='6' fill='url(%23s)' opacity='.75'/%3E%3C/svg%3E"); }
 :root[data-theme="gel"] .hued .mi-sparkle { --art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3CradialGradient id='a' cx='.35' cy='.3' r='.8'%3E%3Cstop stop-color='%23fff6b8'/%3E%3Cstop offset='1' stop-color='%23eda40c'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cpath d='M16 2l3.8 9.2 10 .8-7.6 6.5 2.3 9.7L16 23l-8.5 5.2 2.3-9.7L2.2 12l10-.8z' fill='url(%23a)' stroke='%238a5b06' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+:root[data-theme="gel"] .hued .mi-menu { --art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='a' x2='0' y2='1'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23cfe0ee'/%3E%3C/linearGradient%3E%3ClinearGradient id='b' x2='0' y2='1'%3E%3Cstop stop-color='%237cc0ff'/%3E%3Cstop offset='1' stop-color='%231c5fb5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='3' y='4' width='26' height='24' rx='3' fill='url(%23a)' stroke='%235f7a92'/%3E%3Cpath d='M3.5 11V7q0-2.5 2.5-2.5h20q2.5 0 2.5 2.5v4z' fill='url(%23b)'/%3E%3Cg stroke='%235f7a92' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M12 16h13M12 20h13M12 24h9'/%3E%3C/g%3E%3Cg fill='%23e8701a'%3E%3Ccircle cx='7.5' cy='16' r='1.6'/%3E%3C/g%3E%3Ccircle cx='7.5' cy='20' r='1.6' fill='%232f8f2a'/%3E%3Ccircle cx='7.5' cy='24' r='1.6' fill='%231c5fb5'/%3E%3C/svg%3E"); }
 
 /* ---- Chrome ---- */
 :root[data-theme="gel"] .sidebar {

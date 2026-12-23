@@ -1328,15 +1328,16 @@ export class SettingsPage extends Component {
         .swatch-llama { background: linear-gradient(#5a5d80, #35374f); }
         .swatch-llama .swatch-screen { background: #000; color: #2bf52b; box-shadow: inset 1px 1px 0 #1b1c2b, inset -1px -1px 0 #8386ad; }
         .swatch-llama b { font-family: 'mrepo Dot', monospace; }
-        .swatch-llama .swatch-play { border-radius: 0; height: 26px; background: #4c4f70; color: #dfe1f5; box-shadow: inset 1px 1px 0 #9fa2c8, inset -1px -1px 0 #1b1c2b; }
+        .swatch-llama .swatch-play { border-radius: 0; height: 26px; background: linear-gradient(#cdd8df, #b3c1ca); color: #1c2b36; box-shadow: inset 1px 1px 0 #f4f8fa, inset -1px -1px 0 #55636e; }
 
-        .swatch-alloy { background: linear-gradient(#eef2f7, #a5b4c6 52%, #93a4b8 56%, #b4c1d0); }
-        .swatch-alloy .swatch-screen { background: linear-gradient(#1a2f49, #0c1828); color: #a8dcff; border-radius: 10px; box-shadow: inset 0 2px 4px #000; }
-        .swatch-alloy .swatch-play { background: radial-gradient(circle at 50% 22%, #fff, #d5dde7 48%, #9fb0c3); color: #14487e; box-shadow: 0 1px 3px rgba(5, 12, 22, 0.6); }
+        .swatch-alloy { background: linear-gradient(#f7f8fa, #dfe2e8 30%, #b9bfca); }
+        .swatch-alloy .swatch-screen { background: radial-gradient(rgba(8, 20, 66, 0.42) 0.8px, transparent 1px) 0 0 / 3px 3px, linear-gradient(#7d9fdc, #3f6cb8 14%, #21468c); color: #f4f7ff; border-radius: 7px; box-shadow: inset 0 0 0 2px #0f1c42; }
+        .swatch-alloy b { font-family: 'mrepo Dot', monospace; }
+        .swatch-alloy .swatch-play { background: radial-gradient(circle at 50% 28%, #fff 30%, #dcdfe6 72%, #b4bac6); color: #2456c4; border: 2px solid #1d2331; box-shadow: 0 0 0 3px #7c8494; }
 
-        .swatch-obsidian { background: linear-gradient(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.1) 47%, transparent 48%), radial-gradient(70% 90% at 50% 125%, rgba(53, 184, 255, 0.7), transparent), #06090c; color: #fff; }
-        .swatch-obsidian .swatch-screen i { background: #35b8ff; }
-        .swatch-obsidian .swatch-play { background: radial-gradient(70% 44% at 50% 20%, rgba(255, 255, 255, 0.8), transparent), radial-gradient(circle at 50% 118%, #35b8ff, #0c3850 48%, #04080b 82%); box-shadow: 0 0 0 2px #7c8c98, 0 0 9px rgba(53, 184, 255, 0.6); }
+        .swatch-obsidian { background: linear-gradient(#6a7390, #3d4459 48%, #0c0e14 50%, #14171f); color: #fff; }
+        .swatch-obsidian .swatch-screen i { background: #9be80c; }
+        .swatch-obsidian .swatch-play { background: radial-gradient(75% 48% at 50% 104%, #46d6ff, transparent 78%), linear-gradient(#a9b7ec, #6f86dd 47%, #0b2fb5 49%, #1750c4); box-shadow: 0 0 0 2px #0a0c12, 0 0 0 3px rgba(150, 162, 190, 0.6); }
 
         .swatch-gel { background: linear-gradient(#3f6e9c 0 48%, #12324f 50%, #1d4a70); color: #fff; }
         .swatch-gel .swatch-screen i { background: #8fd8ff; }

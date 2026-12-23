@@ -9,14 +9,15 @@ import { createStore } from 'vdx/framework.js';
 
 const STORAGE_KEY = 'mrepo-theme';
 const METERS_KEY = 'mrepo-meters';
+const STYLE_KEY = 'mrepo-meter-style';
 
-// meter: what <player-readout> draws ('spectrum' | 'scope' | 'vu'); chrome: the browser's own UI colour
+// meter: what <player-readout> draws ('spectrum' | 'vu'; a click turns the spectrum into a waveform); chrome: the browser's own UI colour
 export const THEMES = [
     { id: 'default', name: 'Midnight', blurb: 'Quiet and dark.', chrome: '#0e1114' },
     { id: 'llama', name: 'Llama', blurb: 'Bevelled steel, a green LCD and a spectrum analyser.', chrome: '#30324a', meter: 'spectrum' },
-    { id: 'alloy', name: 'Alloy', blurb: 'Satin silver, navy glass and pale blue light.', chrome: '#b4c1d0', meter: 'spectrum' },
+    { id: 'alloy', name: 'Alloy', blurb: 'Satin silver, dark outlines and a royal-blue display.', chrome: '#dfe2e8', meter: 'spectrum' },
     { id: 'gel', name: 'Gel', blurb: 'Glass, gloss and full-colour icons.', chrome: '#cfe3f5', meter: 'spectrum' },
-    { id: 'obsidian', name: 'Obsidian', blurb: 'Polished black with a blue glow and a live waveform.', chrome: '#05080b', meter: 'scope' },
+    { id: 'obsidian', name: 'Obsidian', blurb: 'Polished black, a blue orb and a lime spectrum.', chrome: '#3d4459', meter: 'spectrum' },
     { id: 'hifi', name: 'Hi-Fi', blurb: 'Walnut, brushed aluminium and a pair of VU meters.', chrome: '#2a1a10', meter: 'vu' },
     { id: 'pocket', name: 'Pocket', blurb: 'White plastic around a small grey screen.', chrome: '#eef0ee' }
 ];
@@ -36,7 +37,8 @@ const find = (id) => THEMES.find(t => t.id === id) || THEMES[0];
 export const themeStore = createStore({
     id: find(document.documentElement.dataset.theme).id,
     // Off by default on phones: see player-readout.js for what the meters need
-    meters: read(METERS_KEY) === null ? !isPhone() : read(METERS_KEY) === 'true'
+    meters: read(METERS_KEY) === null ? !isPhone() : read(METERS_KEY) === 'true',
+    meterStyle: read(STYLE_KEY) === 'scope' ? 'scope' : 'spectrum'
 });
 
 export const currentTheme = () => find(themeStore.state.id);
@@ -83,4 +85,10 @@ export function setTheme(id) {
 export function setMeters(on) {
     write(METERS_KEY, String(on));
     themeStore.state.meters = on;
+}
+
+export function toggleMeterStyle() {
+    const style = themeStore.state.meterStyle === 'scope' ? 'spectrum' : 'scope';
+    write(STYLE_KEY, style);
+    themeStore.state.meterStyle = style;
 }

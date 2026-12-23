@@ -217,6 +217,9 @@ input[type="range"] { accent-color: var(--primary-400); }
 :root .hued .mi-history, :root .hued .mi-eq, :root .hued .mi-tag { color: var(--c-orange); }
 :root .hued .mi-wave, :root .hued .mi-heart, :root .hued .mi-heart-fill, :root .hued .mi-sparkle { color: var(--c-pink); }
 
+/* Phone tabs: only the current one is lit (a theme with drawn icons shows them all) */
+:root .tabbar .tab-item:not(.active) .mi { color: inherit; }
+
 /* Anything with a transport. --pa1 colours its play button and progress, and says what is feeding
    the player: the queue, a radio, or the temporary queue. */
 .player-bar {

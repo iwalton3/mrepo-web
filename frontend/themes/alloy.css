@@ -1,186 +1,255 @@
 /*
- * Alloy: silver and blue, the way skins looked once they could have curves. A satin metal body
- * with soft highlights, navy glass set into it, pale blue light on everything that reports.
+ * Alloy: the "modern" silver-and-blue skin of 2003. Near-white satin metal with dark outlines,
+ * a royal-blue dot-matrix window, and round white buttons sunk in dark rings. Navy title bars
+ * with a pale rule either side of the name.
  */
 :root[data-theme="alloy"] {
-    --metal: linear-gradient(#eef2f7, #c3cedb 18%, #a5b4c6 52%, #93a4b8 56%, #b4c1d0);
-    --button: linear-gradient(#fbfcfe, #d5dde7 45%, #b0bdcc 55%, #cdd7e2);
-    --ice: #a8dcff;
+    --metal: linear-gradient(#f7f8fa, #dfe2e8 30%, #b9bfca 78%, #c9ced7);
+    --face: radial-gradient(circle at 50% 28%, #ffffff 30%, #dcdfe6 72%, #b4bac6);
+    --line: #1d2331;
+    --titlebar: linear-gradient(#4a5f94, #22356a 45%, #14234c);
 
-    --primary-100: #e6f3ff;
+    --primary-100: #e7eeff;
     --primary-200: #ffffff;
-    --primary-300: #a8dcff;
-    --primary-400: #7cc0f5;
-    --primary-500: #2f69a8;
-    --primary-600: #25558a;
-    --primary-800: #2f5680;
-    --primary-900: #274769;
+    --primary-300: #b9ccff;
+    --primary-400: #86a7f5;
+    --primary-500: #2f5ab8;
+    --primary-600: #25489a;
+    --primary-800: #24407f;
+    --primary-900: #1d3467;
 
-    --shell-bg: #16212f;
-    --surface-50: #1b2939;
-    --surface-100: #213246;
-    --surface-200: #2c4159;
-    --surface-300: #3e5873;
-    --surface-400: #5f7c99;
-    --sidebar-bg: #b4c1d0;
-    --bar-bg: #b4c1d0;
-    --selected-bg: #34608f;
-    --border-color: #2a3d53;
+    --shell-bg: #101a35;
+    --surface-50: #162243;
+    --surface-100: #1a2850;
+    --surface-200: #243566;
+    --surface-300: #374b82;
+    --surface-400: #6078b3;
+    --sidebar-bg: #d5d9e0;
+    --bar-bg: #c9ced7;
+    --selected-bg: #2f5ab8;
+    --border-color: #263769;
 
-    --text-primary: #e3edf7;
-    --text-secondary: #a9c0d6;
-    --text-tertiary: #93abc3;
-    --text-muted: #93abc3;
+    --text-primary: #eef2ff;
+    --text-secondary: #b7c5ea;
+    --text-tertiary: #a0b1de;
+    --text-muted: #a0b1de;
 
-    --c-blue: #7cc0f5;
-    --c-teal: #7fd6de;
-    --c-green: #93d6a5;
-    --c-amber: #f0cd84;
-    --c-orange: #f0a982;
-    --c-pink: #f095a8;
-    --c-violet: #b9b4f2;
+    /* One ink. The skin had no colour but its blue */
+    --c-blue: #a9c0ff; --c-teal: #a9c0ff; --c-green: #a9c0ff; --c-amber: #a9c0ff;
+    --c-orange: #a9c0ff; --c-violet: #a9c0ff; --c-pink: #ff9db0;
 
-    --radius-sm: 5px;
-    --radius: 9px;
-    --radius-lg: 14px;
+    --radius-sm: 4px;
+    --radius: 8px;
+    --radius-lg: 12px;
 }
-:root[data-theme="alloy"] body { font-family: 'Trebuchet MS', 'Lucida Grande', 'Segoe UI', 'Fira Sans', system-ui, sans-serif; }
+:root[data-theme="alloy"] body { font-family: Tahoma, Verdana, 'DejaVu Sans', Geneva, sans-serif; }
+:root[data-theme="alloy"] .player-bar .mi-play { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 4l13 8-13 8z'/%3E%3C/svg%3E"); }
+:root[data-theme="alloy"] .player-bar .mi-pause { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 5h4.5v14H6zM13.5 5H18v14h-4.5z'/%3E%3C/svg%3E"); }
+:root[data-theme="alloy"] .player-bar .mi-prev { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 5v14l-9.5-7zM21.5 5v14L12 12z'/%3E%3C/svg%3E"); }
+:root[data-theme="alloy"] .player-bar .mi-next { --mi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 5v14l9.5-7zM2.5 5v14L12 12z'/%3E%3C/svg%3E"); }
 
-/* The metal carries dark engraved text; popups opened from it are metal too */
-:root[data-theme="alloy"] :is(.sidebar, .player-bar:not(.plain), .tabbar, .queue-header) {
-    --text-primary: #17283b;
-    --text-secondary: #2b4159;
-    --text-muted: #21364b;
-    --surface-50: #dbe3ec;
-    --surface-100: #dbe3ec;
-    --surface-200: #c6d1dd;
-    --surface-300: #94a5b8;
-    --primary-300: #1c4f86;
-    --primary-400: #245c98;
-    --primary-800: #a9c6e4;
-    --primary-900: #bcd4ec;
-    --danger-100: #f0d3d3;
-    --danger-300: #8f1f1f;
-    --c-blue: #1f5f9f; --c-teal: #14666e; --c-green: #1f6a38; --c-amber: #7a5200;
-    --c-orange: #8f3f12; --c-pink: #a32348; --c-violet: #4e3f9c;
+/* Metal: black lettering, white fields */
+:root[data-theme="alloy"] :is(.sidebar, .player-bar:not(.plain), .tabbar) {
+    --text-primary: #10141d;
+    --text-secondary: #272e3d;
+    --text-muted: #394154;
+    --surface-50: #f1f2f5;
+    --surface-100: #f1f2f5;
+    --surface-200: #dde0e7;
+    --surface-300: #8b93a3;
+    --primary-300: #1f418c;
+    --primary-400: #2f5ab8;
+    --primary-800: #bccbf0;
+    --primary-900: #cfdaf5;
+    --c-blue: #2a3f78; --c-teal: #2a3f78; --c-green: #2a3f78; --c-amber: #2a3f78;
+    --c-orange: #2a3f78; --c-violet: #2a3f78; --c-pink: #2a3f78;
     color: var(--text-primary);
 }
 
-/* ---- Body ---- */
+:root[data-theme="alloy"] .sheet { --c-pink: #a9c0ff; }
+
+/* ---- Cabinet ---- */
 :root[data-theme="alloy"] .sidebar {
-    background: linear-gradient(90deg, #f4f7fa, #c9d3df 9%, #b3c0cf 55%, #99a9bc 94%, #7f91a6);
-    border-right: none;
-    border-radius: 0 0 26px 0;
-    box-shadow: 3px 0 8px rgba(5, 12, 22, 0.55);
-    z-index: 1;
+    background: linear-gradient(90deg, #ffffff, #eceef2 30%, #c8cdd6 88%, #a5acb9);
+    border-right: 1px solid var(--line);
 }
-:root[data-theme="alloy"] .brand { font-style: italic; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7); }
-:root[data-theme="alloy"] .brand .mi { color: #245c98; }
-:root[data-theme="alloy"] .nav-item { border-radius: 17px; height: 34px; margin-bottom: 2px; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45); }
-:root[data-theme="alloy"] .nav-item:hover { background: rgba(255, 255, 255, 0.4); }
+:root[data-theme="alloy"] .brand, :root[data-theme="alloy"] .queue-header {
+    /* Rules run in from both edges and stop at the lettering */
+    background:
+        linear-gradient(transparent 1px, #dfe6fa 1px 3px, transparent 3px) center / calc(100% - 20px) 5px no-repeat,
+        var(--titlebar);
+    color: #fff;
+}
+:root[data-theme="alloy"] .brand { margin: 0 0 0.75rem; padding: 0.5rem 0.75rem; justify-content: center; font-size: 0.9375rem; border-bottom: 1px solid #0b1430; }
+:root[data-theme="alloy"] .brand .mi { display: none; }
+:root[data-theme="alloy"] .brand-name { padding: 0 0.625rem; background: #2c4078; text-transform: uppercase; letter-spacing: 0.04em; color: #dfe6fa; }
+:root[data-theme="alloy"] .nav-item { height: 32px; margin-bottom: 3px; border-radius: 16px; font-weight: 400; font-size: 0.875rem; }
+:root[data-theme="alloy"] .nav-item:hover { background: #ffffff; }
 :root[data-theme="alloy"] .nav-item.active {
-    /* A slot milled into the metal, with the display showing through */
-    --c-blue: #7cc0f5; --c-teal: #7fd6de; --c-green: #93d6a5; --c-amber: #f0cd84;
-    --c-orange: #f0a982; --c-pink: #f095a8; --c-violet: #b9b4f2;
-    background: linear-gradient(#0f1c2c, #20364f);
-    color: var(--ice);
-    text-shadow: none;
-    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 255, 255, 0.7);
+    --c-blue: #fff; --c-teal: #fff; --c-green: #fff; --c-amber: #fff; --c-orange: #fff; --c-violet: #fff; --c-pink: #fff;
+    color: #fff;
+    background: radial-gradient(rgba(8, 20, 66, 0.4) 0.8px, transparent 1px) 0 0 / 3px 3px, linear-gradient(#4a74c4, #274c96 50%, #1c3a7c);
+    box-shadow: inset 0 0 0 1px #0f2050, inset 0 2px 3px rgba(5, 12, 40, 0.6), 0 1px 0 #fff;
 }
-:root[data-theme="alloy"] .account { border-top-color: rgba(23, 40, 59, 0.25); }
-:root[data-theme="alloy"] .queue-header { background: var(--metal); border-bottom: 1px solid #0b1420; }
-:root[data-theme="alloy"] .queue-action-btn { border-radius: 16px; height: 30px; }
-:root[data-theme="alloy"] .queue-action-btn:hover:not(:disabled) { background: var(--button); box-shadow: 0 1px 2px rgba(5, 12, 22, 0.4); }
+:root[data-theme="alloy"] .account { border-top-color: #9aa2b0; }
+:root[data-theme="alloy"] .queue-header { border-bottom: 1px solid #0b1430; --text-primary: #fff; --text-secondary: #dfe6fa; --text-muted: #b7c5ea; }
+:root[data-theme="alloy"] .queue-header :is(h3, .queue-actions) { padding: 0 0.625rem; background: #2c4078; }
+:root[data-theme="alloy"] .queue-header h3 { margin-left: -6px; }
+:root[data-theme="alloy"] .queue-header .queue-actions { margin-right: -4px; }
+:root[data-theme="alloy"] .queue-action-btn { height: 28px; border-radius: 14px; font-weight: 400; }
 
 /* ---- Lists ---- */
 :root[data-theme="alloy"] :is(.queue-item, .song-item) { border-radius: 0; }
-:root[data-theme="alloy"] .queue-item.current {
-    background: linear-gradient(#4a7fb8, #2d5c90);
-    --text-secondary: #e6f3ff;
-}
-:root[data-theme="alloy"] .playing-bars i { background: var(--ice) !important; }
-:root[data-theme="alloy"] :is(.settings-section, .admin-section, .filter-section, .eq-enable-row, .stereo-image-section, .loudness-section, .noise-section) { box-shadow: inset 0 0 0 1px #2e445c, inset 0 1px 0 1px rgba(255, 255, 255, 0.05); }
+:root[data-theme="alloy"] .queue-item.current { background: linear-gradient(#3f6cc8, #2a52ac); --text-secondary: #fff; }
+:root[data-theme="alloy"] .playing-bars i { background: #fff !important; }
+:root[data-theme="alloy"] .router-wrapper:not(.immersive) { background: linear-gradient(#1b2b58, var(--shell-bg) 320px); }
+:root[data-theme="alloy"] :is(.settings-section, .admin-section, .filter-section, .eq-enable-row, .stereo-image-section, .loudness-section, .noise-section) { background: #17254c; box-shadow: inset 0 0 0 1px #2b3f78; }
 
-/* ---- Buttons ---- */
-:root[data-theme="alloy"] .cl-button { border-radius: 19px; }
-:root[data-theme="alloy"] .cl-button.secondary:not(.outlined):not(.text) {
-    background: var(--button) !important;
-    border-color: #6b7f95 !important;
-    color: #17283b;
-    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
-    box-shadow: 0 1px 3px rgba(5, 12, 22, 0.5);
+/* ---- Buttons: white, outlined, black lettering ---- */
+:root[data-theme="alloy"] .cl-button:is(.primary, .secondary):not(.outlined):not(.text) {
+    background: linear-gradient(#ffffff, #eceef2 45%, #c3c8d2) !important;
+    border: 2px solid var(--line) !important;
+    border-radius: 19px;
+    color: #10141d;
+    font-weight: 400;
+    box-shadow: 0 0 0 1px rgba(190, 200, 220, 0.5);
 }
-:root[data-theme="alloy"] .cl-button.primary:not(.outlined):not(.text) {
-    background: linear-gradient(#6fa8e0, #2f69a8 50%, #25558a 54%, #3673b4) !important;
-    border-color: #173a60 !important;
-    text-shadow: 0 1px 1px rgba(5, 12, 22, 0.5);
-    box-shadow: 0 1px 3px rgba(5, 12, 22, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.45);
-}
-:root[data-theme="alloy"] .cl-button:hover:not(:disabled) { filter: brightness(1.06); }
-:root[data-theme="alloy"] .seg, :root[data-theme="alloy"] .view-toggle { border-radius: 20px; background: #0f1a27; box-shadow: inset 0 1px 3px #000; }
+:root[data-theme="alloy"] .cl-button.primary:not(.outlined):not(.text) { color: #1f46a5; font-weight: 700; }
+:root[data-theme="alloy"] .cl-button:hover:not(:disabled) { filter: brightness(1.05); }
+:root[data-theme="alloy"] .cl-button:active:not(:disabled) { background: linear-gradient(#c3c8d2, #eceef2) !important; }
+:root[data-theme="alloy"] .seg, :root[data-theme="alloy"] .view-toggle { border-radius: 20px; background: #0c1530; box-shadow: inset 0 0 0 1px #2b3f78; }
 :root[data-theme="alloy"] :is(.tab, .view-toggle button) { border-radius: 17px; }
-:root[data-theme="alloy"] :is(.tab, .view-toggle button, .eq-tab, .noise-mode-btn).active { background: var(--button); color: #17283b; box-shadow: 0 1px 2px #000; }
-:root[data-theme="alloy"] .toggle-slider { box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6); }
-:root[data-theme="alloy"] .toggle-slider::before { background: var(--button); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
+:root[data-theme="alloy"] :is(.tab, .view-toggle button, .eq-tab, .noise-mode-btn).active { background: linear-gradient(#ffffff, #c9ced7); color: #10141d; }
+:root[data-theme="alloy"] .toggle-slider { background: #0c1530; box-shadow: inset 0 0 0 1px #4b629f; }
+:root[data-theme="alloy"] .toggle-slider::before { background: linear-gradient(#fff, #c3c8d2); }
 
 /* ---- The player ---- */
-:root[data-theme="alloy"] .player-bar { --pa1: var(--ice); }
-:root[data-theme="alloy"] .player-bar.radio { --pa1: #a4efb4; }
-:root[data-theme="alloy"] .player-bar.temp { --pa1: #ffd58a; }
+:root[data-theme="alloy"] .player-bar { --pa1: #eef4ff; }
+:root[data-theme="alloy"] .player-bar.radio { --pa1: #c4ffd2; }
+:root[data-theme="alloy"] .player-bar.temp { --pa1: #ffe4a6; }
 :root[data-theme="alloy"] .player-bar:not(.plain) {
     background: var(--metal);
-    border-top: none;
-    border-radius: 20px 20px 0 0;
-    box-shadow: 0 -2px 8px rgba(5, 12, 22, 0.6), inset 0 1px 0 #fff;
+    border-top: 1px solid var(--line);
+    border-radius: 12px 12px 0 0;
+    box-shadow: inset 0 1px 0 #fff, inset 1px 0 0 #fff;
 }
+
+/* The window. Time, artist and spectrum on top; the title runs along its own darker band */
 :root[data-theme="alloy"] :is(.mini-player .song-info, .np-song) {
     align-self: stretch;
-    padding: 6px 16px;
-    border-radius: 14px;
+    display: grid;
+    grid-template: "time artist meter" 1fr "title title title" 24px / auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+    width: 100%;
+    padding: 0 12px;
+    container-type: inline-size;
+    overflow: hidden;
+    border-radius: 9px;
     background:
-        radial-gradient(90% 55% at 50% 0, rgba(168, 220, 255, 0.28), transparent),
-        linear-gradient(#1a2f49, #0c1828);
-    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 255, 255, 0.85);
+        radial-gradient(rgba(8, 20, 66, 0.42) 0.8px, transparent 1px) 0 0 / 3px 3px,
+        linear-gradient(transparent calc(100% - 24px), rgba(8, 20, 66, 0.55) 0),
+        linear-gradient(#7d9fdc, #3f6cb8 14%, #2c559f 60%, #21468c);
+    box-shadow: inset 0 0 0 2px #0f1c42, inset 0 3px 5px rgba(5, 12, 40, 0.7), 0 0 0 1px #8b93a3, 0 1px 0 2px #fff;
 }
-:root[data-theme="alloy"] :is(.title, .np-title) { color: var(--pa1); font-size: 0.9375rem; }
-:root[data-theme="alloy"] :is(.artist, .np-artist) { color: color-mix(in srgb, var(--pa1) 78%, #16304d); }
-:root[data-theme="alloy"] .np-text { flex: 1; }
-:root[data-theme="alloy"] player-readout { display: block; flex: none; }
-:root[data-theme="alloy"] .mini-player .song-info:has(.live) { gap: 14px; }
-:root[data-theme="alloy"] .readout-time { display: none; }
-:root[data-theme="alloy"] .meter { width: 92px; height: 40px; --meter-low: #3f86c9; --meter-mid: #7cc0f5; --meter-high: #e3f4ff; --meter-peak: #ffffff; --meter-cell: 2; --meter-bar: 4; --meter-gap: 2; }
+:root[data-theme="alloy"] .player-bar .np-song { grid-template: "time artist meter fav" 1fr "title title title title" 24px / auto minmax(0, 1fr) auto auto; }
+:root[data-theme="alloy"] :is(.song-text, .np-text), :root[data-theme="alloy"] player-readout, :root[data-theme="alloy"] .readout { display: contents; }
+:root[data-theme="alloy"] :is(.title, .np-title) {
+    grid-area: title;
+    justify-self: start;
+    width: max-content;
+    overflow: visible;
+    font: 16px/24px 'mrepo Dot', Tahoma, sans-serif;
+    text-transform: uppercase;
+    color: var(--pa1);
+    animation: alloy-ticker 10s linear infinite alternate;
+}
+:root[data-theme="alloy"] .mini-player .song-info:hover .title { text-decoration: none; }
+@keyframes alloy-ticker {
+    0%, 20% { transform: none; }
+    80%, 100% { transform: translateX(min(0px, calc(100cqw - 100% - 1px))); }
+}
+:root[data-theme="alloy"] :is(.artist, .np-artist) { grid-area: artist; margin: 0; font-size: 0.75rem; color: color-mix(in srgb, var(--pa1) 95%, #2c559f); }
+:root[data-theme="alloy"] .np-song .fav-btn { grid-area: fav; margin-right: -6px; }
+:root[data-theme="alloy"] .readout-time { grid-area: time; font: 24px/1 'mrepo Dot', monospace; color: var(--pa1); }
+:root[data-theme="alloy"] .meter {
+    grid-area: meter;
+    width: 96px;
+    height: 30px;
+    padding: 0;
+    --meter-low: #f4f7ff;
+    --meter-mid: #f4f7ff;
+    --meter-high: #f4f7ff;
+    --meter-peak: #cfdcff;
+    --meter-cell: 1;
+    --meter-bar: 4;
+    --meter-gap: 1;
+}
+
+/* Transport: white faces in dark rings, all five sunk in one trough */
+:root[data-theme="alloy"] :is(.controls, .controls-center) {
+    justify-self: center;
+    gap: 9px;
+    height: 46px;
+    padding: 0 9px;
+    border-radius: 23px;
+    background: linear-gradient(#747c8b, #a3aab7 70%, #c3c8d2);
+    box-shadow: inset 0 2px 3px rgba(16, 20, 29, 0.55), 0 1px 0 #fff;
+}
 :root[data-theme="alloy"] .player-bar .ctrl-btn {
-    color: #1c4f86;
-    background: var(--button);
-    box-shadow: 0 1px 3px rgba(5, 12, 22, 0.55), inset 0 1px 0 #fff;
+    width: 32px;
+    height: 32px;
+    border: 2px solid var(--line);
+    background: var(--face);
+    color: #10141d;
+    font-size: 0.875rem;
 }
-:root[data-theme="alloy"] .player-bar .ctrl-btn:hover { color: #0f3a69; filter: brightness(1.05); }
-:root[data-theme="alloy"] .player-bar .ctrl-btn:active { box-shadow: inset 0 2px 4px rgba(5, 12, 22, 0.5); }
-:root[data-theme="alloy"] .player-bar .ctrl-btn.active { background: linear-gradient(#0f1c2c, #20364f); color: var(--ice); }
-:root[data-theme="alloy"] .player-bar .np-song .fav-btn { background: none; box-shadow: none; color: #8fb0cf; }
-:root[data-theme="alloy"] .player-bar .np-song .fav-btn.active { background: none; color: #ff93aa; }
-:root[data-theme="alloy"] .player-bar .play-btn, :root[data-theme="alloy"] .player-bar .play-btn:hover { color: #14487e; background: radial-gradient(circle at 50% 22%, #fff, #d5dde7 48%, #9fb0c3); }
-:root[data-theme="alloy"] :is(.progress-track, .seek-slider) { height: 8px; border-radius: 4px; background-color: #14233a; box-shadow: inset 0 1px 2px #000, 0 1px 0 rgba(255, 255, 255, 0.8); }
-:root[data-theme="alloy"] .seek-slider::-webkit-slider-thumb { width: 26px; height: 14px; border-radius: 7px; background: var(--button); box-shadow: 0 1px 3px rgba(5, 12, 22, 0.7), inset 0 1px 0 #fff; }
-:root[data-theme="alloy"] .seek-slider::-moz-range-thumb { width: 26px; height: 14px; border: none; border-radius: 7px; background: #d5dde7; }
-:root[data-theme="alloy"] .player-bar .volume-slider { accent-color: #245c98; }
+:root[data-theme="alloy"] .player-bar .ctrl-btn:hover { background: #fff; color: #10141d; }
+:root[data-theme="alloy"] .player-bar .ctrl-btn:active { background: radial-gradient(circle at 50% 70%, #fff 20%, #c3c8d2); }
+:root[data-theme="alloy"] .player-bar .ctrl-btn.active { color: #1f46a5; background: var(--face); box-shadow: 0 0 0 2px #86a7f5; }
+:root[data-theme="alloy"] .player-bar .np-song .fav-btn, :root[data-theme="alloy"] .player-bar .np-song .fav-btn.active { border: none; background: none; box-shadow: none; color: #b9ccff; }
+:root[data-theme="alloy"] .player-bar .np-song .fav-btn.active { color: #fff; }
+:root[data-theme="alloy"] .player-bar .play-btn, :root[data-theme="alloy"] .player-bar .play-btn:hover { color: #2456c4; background: var(--face); filter: none; }
+:root[data-theme="alloy"] .player-bar:not(.plain) .play-btn { width: 38px; height: 38px; font-size: 1rem; }
+:root[data-theme="alloy"] .player-bar .play-btn .mi-pause { color: #10141d; }
+
+/* A line, not a groove; the thumb is an outlined pill */
+:root[data-theme="alloy"] :is(.progress-track, .seek-slider) { height: 5px; border-radius: 0; background-color: #aeb5c1; border: solid var(--line); border-width: 1px 0 1px; overflow: visible; }
+:root[data-theme="alloy"] .player-bar .progress-fill { background: linear-gradient(#9dbaf5 40%, #2f5ab8 40%); }
+:root[data-theme="alloy"] .seek-slider { background-image: linear-gradient(#9dbaf5 40%, #2f5ab8 40%); }
+:root[data-theme="alloy"] .seek-slider::-webkit-slider-thumb { width: 34px; height: 14px; border: 2px solid var(--line); border-radius: 7px; background: linear-gradient(#fff, #d3d7df); }
+:root[data-theme="alloy"] .seek-slider::-moz-range-thumb { width: 30px; height: 10px; border: 2px solid var(--line); border-radius: 7px; background: #eceef2; }
+:root[data-theme="alloy"] .player-bar .volume-slider { accent-color: #2f5ab8; }
 
 @media (min-width: 768px) {
-    :root[data-theme="alloy"] .player-bar { grid-template-columns: minmax(0, 1.4fr) minmax(0, 420px) minmax(0, 0.8fr); }
-    :root[data-theme="alloy"] .player-bar:not(.plain) .play-btn { width: 44px; height: 44px; }
-    :root[data-theme="alloy"] .player-bar .controls-left { margin-right: 84px; }
+    :root[data-theme="alloy"] .player-bar { grid-template: "song controls tools" 46px "song progress tools" 22px / minmax(0, 1.5fr) minmax(0, 400px) minmax(0, 0.8fr); }
+    :root[data-theme="alloy"] .mini-player.player-bar { grid-template-areas: "song controls volume" "song progress volume"; }
+    :root[data-theme="alloy"] .player-bar .controls-left { margin-right: 76px; }
+    :root[data-theme="alloy"] .player-bar .controls-right { gap: 8px; }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
-    :root[data-theme="alloy"] .player-bar { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; }
-    :root[data-theme="alloy"] .meter { width: 56px; }
+    :root[data-theme="alloy"] .player-bar { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto; }
+    :root[data-theme="alloy"] .meter { width: 60px; }
+    :root[data-theme="alloy"] .brand-name { display: none; }
+    :root[data-theme="alloy"] .brand .mi { display: block; color: #dfe6fa; }
+    :root[data-theme="alloy"] .brand { background: var(--titlebar); }
 }
 @media (max-width: 767px) {
-    :root[data-theme="alloy"] .mini-player .progress-track { height: 3px; left: 20px; background-color: transparent; box-shadow: none; }
-    :root[data-theme="alloy"] .mini-player .progress-row { left: 20px; right: 20px; }
-    :root[data-theme="alloy"] .mini-player .progress-fill { background: #245c98; }
-    :root[data-theme="alloy"] .mini-player .meter { width: 52px; height: 26px; }
-    :root[data-theme="alloy"] .mini-player .controls { gap: 6px; }
-    :root[data-theme="alloy"] .mini-player .ctrl-btn:not(.play-btn) { width: 38px; height: 38px; background: var(--button); color: #1c4f86; }
-    :root[data-theme="alloy"] .tabbar { background: linear-gradient(#a9b7c7, #c9d3df); border-top-color: #7f91a6; }
-    :root[data-theme="alloy"] .tab-item.active { font-weight: 700; }
+    :root[data-theme="alloy"] .bottom-bar .np-song { height: 74px; }
+    :root[data-theme="alloy"] .bottom-bar .np-song .ctrl-btn { height: 36px; }
+    :root[data-theme="alloy"] .meter { width: 72px; }
+    :root[data-theme="alloy"] .queue-header h3 { margin-left: -2px; }
+    :root[data-theme="alloy"] .bottom-bar :is(.controls-center) { height: 60px; border-radius: 30px; gap: 12px; padding: 0 12px; }
+    :root[data-theme="alloy"] .bottom-bar .ctrl-btn { width: 40px; height: 40px; }
+    :root[data-theme="alloy"] .bottom-bar.player-bar:not(.plain) .play-btn { width: 48px; height: 48px; font-size: 1.25rem; }
+    :root[data-theme="alloy"] .mini-player .song-info { grid-template: "time artist meter" 22px "title title title" 22px / auto minmax(0, 1fr) auto; padding: 0 10px; background-size: 3px 3px, auto, auto; }
+    :root[data-theme="alloy"] .mini-player .readout-time { font-size: 16px; }
+    :root[data-theme="alloy"] .mini-player .title { line-height: 20px; }
+    :root[data-theme="alloy"] .mini-player .meter { width: 52px; height: 15px; }
+    :root[data-theme="alloy"] .mini-player .progress-track { height: 3px; border: none; background-color: transparent; }
+    :root[data-theme="alloy"] .mini-player .progress-row { left: 12px; right: 12px; }
+    :root[data-theme="alloy"] .mini-player .controls { height: 46px; padding: 0 8px; }
+    :root[data-theme="alloy"] .mini-player .ctrl-btn:not(.play-btn) { width: 34px; height: 34px; background: var(--face); color: #10141d; font-size: 0.9375rem; }
+    :root[data-theme="alloy"] .tabbar { background: linear-gradient(#f7f8fa, #c3c8d2); border-top: 1px solid var(--line); }
+    :root[data-theme="alloy"] .tab-item.active { font-weight: 700; color: #1f46a5; }
 }
