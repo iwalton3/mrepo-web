@@ -20,6 +20,7 @@ import json
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 import uuid as uuid_mod
 from pathlib import Path
@@ -569,6 +570,131 @@ class HiddenRowsContractTest(unittest.TestCase):
         self.assertEqual(self._stored(), before)
         self.conn.execute("INSERT INTO songs (uuid, file, title) VALUES (?, 'f', 't')", (self.songs[0],))
         self.assertEqual(self._seen(), ([0, 1, 2, 3, 4], 2))
+
+
+class QueueReplaceContractTest(unittest.TestCase):
+    """queue_add(replace=True) swaps the whole queue in one transaction, or changes nothing."""
+
+    setUp = SyncContractTest.setUp
+    tearDown = SyncContractTest.tearDown
+    _push_and_commit = SyncContractTest._push_and_commit
+    _queue_uuids = SyncContractTest._queue_uuids
+    _playback_row = SyncContractTest._playback_row
+
+    def _seed(self, index=1):
+        queue_mod.queue_add(self.songs[:3], details=DETAILS)
+        queue_mod.queue_set_index(index, 'dev-a', 5, details=DETAILS)
+
+    def test_replace_keeps_the_device(self):
+        self._seed()
+        r = queue_mod.queue_add(self.songs[3:5] + self.songs[3:4], replace=True, details=DETAILS)
+        want = [self.songs[3], self.songs[4], self.songs[3]]
+        self.assertEqual(self._queue_uuids(), want)
+        row = self._playback_row()
+        self.assertEqual((row['queue_index'], row['active_device_id'], row['active_device_seq']),
+                         (0, 'dev-a', 5))
+        self.assertEqual((r['added'], r['queueLength']), (3, 3))
+        # The answer is what queue_list says, so the client need not ask again
+        self.assertEqual([i['uuid'] for i in r['items']], want)
+        listed = queue_mod.queue_list(details=DETAILS)
+        self.assertEqual({k: r[k] for k in listed}, listed)
+
+    def test_nothing_to_add_changes_nothing(self):
+        self._seed()
+        created = playlists_mod.playlists_create('empty', details=DETAILS)
+        for name, add in {
+            'unknown': lambda **k: queue_mod.queue_add(['gone', 'zz'], details=DETAILS, **k),
+            'none': lambda **k: queue_mod.queue_add([], details=DETAILS, **k),
+            'path': lambda **k: queue_mod.queue_add_by_path('/nowhere', details=DETAILS, **k),
+            'filter': lambda **k: queue_mod.queue_add_by_filter(artist='nobody', details=DETAILS, **k),
+            'playlist': lambda **k: queue_mod.queue_add_by_playlist(created['id'], details=DETAILS, **k),
+        }.items():
+            for replace in (False, True):
+                with self.subTest(name, replace=replace):
+                    r = add(replace=True) if replace else add()
+                    self.assertEqual((r['added'], r['queueLength']), (0, 3))
+                    self.assertEqual(self._queue_uuids(), self.songs[:3])
+                    self.assertEqual(self._playback_row()['queue_index'], 1)
+
+    def test_unknown_songs_are_left_out(self):
+        self._seed()
+        r = queue_mod.queue_add(['gone', self.songs[4]], 1, details=DETAILS)
+        self.assertEqual(r['added'], 1)
+        self.assertEqual(self._queue_uuids(),
+                         [self.songs[0], self.songs[4], self.songs[1], self.songs[2]])
+
+    def test_wrappers_replace(self):
+        self._seed()
+        created = playlists_mod.playlists_create('two', details=DETAILS)
+        playlists_mod.playlists_add_songs(created['id'], self.songs[4:6], details=DETAILS)
+        queue_mod.queue_add_by_playlist(created['id'], replace=True, details=DETAILS)
+        self.assertEqual(self._queue_uuids(), self.songs[4:6])
+        queue_mod.queue_add_by_path('/music', replace=True, details=DETAILS)
+        self.assertEqual(self._queue_uuids(), self.songs)
+        self.conn.execute("UPDATE songs SET artist = 'X' WHERE uuid = ?", (self.songs[2],))
+        queue_mod.queue_add_by_filter(artist='X', replace=True, details=DETAILS)
+        self.assertEqual(self._queue_uuids(), [self.songs[2]])
+
+    def test_replace_takes_no_position(self):
+        with self.assertRaises(ValueError):
+            queue_mod.queue_add(self.songs[:1], 1, replace=True, details=DETAILS)
+
+    def test_insert_keeps_the_current_song(self):
+        for at, want in ((0, 3), (1, 3), (2, 1), (None, 1), (9, 1)):
+            with self.subTest(position=at):
+                queue_mod.queue_clear(details=DETAILS)
+                self._playback_row() and self.conn.execute("DELETE FROM device_queue_seqs")
+                self._seed(1)
+                r = queue_mod.queue_add(self.songs[3:5], at, details=DETAILS)
+                self.assertEqual(self._playback_row()['queue_index'], want)
+                self.assertEqual(self._queue_uuids()[want], self.songs[1])
+                self.assertEqual(r['queueIndex'], want)
+
+    def test_insert_into_an_empty_queue(self):
+        queue_mod.queue_clear(details=DETAILS)
+        queue_mod.queue_add(self.songs[:2], 0, details=DETAILS)
+        self.assertEqual(self._playback_row()['queue_index'], 0)
+
+    def test_sync_replace(self):
+        self._seed()
+        result, _ = self._push_and_commit([
+            ('queue.remove', {'positions': [0], 'items': [{'position': 0, 'uuid': self.songs[0]}]}),
+            ('queue.replace', {'songUuids': self.songs[3:5]}),
+        ])
+        self.assertEqual(result['executed'], 2)
+        self.assertEqual(self._queue_uuids(), self.songs[3:5])
+        self.assertEqual(self._playback_row()['queue_index'], 0)
+
+    def test_two_replaces_at_once(self):
+        # Each thread has its own connection to the one file, as two browser tabs do
+        self.conn.execute('PRAGMA journal_mode=WAL')
+        local = threading.local()
+        lists = [self.songs[:3], self.songs[3:]]
+        wrong = []
+
+        def run(mine):
+            local.conn = _make_conn(self.db_path)
+            for _ in range(100):
+                start.wait()
+                r = queue_mod.queue_add(mine, replace=True, details=DETAILS)
+                if [i['uuid'] for i in r['items']] != mine or r['queueIndex'] != 0:
+                    wrong.append(('answer', r))
+                end.wait()
+            local.conn.close()
+
+        def check():
+            if self._queue_uuids() not in lists:
+                wrong.append(('queue', self._queue_uuids()))
+
+        start, end = threading.Barrier(2, timeout=30), threading.Barrier(2, action=check, timeout=30)
+        queue_mod.get_db = lambda: local.conn
+        threads = [threading.Thread(target=run, args=(m,)) for m in lists]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertFalse(start.broken or end.broken, 'a thread died')
+        self.assertEqual(wrong, [])
 
 
 class QueueReorderDragContractTest(unittest.TestCase):

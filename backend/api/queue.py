@@ -53,14 +53,21 @@ def _close_gaps(cur, user_id):
     cur.execute("UPDATE user_playback_state SET queue_index = ? WHERE user_id = ?", (index, user_id))
 
 
-@api_method('queue_list', require='user')
-def queue_list(cursor=None, limit=None, details=None):
-    """Get the current user's queue."""
-    # Note: cursor/limit ignored - queue is returned in full
-    conn = get_db()
-    cur = conn.cursor()
-    user_id = details['user_id']
+def _reset_index(cur, user_id):
+    # Never INSERT OR REPLACE on user_playback_state: it deletes and re-inserts the row, resetting
+    # every column not in the list (active_device_id/seq), and the next focus refresh then takes
+    # another device for the active one and jumps position.
+    cur.execute("""
+        INSERT INTO user_playback_state (user_id, queue_index, updated_at)
+        VALUES (?, 0, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            queue_index = 0,
+            updated_at = excluded.updated_at
+    """, (user_id, datetime.utcnow()))
 
+
+def _queue_state(cur, user_id):
+    """The queue and its playback state, as queue_list and every add answer it."""
     cur.execute("""
         SELECT s.uuid, s.type, s.category, s.genre, s.artist, s.album, s.title,
                s.file, s.album_artist, s.track_number, s.disc_number, s.year,
@@ -71,26 +78,21 @@ def queue_list(cursor=None, limit=None, details=None):
         WHERE q.user_id = ?
         ORDER BY q.position
     """, (user_id,))
-
     items = rows_to_list(cur.fetchall())
     for i, item in enumerate(items):
         item['position'] = i
 
-    # Get playback state
     cur.execute("""
         SELECT play_mode, sca_enabled, volume, active_device_id, active_device_seq
         FROM user_playback_state WHERE user_id = ?
     """, (user_id,))
     state = cur.fetchone()
 
-    active_device_id = state['active_device_id'] if state else None
-    active_device_seq = state['active_device_seq'] if state else 0
-
     return {
         'items': items,
         'queueIndex': _visible_index(cur, user_id),
-        'activeDeviceId': active_device_id,
-        'activeDeviceSeq': active_device_seq,
+        'activeDeviceId': state['active_device_id'] if state else None,
+        'activeDeviceSeq': state['active_device_seq'] if state else 0,
         'playMode': state['play_mode'] if state else 'sequential',
         'scaEnabled': bool(state['sca_enabled']) if state else False,
         'volume': state['volume'] if state else 1.0,
@@ -99,60 +101,84 @@ def queue_list(cursor=None, limit=None, details=None):
     }
 
 
+@api_method('queue_list', require='user')
+def queue_list(cursor=None, limit=None, details=None):
+    """Get the current user's queue."""
+    # Note: cursor/limit ignored - queue is returned in full
+    return _queue_state(get_db().cursor(), details['user_id'])
+
+
+def _known_songs(cur, uuids):
+    """The uuids that are in the library, in order, duplicates included."""
+    known = set()
+    wanted = list(set(uuids))
+    for i in range(0, len(wanted), 500):
+        chunk = wanted[i:i + 500]
+        cur.execute(f"SELECT uuid FROM songs WHERE uuid IN ({','.join('?' * len(chunk))})", chunk)
+        known.update(row['uuid'] for row in cur.fetchall())
+    return [uuid for uuid in uuids if uuid in known]
+
+
 @api_method('queue_add', require='user')
-def queue_add(song_uuids, position=None, details=None, _conn=None):
-    """Add songs to the queue."""
+def queue_add(song_uuids, position=None, replace=False, details=None, _conn=None):
+    """Add songs to the queue: at the end, at `position`, or in place of the whole queue.
+
+    With no known song among them nothing changes, also with `replace`.
+    Answers {added, queueLength} and, outside a sync batch, what queue_list answers.
+    """
+    if replace and position is not None:
+        raise ValueError('replace takes no position')
     own_conn = _conn is None
     conn = _conn if _conn else get_db()
     cur = conn.cursor()
     user_id = details['user_id']
 
-    if not song_uuids:
-        return {'success': True, 'added': 0}
-
     try:
         # Use BEGIN IMMEDIATE to acquire write lock for atomic position calculation
         if own_conn:
             cur.execute("BEGIN IMMEDIATE")
-        _close_gaps(cur, user_id)
 
-        # Get current max position
-        cur.execute("SELECT MAX(position) FROM user_queue WHERE user_id = ?", (user_id,))
-        result = cur.fetchone()
-        max_pos = result[0] if result[0] is not None else -1
+        uuids = _known_songs(cur, song_uuids or [])
+        if uuids:
+            if replace:
+                cur.execute("DELETE FROM user_queue WHERE user_id = ?", (user_id,))
+                _reset_index(cur, user_id)
+            else:
+                _close_gaps(cur, user_id)
+            cur.execute("SELECT COUNT(*) FROM user_queue WHERE user_id = ?", (user_id,))
+            length = cur.fetchone()[0]
+            insert_pos = length if position is None else max(0, min(int(position), length))
 
-        if position is None:
-            # Append to end
-            insert_pos = max_pos + 1
-        else:
-            # Insert at position, shift existing. By way of negative positions: SQLite checks the
-            # unique (user_id, position) row by row, and a direct shift runs into the next row
-            insert_pos = max(0, min(int(position), max_pos + 1))
+            if insert_pos < length:
+                # Shift by way of negative positions: SQLite checks the unique (user_id, position)
+                # row by row, and a direct shift runs into the next row
+                cur.execute("""
+                    UPDATE user_queue SET position = -(position + ?) - 1
+                    WHERE user_id = ? AND position >= ?
+                """, (len(uuids), user_id, insert_pos))
+                cur.execute("""
+                    UPDATE user_queue SET position = -position - 1
+                    WHERE user_id = ? AND position < 0
+                """, (user_id,))
+                # The song that is playing stays the current one
+                cur.execute("""
+                    UPDATE user_playback_state SET queue_index = queue_index + ?, updated_at = ?
+                    WHERE user_id = ? AND queue_index >= ?
+                """, (len(uuids), datetime.utcnow(), user_id, insert_pos))
+
+            cur.executemany("INSERT INTO user_queue (user_id, song_uuid, position) VALUES (?, ?, ?)",
+                            [(user_id, uuid, insert_pos + i) for i, uuid in enumerate(uuids)])
+
+        if not own_conn:
             cur.execute("""
-                UPDATE user_queue SET position = -(position + ?) - 1
-                WHERE user_id = ? AND position >= ?
-            """, (len(song_uuids), user_id, insert_pos))
-            cur.execute("""
-                UPDATE user_queue SET position = -position - 1
-                WHERE user_id = ? AND position < 0
+                SELECT COUNT(*) FROM user_queue q JOIN songs s ON s.uuid = q.song_uuid WHERE q.user_id = ?
             """, (user_id,))
+            return {'added': len(uuids), 'queueLength': cur.fetchone()[0]}
 
-        added = 0
-        for uuid in song_uuids:
-            cur.execute("""
-                INSERT INTO user_queue (user_id, song_uuid, position)
-                VALUES (?, ?, ?)
-            """, (user_id, uuid, insert_pos))
-            insert_pos += 1
-            added += 1
-
-        # Get final queue length
-        cur.execute("SELECT COUNT(*) FROM user_queue WHERE user_id = ?", (user_id,))
-        queue_length = cur.fetchone()[0]
-
-        if own_conn:
-            cur.execute("COMMIT")
-        return {'added': added, 'queueLength': queue_length}
+        # Read before the commit: with two replaces at once each caller gets its own queue
+        state = _queue_state(cur, user_id)
+        cur.execute("COMMIT")
+        return {**state, 'added': len(uuids), 'queueLength': len(state['items'])}
     except Exception as e:
         if own_conn:
             try:
@@ -163,7 +189,7 @@ def queue_add(song_uuids, position=None, details=None, _conn=None):
 
 
 @api_method('queue_add_by_path', require='user')
-def queue_add_by_path(path, position=None, limit=1000, details=None):
+def queue_add_by_path(path, position=None, limit=1000, replace=False, details=None):
     """Add songs by file path to the queue."""
     conn = get_db()
     cur = conn.cursor()
@@ -176,15 +202,12 @@ def queue_add_by_path(path, position=None, limit=1000, details=None):
 
     uuids = [row['uuid'] for row in cur.fetchall()]
 
-    if not uuids:
-        return {'added': 0, 'queueLength': 0}
-
-    return queue_add(uuids, position=position, details=details)
+    return queue_add(uuids, position=position, replace=replace, details=details)
 
 
 @api_method('queue_add_by_filter', require='user')
 def queue_add_by_filter(category=None, genre=None, artist=None, album=None,
-                        position=None, limit=1000, details=None):
+                        position=None, limit=1000, replace=False, details=None):
     """Add songs matching filters to the queue."""
     conn = get_db()
     cur = conn.cursor()
@@ -216,14 +239,11 @@ def queue_add_by_filter(category=None, genre=None, artist=None, album=None,
 
     uuids = [row['uuid'] for row in cur.fetchall()]
 
-    if not uuids:
-        return {'added': 0, 'queueLength': 0}
-
-    return queue_add(uuids, position=position, details=details)
+    return queue_add(uuids, position=position, replace=replace, details=details)
 
 
 @api_method('queue_add_by_playlist', require='user')
-def queue_add_by_playlist(playlist_id, position=None, shuffle=False, details=None):
+def queue_add_by_playlist(playlist_id, position=None, shuffle=False, replace=False, details=None):
     """Add songs from a playlist to the queue."""
     conn = get_db()
     cur = conn.cursor()
@@ -252,10 +272,7 @@ def queue_add_by_playlist(playlist_id, position=None, shuffle=False, details=Non
 
     uuids = [row['song_uuid'] for row in cur.fetchall()]
 
-    if not uuids:
-        return {'success': True, 'added': 0}
-
-    return queue_add(uuids, position=position, details=details)
+    return queue_add(uuids, position=position, replace=replace, details=details)
 
 
 @api_method('queue_remove', require='user')
@@ -347,18 +364,7 @@ def queue_clear(details=None, _conn=None):
 
         cur.execute("DELETE FROM user_queue WHERE user_id = ?", (user_id,))
 
-        # Reset queue index. NOTE: never use INSERT OR REPLACE on
-        # user_playback_state — it deletes and re-inserts the row, silently
-        # resetting every column not in the column list (active_device_id/seq).
-        # Changing the queue index must not wipe the active device, or the next
-        # focus refresh misdetects the active device and jumps position.
-        cur.execute("""
-            INSERT INTO user_playback_state (user_id, queue_index, updated_at)
-            VALUES (?, 0, ?)
-            ON CONFLICT(user_id) DO UPDATE SET
-                queue_index = 0,
-                updated_at = excluded.updated_at
-        """, (user_id, datetime.utcnow()))
+        _reset_index(cur, user_id)
 
         if own_conn:
             cur.execute("COMMIT")

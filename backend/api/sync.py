@@ -403,6 +403,10 @@ def _execute_sync_op(op_type, payload, details, _conn=None):
             _get_param(p, 'songUuids', 'song_uuids', default=[]),
             _get_param(p, 'position'),
             details=details, _conn=_conn),
+        # Its own name, not a key inside queue.add: an older server would ignore the key and append
+        'queue.replace': lambda p: queue.queue_add(
+            _get_param(p, 'songUuids', 'song_uuids', default=[]),
+            replace=True, details=details, _conn=_conn),
         'queue.remove': lambda p: _sync_queue_remove(p, details, _conn),
         'queue.clear': lambda p: queue.queue_clear(details=details, _conn=_conn),
         'queue.setIndex': lambda p: queue.queue_set_index(
