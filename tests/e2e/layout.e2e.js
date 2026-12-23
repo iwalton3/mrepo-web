@@ -336,5 +336,23 @@ const centerOf = (sel) => test.page.evaluate((s) => {
         await test.assertEqual(bars, 1, 'one player on screen');
     });
 
+    await test.test('search cards: the buttons can be reached by keyboard', async () => {
+        await test.page.setViewport({ width: 1280, height: 800 });
+        await test.goto('/search/');
+        await test.page.mouse.move(1, 1);
+        const artist = await test.page.evaluate(async () =>
+            (await (await import('/api/music-api.js')).songs.list({ limit: 50 })).items.find((s) => s.artist).artist);
+        await test.page.type('.search-box input', artist);
+        await test.page.waitForSelector('.artist-card .action-btn', { timeout: 5000 });
+        const seen = await test.page.evaluate(async () => {
+            const button = document.querySelector('.artist-card .action-btn');
+            const hidden = getComputedStyle(button.parentElement).opacity;
+            button.focus();
+            await new Promise((r) => setTimeout(r, 400));
+            return [hidden, document.activeElement === button, getComputedStyle(button.parentElement).opacity];
+        });
+        await test.assertEqual(seen.join(), '0,true,1', 'hidden at rest, focusable, shown with the focus');
+    });
+
     await test.teardown();
 })();

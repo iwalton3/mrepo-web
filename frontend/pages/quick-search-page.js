@@ -1458,7 +1458,8 @@ export class QuickSearchPage extends Component {
         }
 
         .artist-card:hover .card-actions,
-        .album-card:hover .card-actions {
+        .album-card:hover .card-actions,
+        .card-actions:focus-within {
             opacity: 1;
         }
 
@@ -1692,9 +1693,10 @@ export class QuickSearchPage extends Component {
 
         /* Out of the flow until wanted, so a hidden pair of buttons does not truncate the name */
         @media (min-width: 768px) {
-            .artist-card:not(:hover) .card-actions,
-            .album-card:not(:hover) .card-actions {
-                display: none;
+            .artist-card:not(:hover) .card-actions:not(:focus-within),
+            .album-card:not(:hover) .card-actions:not(:focus-within) {
+                position: absolute;
+                pointer-events: none;
             }
         }
 
