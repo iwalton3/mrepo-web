@@ -5895,6 +5895,7 @@ class AudioController {
                     el.addEventListener('ended', done);
                     el.addEventListener('pause', done);
                 });
+                if (!el.paused && !el.ended) return;  // the new song is late, and this one goes on for it
             }
 
             // Try offline audio first

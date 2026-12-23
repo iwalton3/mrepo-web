@@ -658,6 +658,17 @@ const cases = {
         }
         is(wrong, [], 'not silent');
     },
+    'L3 the next song is late, and Play Next is pressed: the old one goes on': async () => {
+        mode[B.uuid] = 'slow9000';
+        await go([A, B, C]);
+        end(2);
+        await wait(3500);
+        await player.playNext(D);
+        const stop = gap();
+        await wait(4000);
+        const longest = stop();
+        if (longest > 150) throw new Error(`nothing played for ${longest} ms`);
+    },
 };
 
 async function run(browser, user, songs, steps) {
