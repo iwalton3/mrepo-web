@@ -1,0 +1,43 @@
+--- a/xmp-stream.js
++++ b/xmp-stream.js
+@@ -1,3 +1,6 @@
++// Copied from mod-viz (web/site/xmp-stream.js). Changes: it is imported by sw.js, so sw.js owns
++// install/activate and sets XMP_BASE; the wasm comes from the offline cache when it is there;
++// it answers a ping, so the page knows the worker in charge has it.
+ // A tracker module as a WAV file that libxmp renders while it is read, for an <audio>
+ // element: xmp.wav?src=<module URL>&t=<start ms>&tempo=<%>&volume=<%>&tail=<ms of silence
+ // after the song>. Nothing here is
+@@ -15,12 +18,13 @@
+ // A page that already has the module can post {module: src, bytes} first, with a port for
+ // the reply, to save the download; the service worker may have restarted since the reply,
+ // and then downloads it anyway. With &stamp, the audio carries its own position (stamp.js).
+-importScripts("xmp.js", "stamp.js");
++importScripts(XMP_BASE + "xmp.js", XMP_BASE + "stamp.js");
+ 
+ const RATE = 44100, CHUNK = 8192;  // samples per read, about 0.2 s
+ 
+ let wasm = null;
+-const getWasm = () => wasm ??= fetch("modviz.wasm").then(r => r.arrayBuffer())
++const getWasm = () => wasm ??= caches.match(new URL(XMP_BASE + "modviz.wasm", location).href)
++  .then(hit => hit || fetch(XMP_BASE + "modviz.wasm")).then(r => r.arrayBuffer())
+   .then(b => WebAssembly.compile(b)).catch(e => { wasm = null; throw e; });
+ 
+ let cached = null;  // {src, bytes}: seeks and tempo changes ask for the same module again
+@@ -92,9 +96,6 @@
+ 
+ // ---- service worker
+ 
+-self.addEventListener("install", () => self.skipWaiting());
+-self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+-
+ self.addEventListener("fetch", e => {
+   const url = new URL(e.request.url);
+   if (!url.pathname.endsWith("/xmp.wav")) return;
+@@ -149,6 +150,7 @@
+ }
+ 
+ self.addEventListener("message", e => {
++  if (e.data?.xmp === "ping") return void e.ports[0]?.postMessage("pong");
+   if (!e.data?.module) return;
+   cached = { src: new URL(e.data.module, location).href, bytes: e.data.bytes };
+   e.ports[0]?.postMessage(true);  // messages and fetches aren't ordered: the page waits for this

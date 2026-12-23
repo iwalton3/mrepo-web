@@ -1,0 +1,39 @@
+mod-viz: time frames without mixing them, for web/src/modviz.c mv_count (the exact
+length xmp-stream.js sends as Content-Length). Applied in src/; kept here as a record,
+like the Debian patch beside it.
+
+--- a/src/mixer.h
++++ b/src/mixer.h
+@@ -78,6 +78,7 @@
+ void    libxmp_mixer_setpan	(struct context_data *, int, int);
+ int	libxmp_mixer_numvoices	(struct context_data *, int);
+ void	libxmp_mixer_softmixer	(struct context_data *);
++void	libxmp_mixer_prepare	(struct context_data *);
+ void	libxmp_mixer_reset	(struct context_data *);
+ void	libxmp_mixer_setpatch	(struct context_data *, int, int, int);
+ void	libxmp_mixer_queuepatch	(struct context_data *, int, int);
+--- a/src/player.c
++++ b/src/player.c
+@@ -2019,6 +2019,9 @@
+ 	}
+ }
+ 
++/* mod-viz: when set, frames are timed but not mixed (see web/src/modviz.c mv_count). */
++int libxmp_count_only = 0;
++
+ int xmp_play_frame(xmp_context opaque)
+ {
+ 	struct context_data *ctx = (struct context_data *)opaque;
+@@ -2129,7 +2132,11 @@
+ 	p->frame_time = m->time_factor * m->rrate / p->bpm;
+ 	p->current_time += p->frame_time;
+ 
+-	libxmp_mixer_softmixer(ctx);
++	if (libxmp_count_only) {
++		libxmp_mixer_prepare(ctx);	/* sets the frame's size */
++	} else {
++		libxmp_mixer_softmixer(ctx);
++	}
+ 
+ 	return 0;
+ }
