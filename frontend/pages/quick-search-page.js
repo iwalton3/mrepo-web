@@ -946,7 +946,7 @@ export class QuickSearchPage extends Component {
                                 <div class="section-items artists-grid">
                                     ${each(results.artists.slice(0, this.state.artistsLimit), artist => html`
                                         <div class="artist-card" on-click="${() => this.handleArtistClick(artist)}">
-                                            <div class="tile"><i class="mi mi-user"></i></div>
+                                            <div class="tile hued"><i class="mi mi-user"></i></div>
                                             <div class="artist-info">
                                                 <div class="artist-name">${artist.name}</div>
                                                 <div class="artist-count">${artist.song_count} ${artist.song_count === 1 ? 'song' : 'songs'}</div>
@@ -975,7 +975,7 @@ export class QuickSearchPage extends Component {
                                 <div class="section-items albums-grid">
                                     ${each(results.albums.slice(0, this.state.albumsLimit), album => html`
                                         <div class="album-card" on-click="${() => this.handleAlbumClick(album)}">
-                                            <div class="tile"><i class="mi mi-disc"></i></div>
+                                            <div class="tile hued"><i class="mi mi-disc"></i></div>
                                             <div class="album-info">
                                                 <div class="album-name">${album.name}</div>
                                                 <div class="album-artist">${album.artist || 'Unknown Artist'} • ${album.song_count} ${album.song_count === 1 ? 'song' : 'songs'}</div>
@@ -1039,7 +1039,7 @@ export class QuickSearchPage extends Component {
                                 <div class="section-items folders-list">
                                     ${each(results.folders.slice(0, this.state.foldersLimit), folder => html`
                                         <div class="folder-item" on-click="${() => this.handleFolderClick(folder)}">
-                                            <div class="tile"><i class="mi mi-folder"></i></div>
+                                            <div class="tile hued"><i class="mi mi-folder"></i></div>
                                             <div class="folder-info">
                                                 <div class="folder-name">${folder.name}</div>
                                                 <div class="folder-path">${folder.path}</div>
@@ -1326,12 +1326,13 @@ export class QuickSearchPage extends Component {
         }
 
         .back-to-quick {
+            min-height: 36px;
+            padding: 0 0.5rem;
             background: none;
             border: none;
-            color: var(--primary-400, #42a5f5);
+            color: var(--primary-400);
             cursor: pointer;
             font-size: 0.875rem;
-            padding: 0.25rem 0.5rem;
         }
 
         .back-to-quick:hover {
@@ -1694,6 +1695,12 @@ export class QuickSearchPage extends Component {
             .artist-card:not(:hover) .card-actions,
             .album-card:not(:hover) .card-actions {
                 display: none;
+            }
+        }
+
+        @media (max-width: 767px) {
+            .example-btn {
+                min-height: 36px;
             }
         }
     `

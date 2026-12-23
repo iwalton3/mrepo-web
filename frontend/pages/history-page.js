@@ -568,7 +568,7 @@ export class HistoryPage extends Component {
 
                         <!-- Batch Actions -->
                         <div class="batch-actions">
-                            <div class="batch-dropdown">
+                            <div class="batch-dropdown" on-click-outside="closeQueueMenu">
                                 <cl-button severity="secondary" on-click="toggleQueueMenu"
                                            disabled="${batchInProgress}">
                                     Add to Queue

@@ -908,7 +908,7 @@ export class VisualizerPage extends Component {
                 `)}
 
                 <!-- Bottom toolbar -->
-                <div class="toolbar">
+                <div class="toolbar player-bar">
                     <div class="toolbar-left">
                         <!-- Mode selector dropdown -->
                         <div class="mode-dropdown">
@@ -1267,7 +1267,7 @@ export class VisualizerPage extends Component {
             align-items: center;
             justify-content: space-between;
             padding: 0.75rem 1rem;
-            background: rgba(0, 0, 0, 0.9);
+            background: #000;
             border-top: 1px solid #333;
             gap: 1rem;
             min-height: 60px;
@@ -1334,12 +1334,12 @@ export class VisualizerPage extends Component {
         .ctrl-btn.play-btn {
             width: 44px;
             height: 44px;
-            background: var(--text-primary);
+            background: linear-gradient(135deg, var(--pa1), var(--pa2));
             color: var(--shell-bg);
         }
 
         .ctrl-btn.play-btn:hover {
-            background: #fff;
+            filter: brightness(1.1);
         }
 
         .preset-name {

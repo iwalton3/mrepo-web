@@ -66,6 +66,15 @@
     --input-border: var(--surface-300);
     --input-text: var(--text-primary);
 
+    /* Hues for icons and the player. Each destination keeps its own everywhere it appears. */
+    --c-blue: #62a9f7;
+    --c-teal: #4ecdc0;
+    --c-green: #62cf8b;
+    --c-amber: #f0b64f;
+    --c-orange: #f5915e;
+    --c-pink: #f2708a;
+    --c-violet: #ae93f5;
+
     --radius-sm: 6px;
     --radius: 10px;
     --radius-lg: 14px;
@@ -86,6 +95,9 @@ body {
 }
 
 button, input, select, textarea { font-family: inherit; }
+
+/* Chrome picks a white slider track against a dark accent, a dark one against a light accent */
+input[type="range"] { accent-color: var(--primary-400); }
 
 :focus-visible {
     outline: 2px solid var(--primary-400);
@@ -192,6 +204,47 @@ button, input, select, textarea { font-family: inherit; }
     color: var(--text-secondary);
 }
 
+/* Coloured icons: put .hued on the container. Three classes, to outrank page rules. */
+:root .hued .mi-disc, :root .hued .mi-info { color: var(--c-blue); }
+:root .hued .mi-search, :root .hued .mi-user, :root .hued .mi-play { color: var(--c-teal); }
+:root .hued .mi-library, :root .hued .mi-folder, :root .hued .mi-grid { color: var(--c-amber); }
+:root .hued .mi-playlist, :root .hued .mi-list-plus, :root .hued .mi-note { color: var(--c-violet); }
+:root .hued .mi-radio, :root .hued .mi-plus, :root .hued .mi-download { color: var(--c-green); }
+:root .hued .mi-history, :root .hued .mi-eq, :root .hued .mi-tag { color: var(--c-orange); }
+:root .hued .mi-wave, :root .hued .mi-heart, :root .hued .mi-heart-fill, :root .hued .mi-sparkle { color: var(--c-pink); }
+
+/* Anything with a transport. The pair colours its play button, progress and backdrop, and says
+   what is feeding the player: the queue, a radio, or the temporary queue. */
+.player-bar {
+    --pa1: var(--c-teal);
+    --pa2: var(--c-blue);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--pa1) 13%, var(--bar-bg)), var(--bar-bg) 55%);
+}
+.player-bar.radio { --pa1: var(--c-green); --pa2: #c3dd66; }
+.player-bar.temp { --pa1: var(--c-amber); --pa2: var(--c-orange); }
+.player-bar.plain { background: none; }
+
+/* A full-width row at the end of a wrapping toolbar: download progress, offline state */
+.status-line {
+    order: 99;
+    flex: 1 0 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    min-height: 40px;
+}
+.status-line .cl-button { padding: 8px 12px; }
+.status-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.875rem;
+    color: var(--success-500);
+}
+
 /* ---- Shared page furniture ---- */
 /* No margin here: a page's own h1 rule sets it */
 .page-title {
@@ -273,6 +326,12 @@ button, input, select, textarea { font-family: inherit; }
         transition-duration: 0.01ms !important;
     }
     .mi-spin { animation-duration: 1.5s !important; }
+}
+
+/* Room to breathe and to hit, on phones */
+@media (max-width: 767px) {
+    :root .cl-dialog { width: calc(100vw - 2rem); max-width: 28rem; }
+    :root .cl-dialog .close-btn { width: 40px; height: 40px; margin: -6px -8px -6px 0; }
 }
 
 /* iOS zooms the page when a focused field is under 16px */

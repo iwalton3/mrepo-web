@@ -100,7 +100,7 @@ export class MiniPlayer extends Component {
         }
 
         return html`
-            <div class="mini-player">
+            <div class="mini-player player-bar ${scaEnabled ? 'radio' : (this.stores.player.tempQueueMode ? 'temp' : '')}">
                 <button class="song-info" on-click="openNowPlaying" title="Open Now Playing">
                     <span class="song-text">
                         <span class="title">${song.title}</span>
@@ -168,11 +168,11 @@ export class MiniPlayer extends Component {
             column-gap: 1.5rem;
             align-items: center;
             padding: 0.5rem 1rem;
-            background: var(--bar-bg);
             border-top: 1px solid var(--border-color);
         }
 
         .mini-player.empty {
+            background: var(--bar-bg);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -262,12 +262,12 @@ export class MiniPlayer extends Component {
         .play-btn:hover {
             width: 40px;
             height: 40px;
-            background: var(--text-primary);
+            background: linear-gradient(135deg, var(--pa1), var(--pa2));
             color: var(--shell-bg);
         }
 
         .play-btn:hover {
-            background: #fff;
+            filter: brightness(1.1);
         }
 
         .progress-row {
@@ -309,11 +309,7 @@ export class MiniPlayer extends Component {
 
         .progress-fill {
             height: 100%;
-            background: var(--text-secondary);
-        }
-
-        .seekable:hover .progress-fill {
-            background: var(--primary-400);
+            background: linear-gradient(90deg, var(--pa1), var(--pa2));
         }
 
         .volume-section {
@@ -355,9 +351,12 @@ export class MiniPlayer extends Component {
                 gap: 0;
             }
 
-            .ctrl-btn,
-            .play-btn,
-            .play-btn:hover {
+            .play-btn {
+                width: 40px;
+                height: 40px;
+            }
+
+            .ctrl-btn:not(.play-btn) {
                 width: 44px;
                 height: 44px;
                 background: none;
@@ -384,9 +383,6 @@ export class MiniPlayer extends Component {
                 background: transparent;
             }
 
-            .progress-fill {
-                background: var(--primary-400);
-            }
         }
 
         @media (min-width: 768px) and (max-width: 1023px) {

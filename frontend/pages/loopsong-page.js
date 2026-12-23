@@ -1521,7 +1521,7 @@ export class LoopsongPage extends Component {
 
         return html`
             <div class="loop-page">
-                <div class="loop-container">
+                <div class="loop-container player-bar plain">
                     <div class="loop-badge">${analyzing ? 'Analyzing...' : 'Loop Mode'}</div>
 
                     <div class="song-info">
@@ -1678,7 +1678,7 @@ export class LoopsongPage extends Component {
             width: 72px;
             height: 72px;
             border-radius: 50%;
-            background: var(--text-primary);
+            background: linear-gradient(135deg, var(--pa1), var(--pa2));
             border: none;
             color: var(--shell-bg);
             font-size: 1.75rem;
@@ -1691,7 +1691,7 @@ export class LoopsongPage extends Component {
         }
 
         .play-btn:hover {
-            background: #fff;
+            filter: brightness(1.1);
         }
 
         /* Loading state */
@@ -1719,7 +1719,7 @@ export class LoopsongPage extends Component {
 
         .progress-fill {
             height: 100%;
-            background: var(--primary-500, #3b82f6);
+            background: linear-gradient(90deg, var(--pa1), var(--pa2));
             border-radius: 4px;
             transition: width 0.1s linear;
         }

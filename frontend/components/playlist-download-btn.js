@@ -153,7 +153,7 @@ export class PlaylistDownloadBtn extends Component {
         if (isLoading) {
             // Compact variant shows nothing while loading
             if (isFull) {
-                content = html`<div class="download-btn loading full">...</div>`;
+                content = html`<cl-button severity="secondary" disabled title="Download Offline"><i class="mi mi-download"></i><span class="act-label">Download</span></cl-button>`;
             }
         } else if (isDownloading) {
             // Downloading state
@@ -162,12 +162,12 @@ export class PlaylistDownloadBtn extends Component {
                 : 0;
 
             content = html`
-                <div class="download-btn downloading ${isFull ? 'full' : ''}">
+                <div class="download-btn downloading ${isFull ? 'full status-line' : ''}">
                     <div class="progress-bar">
                         <div class="progress-fill" style="width: ${percent}%"></div>
                     </div>
                     <div class="progress-info">
-                        <span class="progress-text">${progress.current}/${progress.total}</span>
+                        <span class="progress-text">${isFull ? 'Downloading ' : ''}${progress.current}/${progress.total}</span>
                         <span class="progress-song">${progress.currentSongName}</span>
                     </div>
                     <button class="cancel-btn" on-click="handleCancel" title="Cancel download">
@@ -179,10 +179,8 @@ export class PlaylistDownloadBtn extends Component {
             // Already offline
             if (isFull) {
                 content = html`
-                    <div class="download-btn offline full">
-                        <cl-button severity="success">
-                            <i class="mi mi-check"></i> Offline (${formatBytes(storageSize)})
-                        </cl-button>
+                    <div class="download-btn offline status-line">
+                        <span class="status-text"><i class="mi mi-check"></i> Offline · ${formatBytes(storageSize)}</span>
                         <cl-button severity="secondary"
                                    on-click="handleDownload"
                                    title="Sync playlist - download new songs">
@@ -211,7 +209,7 @@ export class PlaylistDownloadBtn extends Component {
                         <i class="mi mi-download"></i><span class="act-label">Download</span>
                     </cl-button>
                     ${when(downloadError, html`
-                        <span class="error-msg" title="${downloadError}">!</span>
+                        <div class="status-line"><span class="status-text error-msg"><i class="mi mi-warn"></i> Download failed: ${downloadError}</span></div>
                     `)}
                 </div>
             `;
@@ -251,78 +249,71 @@ export class PlaylistDownloadBtn extends Component {
             display: contents;
         }
 
-        .download-btn.full.downloading,
-        .download-btn.full.loading {
-            display: flex;
-        }
-
-        .download-btn.loading {
-            color: var(--text-muted, #707070);
-        }
-
         /* Downloading state */
         .download-btn.downloading {
-            flex-direction: column;
-            align-items: stretch;
-            gap: 0.25rem;
-            min-width: 140px;
-            width: 140px;
-            position: relative;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 36px;
+            align-items: center;
+            column-gap: 0.25rem;
+            width: 130px;
         }
 
         .progress-bar {
+            grid-row: 2;
             height: 4px;
-            background: var(--surface-300, #404040);
+            background: var(--surface-300);
             border-radius: 2px;
             overflow: hidden;
         }
 
         .progress-fill {
             height: 100%;
-            background: var(--primary-500, #2196f3);
+            background: var(--primary-400);
             transition: width 0.2s;
         }
 
         .progress-info {
+            grid-row: 1;
             display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 0.5rem;
-            height: 1rem;
+            gap: 0.75rem;
+            min-width: 0;
+            line-height: 1.5rem;
         }
 
         .progress-text {
-            color: var(--text-secondary, #a0a0a0);
-            font-size: 0.7rem;
+            flex: none;
+            font-size: 0.8125rem;
             font-variant-numeric: tabular-nums;
-            min-width: 4.5em;
-            flex-shrink: 0;
+            color: var(--text-primary);
         }
 
         .progress-song {
-            color: var(--text-muted, #707070);
-            font-size: 0.65rem;
+            flex: 1;
+            min-width: 0;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            flex: 1;
-            min-width: 0;
+            font-size: 0.8125rem;
+            color: var(--text-muted);
         }
 
         .cancel-btn {
-            padding: 0.125rem 0.25rem;
+            grid-area: 1 / 2 / 3 / 3;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 36px;
+            height: 36px;
             border: none;
-            background: transparent;
-            color: var(--text-muted, #707070);
+            border-radius: 8px;
+            background: none;
+            color: var(--text-secondary);
             cursor: pointer;
-            font-size: 0.75rem;
-            position: absolute;
-            right: -0.25rem;
-            top: -0.25rem;
         }
 
         .cancel-btn:hover {
-            color: var(--danger-500, #ef4444);
+            background: var(--surface-200);
+            color: var(--text-primary);
         }
 
         /* Offline state */
@@ -337,18 +328,16 @@ export class PlaylistDownloadBtn extends Component {
 
         /* Error state */
         .error-msg {
-            color: var(--danger-500, #ef4444);
-            font-size: 0.7rem;
-        }
-
-        /* Full variant */
-        .download-btn.full {
-            gap: 0.5rem;
+            color: var(--danger-300);
         }
 
         .download-btn.full.downloading {
-            min-width: 200px;
-            width: 200px;
+            width: auto;
+        }
+
+        /* The list row already names the playlist; keep the count and the bar */
+        .download-btn.downloading:not(.full) .progress-song {
+            display: none;
         }
     `
 }

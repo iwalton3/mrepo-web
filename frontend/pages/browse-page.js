@@ -1095,7 +1095,7 @@ export class BrowsePage extends Component {
         const level = this.state.level;
         const icon = item.uuid ? 'note' : isPath ? 'folder'
             : ({ category: 'grid', genre: 'tag', artist: 'user', artists: 'user', album: 'disc', songs: 'note' })[level] || 'folder';
-        return html`<span class="tile item-icon"><i class="mi mi-${icon}"></i></span>`;
+        return html`<span class="tile hued item-icon"><i class="mi mi-${icon}"></i></span>`;
     }
 
     getItemSubtitle(item) {
@@ -1740,24 +1740,24 @@ export class BrowsePage extends Component {
                         ${when(this.getCurrentDownloadedFolder(), () => {
                             const folder = this.getCurrentDownloadedFolder();
                             return html`
-                                <cl-button severity="success" disabled>
-                                    <i class="mi mi-check"></i> Offline (${formatBytes(folder.totalSize)})
-                                </cl-button>
+                                <div class="status-line">
+                                <span class="status-text"><i class="mi mi-check"></i> Offline · ${formatBytes(folder.totalSize)}</span>
                                 <cl-button severity="secondary" on-click="handleRefreshCurrentFolder"
-                                           disabled="${!this.stores.offline.isOnline}" title="Sync - download new songs"><i class="mi mi-refresh"></i></cl-button>
+                                           disabled="${!this.stores.offline.isOnline}" title="Sync - download new songs"><i class="mi mi-refresh"></i> Sync</cl-button>
                                 <cl-button severity="danger" on-click="handleDeleteCurrentFolder"
-                                           disabled="${this.state.isDeletingFolder}" title="Remove offline"><i class="mi mi-trash"></i></cl-button>
+                                           disabled="${this.state.isDeletingFolder}" title="Remove offline"><i class="mi mi-trash"></i> Remove</cl-button>
+                                </div>
                             `;
                         }, () => html`
                             ${when(this.stores.offline.downloadProgress, () => {
                                 const progress = this.stores.offline.downloadProgress;
                                 const percent = progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0;
                                 return html`
-                                    <div class="download-btn-progress">
+                                    <div class="download-btn-progress status-line">
                                         <div class="progress-bar-inline">
                                             <div class="progress-fill" style="width: ${percent}%"></div>
                                         </div>
-                                        <span class="progress-text">${progress.current}/${progress.total}</span>
+                                        <span class="progress-text">Downloading ${progress.current}/${progress.total}</span>
                                         <button class="cancel-btn" on-click="handleCancelDownload" title="Cancel"><i class="mi mi-x"></i></button>
                                     </div>
                                 `;
@@ -1837,7 +1837,7 @@ export class BrowsePage extends Component {
                                                 if (!item) {
                                                     return html`
                                                         <div class="item loading-placeholder">
-                                                            <span class="tile item-icon"><i class="mi mi-folder"></i></span>
+                                                            <span class="tile hued item-icon"><i class="mi mi-folder"></i></span>
                                                             <div class="item-info">
                                                                 <div class="item-name">Loading...</div>
                                                             </div>
@@ -2126,14 +2126,6 @@ export class BrowsePage extends Component {
         }
 
         /* Inline Download Progress (in actions bar) */
-        .download-btn-progress {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            min-width: 120px;
-            padding: 0 0.5rem;
-        }
-
         .progress-bar-inline {
             flex: 1;
             height: 4px;
@@ -2150,22 +2142,28 @@ export class BrowsePage extends Component {
         }
 
         .download-btn-progress .progress-text {
-            font-size: 0.75rem;
-            color: var(--text-secondary, #a0a0a0);
+            order: -1;
+            font-size: 0.8125rem;
+            font-variant-numeric: tabular-nums;
             white-space: nowrap;
         }
 
         .download-btn-progress .cancel-btn {
-            padding: 0.25rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 36px;
+            height: 36px;
             border: none;
-            background: transparent;
-            color: var(--text-muted, #707070);
+            border-radius: 8px;
+            background: none;
+            color: var(--text-secondary);
             cursor: pointer;
-            font-size: 0.875rem;
         }
 
         .download-btn-progress .cancel-btn:hover {
-            color: var(--danger-500, #ef4444);
+            background: var(--surface-200);
+            color: var(--text-primary);
         }
 
         /* Offline Badge */
@@ -2583,24 +2581,24 @@ export class BrowsePage extends Component {
             }
 
             .actions {
-                flex-wrap: nowrap;
                 gap: 0.375rem;
             }
 
-            .actions cl-button:first-child {
+            .actions > cl-button:first-child {
                 flex: 1;
             }
 
-            .actions cl-button:first-child .cl-button {
+            .actions > cl-button:first-child .cl-button {
                 width: 100%;
             }
 
-            .actions cl-button:not(:first-child) .act-label {
+            .actions > cl-button:not(:first-child) .act-label {
                 display: none;
             }
 
-            .actions .cl-button {
-                padding: 8px 12px;
+            .actions > cl-button .cl-button {
+                padding: 8px 10px;
+                min-width: 38px;
             }
 
             .item {

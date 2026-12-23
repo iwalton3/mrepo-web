@@ -114,7 +114,7 @@ export class MusicShell extends Component {
             <div class="shell ${immersive ? 'immersive' : ''}">
                 <aside class="sidebar">
                     <div class="brand"><i class="mi mi-disc"></i><span class="brand-name">mrepo</span></div>
-                    <nav class="sidebar-nav" aria-label="Main">
+                    <nav class="sidebar-nav hued" aria-label="Main">
                         ${each(this.groups, group => html`
                             <div class="nav-group">
                                 ${when(group.name, () => html`<div class="nav-heading">${group.name}</div>`)}
@@ -139,7 +139,7 @@ export class MusicShell extends Component {
 
                 <nav class="tabbar" aria-label="Main">
                     ${each(this.tabs, item => html`
-                        <button class="tab-item ${active === item.key && !sheetOpen ? 'active' : ''}"
+                        <button class="tab-item ${active === item.key && !sheetOpen ? 'active hued' : ''}"
                                 aria-current="${active === item.key ? 'page' : 'false'}"
                                 on-click="${() => this.select(item)}">
                             <i class="mi mi-${item.icon}"></i>
@@ -157,7 +157,7 @@ export class MusicShell extends Component {
                 ${when(sheetOpen, () => html`
                     <div class="sheet-overlay" on-click="closeSheet"></div>
                     <div class="sheet" role="dialog" aria-label="More">
-                        <div class="sheet-grid">
+                        <div class="sheet-grid hued">
                             ${each(this.sheetItems, item => html`
                                 <button class="sheet-item ${active === item.key ? 'active' : ''}"
                                         on-click="${() => this.select(item)}">
@@ -285,10 +285,6 @@ export class MusicShell extends Component {
             color: var(--text-primary);
         }
 
-        .nav-item.active .mi {
-            color: var(--primary-400);
-        }
-
         /* Account */
         .account {
             display: flex;
@@ -409,7 +405,7 @@ export class MusicShell extends Component {
             }
 
             .tab-item.active {
-                color: var(--primary-300);
+                color: var(--text-primary);
             }
 
             .sheet-overlay {

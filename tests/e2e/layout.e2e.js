@@ -35,6 +35,16 @@ const centerOf = (sel) => test.page.evaluate((s) => {
     const touch = await test.page.createCDPSession();
     const down = (p) => touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
     const up = () => touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    // Finger moves, not Input.synthesizeScrollGesture: that one scrolls nothing in headless
+    const swipeUp = async ({ width, height }) => {
+        const x = width / 2;
+        await down({ x, y: height * 0.85 });
+        for (let y = height * 0.85; y > height * 0.4; y -= 15) {
+            await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+        }
+        await up();
+        await test.wait(300);
+    };
     const tap = async (sel) => { await down(await centerOf(sel)); await up(); await test.wait(350); };
 
     console.log('Layout Tests');
@@ -147,6 +157,81 @@ const centerOf = (sel) => test.page.evaluate((s) => {
                 return w.scrollWidth - w.clientWidth;
             });
             await test.assert(over <= 0, `toolbar overflows by ${over}px while selecting`);
+        } finally {
+            await test.apiCall('playlists_delete', { playlist_id: id });
+        }
+    });
+
+    await test.test('phone: the song menu scrolls through a long playlist list by touch', async () => {
+        const ids = [];
+        for (let i = 0; i < 24; i++) {
+            const r = await test.apiCall('playlists_create', { name: `Scroll ${String(i).padStart(2, '0')}` });
+            ids.push(r.result.id ?? r.result.playlist_id ?? r.result.playlist?.id);
+        }
+        try {
+            for (const viewport of [PHONE, SMALL_PHONE]) {
+                await test.page.setViewport(viewport);
+                await test.goto('/');
+                await test.page.reload({ waitUntil: 'networkidle2' });
+                await test.page.waitForSelector('.queue-item');
+                await down(await centerOf('.queue-item[data-index="1"] .queue-info'));
+                await test.wait(800);
+                await up();
+                await test.wait(300);
+                await tap('.context-menu .has-submenu');
+                const last = () => test.page.evaluate(() => {
+                    const el = [...document.querySelectorAll('.context-menu .submenu-item')].pop();
+                    const r = el.getBoundingClientRect();
+                    return r.bottom <= window.innerHeight + 1 && document.elementFromPoint(r.left + 40, r.top + r.height / 2)?.closest('.submenu-item') === el;
+                });
+                await test.assert(!(await last()), 'fixture: the list should be longer than the screen');
+                for (let i = 0; i < 8 && !(await last()); i++) {
+                    await swipeUp(viewport);
+                }
+                await test.assert(await last(), `last playlist unreachable by swiping at ${viewport.width}px`);
+                await tap('.submenu-back');
+                await test.assert(await visible('.context-menu .has-submenu'), 'back returns to the song actions');
+            }
+        } finally {
+            for (const id of ids) await test.apiCall('playlists_delete', { playlist_id: id });
+        }
+    });
+
+    await test.test('playlist toolbar: every download state and the sort menu stay on screen', async () => {
+        const made = await test.apiCall('playlists_create', { name: 'Toolbar test' });
+        const id = made.result.id ?? made.result.playlist_id ?? made.result.playlist?.id;
+        await test.apiCall('playlists_add_songs', { playlist_id: id, song_uuids: songs.result.items.slice(0, 3).map((s) => s.uuid) });
+        // Rightmost edge of anything in the toolbar, relative to the window
+        const overhang = () => test.page.evaluate(() => Math.max(...[...document.querySelectorAll('.detail-actions *')]
+            .filter((e) => e.getClientRects().length)
+            .map((e) => e.getBoundingClientRect().right)) - window.innerWidth);
+        try {
+            for (const viewport of [SMALL_PHONE, PHONE, TABLET, DESKTOP]) {
+                await test.page.setViewport(viewport);
+                await test.goto('/playlists/');
+                await test.goto(`/playlists/${id}/`);
+                await test.page.waitForSelector('.detail-actions playlist-download-btn');
+                await test.wait(400);
+                const at = `at ${viewport.width}px`;
+                await test.page.evaluate(() => document.querySelector('.sort-dropdown:not(.more-dropdown) button').click());
+                await test.wait(200);
+                await test.assert(await overhang() <= 0, `sort menu off screen ${at}`);
+                await test.page.evaluate(() => document.querySelector('.sort-dropdown:not(.more-dropdown) button').click());
+                const progress = (value) => test.page.evaluate(async (v) => {
+                    const mod = await import('/offline/offline-store.js');
+                    mod.default.state.downloadProgress = v;
+                }, value);
+                await progress({ playlistId: id, playlistName: 'x', current: 127, total: 1260, currentSongName: 'A long song name '.repeat(6) });
+                await test.wait(200);
+                await test.assert(await visible('.detail-actions .progress-text'), `progress should show ${at}`);
+                await test.assert(await overhang() <= 0, `download progress off screen ${at}`);
+                await progress(null);
+                await test.page.evaluate(() => {
+                    Object.assign(document.querySelector('.detail-actions playlist-download-btn').state, { isOffline: true, storageSize: 1234567890 });
+                });
+                await test.wait(200);
+                await test.assert(await overhang() <= 0, `downloaded state off screen ${at}`);
+            }
         } finally {
             await test.apiCall('playlists_delete', { playlist_id: id });
         }

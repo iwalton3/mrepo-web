@@ -705,6 +705,12 @@ export class SongInfoModal extends Component {
                 font-size: 0.875rem;
             }
         }
+
+        @media (max-width: 767px) {
+            .nav-btn {
+                min-height: 36px;
+            }
+        }
     `
 }
 

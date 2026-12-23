@@ -1447,7 +1447,7 @@ export class PlaylistsPage extends Component {
                                     <div class="playlist-list">
                                         ${each(myPlaylists, playlist => html`
                                             <div class="playlist-item" on-click="${() => this.handlePlaylistClick(playlist)}">
-                                                <span class="tile">
+                                                <span class="tile hued">
                                                     <i class="mi ${playlist.name === 'Favorites' ? 'mi-heart-fill' : 'mi-playlist'}"></i>
                                                 </span>
                                                 <div class="playlist-info">
@@ -1487,7 +1487,7 @@ export class PlaylistsPage extends Component {
                                 <div class="playlist-list">
                                     ${each(publicPlaylists, playlist => html`
                                         <div class="playlist-item" on-click="${() => this.handlePlaylistClick(playlist)}">
-                                            <span class="tile">
+                                            <span class="tile hued">
                                                     <i class="mi ${playlist.name === 'Favorites' ? 'mi-heart-fill' : 'mi-playlist'}"></i>
                                                 </span>
                                             <div class="playlist-info">
@@ -2544,6 +2544,7 @@ export class PlaylistsPage extends Component {
 
         .share-link input {
             flex: 1;
+            min-width: 0;
             padding: 0.5rem;
             border: 1px solid var(--surface-300, #404040);
             border-radius: 4px;
@@ -2635,6 +2636,7 @@ export class PlaylistsPage extends Component {
 
         .add-songs-panel .search-input {
             flex: 1;
+            min-width: 0;
             padding: 0.5rem 0.75rem;
             border: 1px solid var(--surface-300, #404040);
             border-radius: 4px;
@@ -2816,10 +2818,21 @@ export class PlaylistsPage extends Component {
                 font-size: 1.375rem;
             }
 
-            /* One row: Play All labelled, the rest as icons */
+            /* One row: Play All labelled, the rest as icons. Wraps only for a .status-line */
             .playlist-actions.detail-actions {
-                flex-wrap: nowrap;
+                position: relative;
                 gap: 0.25rem;
+            }
+
+            /* Anchored to the toolbar, not the button: a menu from a mid-row button runs off-screen */
+            .detail-actions .sort-dropdown {
+                position: static;
+            }
+
+            .detail-actions .sort-menu {
+                top: 40px;
+                left: auto;
+                right: 0;
             }
 
             .detail-actions > cl-button:first-child {
@@ -2835,7 +2848,8 @@ export class PlaylistsPage extends Component {
             }
 
             .detail-actions .cl-button {
-                padding: 8px 10px;
+                padding: 8px;
+                min-width: 38px;
             }
 
             .selection-bar {
@@ -2870,6 +2884,25 @@ export class PlaylistsPage extends Component {
             .selection-btn {
                 flex: 1 1 auto;
                 padding: 0 0.5rem;
+            }
+        }
+
+        .playlist-info .playlist-name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .playlist-info .playlist-meta {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        @media (max-width: 389px) {
+            .detail-actions .cl-button {
+                min-width: 36px;
+                padding: 8px 7px;
             }
         }
     `

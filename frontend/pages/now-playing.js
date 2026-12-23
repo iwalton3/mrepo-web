@@ -1247,7 +1247,7 @@ export class NowPlayingPage extends Component {
         const itemHeight = 48;
 
         return html`
-            <div class="now-playing">
+            <div class="now-playing ${isPlaying ? 'playing' : ''}">
                 <!-- Empty/loading state when nothing is visible -->
                 ${when(visibleQueueLength === 0, () => {
                     // Initial queue load hasn't finished yet - show a lightweight loader
@@ -1382,7 +1382,7 @@ export class NowPlayingPage extends Component {
                                               on-touchmove="${(e) => g.handleTouchMove(e)}"
                                               on-touchend="${(e) => g.handleTouchEnd(e)}"><i class="mi mi-grip"></i></span>
                                     `)}
-                                    <span class="queue-index">${index + 1}</span>
+                                    <span class="queue-index"><span class="queue-num">${index + 1}</span>${index === queueIndex ? html`<span class="playing-bars" aria-hidden="true"><i></i><i></i><i></i></span>` : ''}</span>
                                     <div class="queue-info">
                                         <div class="queue-title">${item.track_number ? html`<span class="track-number">${String(item.track_number).padStart(2, '0')}</span>` : ''}${this.getDisplayTitle(item)}</div>
                                         <div class="queue-meta">
@@ -1440,7 +1440,7 @@ export class NowPlayingPage extends Component {
 
                 <!-- Bottom Control Bar (outside scroll wrapper so it's always visible) -->
                 ${when(visibleQueueLength > 0, () => html`
-                    <div class="bottom-bar">
+                    <div class="bottom-bar player-bar ${scaEnabled ? 'radio' : (this.stores.player.tempQueueMode ? 'temp' : '')}">
                         <div class="np-song">
                             <div class="np-text">
                                 <div class="np-title">${song ? this.getDisplayTitle(song) : 'Nothing playing'}</div>
@@ -1460,7 +1460,7 @@ export class NowPlayingPage extends Component {
                                 <span class="time">${this.formatTime(this.stores.player.currentTime)}</span>
                                 ${when(this.stores.player.currentSong?.seekable !== false && this.stores.player.currentSong?.seekable !== 0,
                                     () => html`<div class="seek-wrapper" on-click="${(e) => this.handleSeekWrapperClick(e)}">
-                                        <input type="range" class="seek-slider" min="0" max="${this.stores.player.duration || 100}" step="1" value="${this.stores.player.currentTime}" on-input="handleSeek">
+                                        <input type="range" class="seek-slider" aria-label="Seek" style="--fill: ${this.stores.player.duration ? (this.stores.player.currentTime / this.stores.player.duration * 100) : 0}%" min="0" max="${this.stores.player.duration || 100}" step="1" value="${this.stores.player.currentTime}" on-input="handleSeek">
                                     </div>`,
                                     () => html`<div class="progress-bar"><div class="progress-fill" style="width: ${this.stores.player.duration ? (this.stores.player.currentTime / this.stores.player.duration * 100) : 0}%"></div></div>`
                                 )}
@@ -1906,6 +1906,47 @@ export class NowPlayingPage extends Component {
             text-align: right;
         }
 
+        /* The current row's number becomes moving bars while the song plays */
+        .playing-bars {
+            display: none;
+            align-items: flex-end;
+            justify-content: flex-end;
+            gap: 2px;
+            height: 14px;
+        }
+
+        .playing .queue-item.current .queue-num {
+            display: none;
+        }
+
+        .playing .playing-bars {
+            display: flex;
+        }
+
+        .playing-bars i {
+            width: 3px;
+            height: 100%;
+            border-radius: 1px;
+            background: var(--c-teal);
+            transform-origin: bottom;
+            animation: playing-bar 0.9s ease-in-out infinite alternate;
+        }
+
+        .playing-bars i:nth-child(2) {
+            animation-duration: 0.6s;
+            background: var(--c-blue);
+        }
+
+        .playing-bars i:nth-child(3) {
+            animation-duration: 0.75s;
+            background: var(--c-violet);
+        }
+
+        @keyframes playing-bar {
+            from { transform: scaleY(0.25); }
+            to { transform: scaleY(1); }
+        }
+
         .queue-info {
             flex: 1.6;
             min-width: 0;
@@ -2154,7 +2195,6 @@ export class NowPlayingPage extends Component {
             column-gap: 1.5rem;
             align-items: center;
             padding: 0.5rem 1rem;
-            background: var(--bar-bg);
             border-top: 1px solid var(--border-color);
         }
 
@@ -2188,10 +2228,10 @@ export class NowPlayingPage extends Component {
             color: var(--text-secondary);
         }
 
-        .fav-btn.active,
-        .fav-btn.active:hover {
+        .ctrl-btn.fav-btn.active,
+        .ctrl-btn.fav-btn.active:hover {
             background: none;
-            color: #f2708a;
+            color: var(--c-pink);
         }
 
         .progress-row {
@@ -2225,7 +2265,7 @@ export class NowPlayingPage extends Component {
             height: 4px;
             -webkit-appearance: none;
             appearance: none;
-            background: var(--surface-300, #404040);
+            background: linear-gradient(90deg, var(--pa1), var(--pa2)) 0 0 / var(--fill, 0%) 100% no-repeat, var(--surface-300);
             border-radius: 2px;
             cursor: pointer;
         }
@@ -2254,8 +2294,7 @@ export class NowPlayingPage extends Component {
 
         .progress-fill {
             height: 100%;
-            background: var(--text-primary, #e0e0e0);
-            transition: width 0.1s linear;
+            background: linear-gradient(90deg, var(--pa1), var(--pa2));
         }
 
         /* Controls Row */
@@ -2318,13 +2357,14 @@ export class NowPlayingPage extends Component {
         .play-btn {
             width: 40px;
             height: 40px;
-            background: var(--text-primary);
+            background: linear-gradient(135deg, var(--pa1), var(--pa2));
             color: var(--shell-bg);
         }
 
         .play-btn:hover {
-            background: #fff;
+            background: linear-gradient(135deg, var(--pa1), var(--pa2));
             color: var(--shell-bg);
+            filter: brightness(1.1);
         }
 
         /* Playback Mode Dropdown */
@@ -2759,6 +2799,20 @@ export class NowPlayingPage extends Component {
             .bottom-bar {
                 grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto;
                 column-gap: 1rem;
+            }
+        }
+
+        @media (max-width: 767px) {
+            .selection-bar {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 0.5rem;
+            }
+
+            .selection-btn {
+                flex: 1 1 auto;
+                padding: 0 0.5rem;
+                white-space: nowrap;
             }
         }
     `

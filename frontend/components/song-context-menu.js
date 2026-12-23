@@ -88,8 +88,6 @@ export class SongContextMenu extends Component {
             playlists: [],
             playlistsLoaded: false,
             showPlaylistSubmenu: false,
-            submenuX: 0,
-            submenuY: 0,
             isDownloading: false,
             // Folder support
             isFolder: false,
@@ -171,37 +169,26 @@ export class SongContextMenu extends Component {
             this.state.aiAvailable = available;
         });
 
-        // Adjust position after render to stay within viewport
-        this.nextRender().then(() => {
-            const menu = this.querySelector('.context-menu');
-            if (!menu) return;
+        this._anchor = { x, y };
+        this._fit();
+    }
 
-            const rect = menu.getBoundingClientRect();
-            const padding = 8;
+    /** Move the menu inside the viewport once its current contents have rendered. */
+    async _fit() {
+        await this.nextRender();
+        const menu = this.querySelector('.context-menu');
+        if (!menu || !this.state.isVisible) return;
 
-            let adjustedX = x;
-            let adjustedY = y;
+        const { x, y } = this._anchor;
+        const { width, height } = menu.getBoundingClientRect();
+        const padding = 8;
+        const maxX = window.innerWidth - width - padding;
+        const maxY = window.innerHeight - height - padding;
 
-            // Adjust horizontal position
-            if (x + rect.width > window.innerWidth - padding) {
-                adjustedX = window.innerWidth - rect.width - padding;
-            }
-
-            // Adjust vertical position - prefer showing above if near bottom
-            if (y + rect.height > window.innerHeight - padding) {
-                // Try positioning above the click point
-                const aboveY = y - rect.height;
-                if (aboveY >= padding) {
-                    adjustedY = aboveY;
-                } else {
-                    // Not enough room above, just clamp to bottom
-                    adjustedY = window.innerHeight - rect.height - padding;
-                }
-            }
-
-            this.state.x = Math.max(padding, adjustedX);
-            this.state.y = Math.max(padding, adjustedY);
-        });
+        // Near the bottom, open upwards from the pointer if that fits
+        const above = y > maxY && y - height >= padding;
+        this.state.x = Math.max(padding, Math.min(x, maxX));
+        this.state.y = Math.max(padding, above ? y - height : Math.min(y, maxY));
     }
 
     hide() {
@@ -245,50 +232,14 @@ export class SongContextMenu extends Component {
     togglePlaylistSubmenu(e) {
         e.stopPropagation();
 
-        if (this.state.showPlaylistSubmenu) {
-            this.state.showPlaylistSubmenu = false;
-            return;
-        }
+        this.state.showPlaylistSubmenu = !this.state.showPlaylistSubmenu;
+        const menu = this.querySelector('.context-menu');
+        if (menu) menu.scrollTop = 0;
+        this._fit();
+    }
 
-        // Get the menu item position to anchor the submenu
-        const menuItem = this.refs.playlistMenuItem;
-        if (!menuItem) return;
-
-        const itemRect = menuItem.getBoundingClientRect();
-        const padding = 8;
-
-        // Initially position to the right of the menu item
-        let submenuX = itemRect.right + 4;
-        let submenuY = itemRect.top;
-
-        this.state.submenuX = submenuX;
-        this.state.submenuY = submenuY;
-        this.state.showPlaylistSubmenu = true;
-
-        // After render, check if it overflows and adjust
-        this.nextRender().then(() => {
-            const submenu = this.refs.playlistSubmenu;
-            if (!submenu) return;
-
-            const submenuRect = submenu.getBoundingClientRect();
-
-            // Adjust horizontal - if overflows right, show to the left
-            if (submenuX + submenuRect.width > window.innerWidth - padding) {
-                submenuX = itemRect.left - submenuRect.width - 4;
-            }
-
-            // Adjust vertical - if overflows bottom, move up
-            if (submenuY + submenuRect.height > window.innerHeight - padding) {
-                submenuY = window.innerHeight - submenuRect.height - padding;
-            }
-
-            // Ensure it doesn't go off the top
-            submenuY = Math.max(padding, submenuY);
-            submenuX = Math.max(padding, submenuX);
-
-            this.state.submenuX = submenuX;
-            this.state.submenuY = submenuY;
-        });
+    _toast(severity, summary, detail) {
+        document.querySelector('cl-toast')?.show({ severity, summary, detail });
     }
 
     async handleAddToPlaylist(playlist, e) {
@@ -297,9 +248,10 @@ export class SongContextMenu extends Component {
 
         try {
             await playlistsApi.addSong(playlist.id, this.state.song.uuid);
-            // Could show a toast notification here
+            this._toast('success', 'Added', `Added to "${playlist.name}"`);
         } catch (e) {
             console.error('Failed to add to playlist:', e);
+            this._toast('error', 'Error', 'Failed to add to playlist');
         }
         this.hide();
     }
@@ -433,8 +385,10 @@ export class SongContextMenu extends Component {
             if (uuids.length > 0) {
                 await playlistsApi.addSongsBatch(playlist.id, uuids);
             }
+            this._toast('success', 'Added', `Added ${uuids.length} song${uuids.length === 1 ? '' : 's'} to "${playlist.name}"`);
         } catch (e) {
             console.error('Failed to add folder to playlist:', e);
+            this._toast('error', 'Error', 'Failed to add to playlist');
         }
         this.hide();
     }
@@ -573,7 +527,7 @@ export class SongContextMenu extends Component {
 
         return html`
             <div class="menu-backdrop"></div>
-            <div class="context-menu" style="left: ${x}px; top: ${y}px;">
+            <div class="context-menu hued" style="left: ${x}px; top: ${y}px;">
                 <div class="menu-header">
                     <div class="song-title">${displayTitle}</div>
                     <div class="song-artist">${displaySubtitle}</div>
@@ -581,7 +535,24 @@ export class SongContextMenu extends Component {
 
                 <hr class="separator">
 
-                ${when(isFolder, () => html`
+                ${when(showPlaylistSubmenu, () => html`
+                    <button class="menu-item submenu-back" on-click="togglePlaylistSubmenu">
+                        <i class="mi mi-arrow-left icon"></i>
+                        <span class="label">${isFolder ? 'Add All to Playlist' : 'Add to Playlist'}</span>
+                    </button>
+                    <div class="submenu">
+                        ${when(playlists.length === 0, html`
+                            <div class="submenu-empty">No playlists</div>
+                        `)}
+                        ${each(playlists, (pl) => html`
+                            <button class="menu-item submenu-item" title="${pl.name}"
+                                    on-click="${(e) => isFolder ? this.handleFolderAddToPlaylist(pl, e) : this.handleAddToPlaylist(pl, e)}">
+                                <i class="mi ${pl.name === 'Favorites' ? 'mi-heart-fill' : 'mi-playlist'} icon"></i>
+                                <span class="label">${pl.name}</span>
+                            </button>
+                        `, pl => pl.id)}
+                    </div>
+                `, () => when(isFolder, () => html`
                     <!-- Folder-specific menu items -->
                     <button class="menu-item" on-click="handleFolderPlayNow" disabled="${isAddingToQueue}">
                         <i class="mi mi-play icon"></i>
@@ -595,7 +566,7 @@ export class SongContextMenu extends Component {
 
                     <hr class="separator">
 
-                    <div class="menu-item-with-submenu" ref="playlistMenuItem">
+                    <div class="menu-item-with-submenu">
                         <button class="menu-item has-submenu" on-click="togglePlaylistSubmenu">
                             <i class="mi mi-list-plus icon"></i>
                             <span class="label">Add All to Playlist</span>
@@ -603,18 +574,6 @@ export class SongContextMenu extends Component {
                         </button>
                     </div>
 
-                    ${when(showPlaylistSubmenu, () => html`
-                        <div class="submenu" ref="playlistSubmenu" style="left: ${this.state.submenuX}px; top: ${this.state.submenuY}px;">
-                            ${when(playlists.length === 0, html`
-                                <div class="submenu-empty">No playlists</div>
-                            `)}
-                            ${each(playlists, (pl) => html`
-                                <button class="submenu-item" on-click="${(e) => this.handleFolderAddToPlaylist(pl, e)}">
-                                    ${pl.name}
-                                </button>
-                            `)}
-                        </div>
-                    `)}
                 `, () => html`
                     <!-- Song-specific menu items -->
                     <button class="menu-item" on-click="handlePlayNow">
@@ -664,7 +623,7 @@ export class SongContextMenu extends Component {
 
                     <hr class="separator">
 
-                    <div class="menu-item-with-submenu" ref="playlistMenuItem">
+                    <div class="menu-item-with-submenu">
                         <button class="menu-item has-submenu" on-click="togglePlaylistSubmenu">
                             <i class="mi mi-list-plus icon"></i>
                             <span class="label">Add to Playlist</span>
@@ -672,18 +631,6 @@ export class SongContextMenu extends Component {
                         </button>
                     </div>
 
-                    ${when(showPlaylistSubmenu, () => html`
-                        <div class="submenu" ref="playlistSubmenu" style="left: ${this.state.submenuX}px; top: ${this.state.submenuY}px;">
-                            ${when(playlists.length === 0, html`
-                                <div class="submenu-empty">No playlists</div>
-                            `)}
-                            ${each(playlists, (pl) => html`
-                                <button class="submenu-item" on-click="${(e) => this.handleAddToPlaylist(pl, e)}">
-                                    ${pl.name}
-                                </button>
-                            `)}
-                        </div>
-                    `)}
 
                     <hr class="separator">
 
@@ -742,7 +689,7 @@ export class SongContextMenu extends Component {
                         <i class="mi mi-info icon"></i>
                         <span class="label">Info...</span>
                     </button>
-                `)}
+                `))}
             </div>
         `;
     }
@@ -765,7 +712,10 @@ export class SongContextMenu extends Component {
             border-radius: var(--radius);
             box-shadow: var(--shadow-pop);
             padding: 4px;
-            overflow: visible;
+            max-width: 300px;
+            max-height: calc(100vh - 16px);
+            overflow-y: auto;
+            overscroll-behavior: contain;
         }
 
         .menu-backdrop {
@@ -837,6 +787,10 @@ export class SongContextMenu extends Component {
 
         .menu-item .label {
             flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
 
         .menu-item .arrow {
@@ -848,56 +802,11 @@ export class SongContextMenu extends Component {
             position: relative;
         }
 
-        .submenu {
-            position: fixed;
-            background: var(--surface-100, #1e1e1e);
-            border: 1px solid var(--surface-300, #404040);
-            border-radius: 6px;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-            min-width: 150px;
-            max-width: 250px;
-            max-height: 300px;
-            overflow-y: auto;
-            z-index: 1000000;
-        }
-
         .submenu-empty {
             padding: 8px 12px;
             color: var(--text-secondary, #a0a0a0);
             font-size: 0.75rem;
             font-style: italic;
-        }
-
-        .submenu-item {
-            display: block;
-            width: 100%;
-            padding: 8px 12px;
-            background: none;
-            border: none;
-            cursor: pointer;
-            font-size: 0.8125rem;
-            color: var(--text-primary, #e0e0e0);
-            text-align: left;
-            transition: background 0.15s;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .submenu-item:hover {
-            background: var(--surface-200, #2a2a2a);
-        }
-
-        .submenu-item:first-child {
-            border-radius: 5px 5px 0 0;
-        }
-
-        .submenu-item:last-child {
-            border-radius: 0 0 5px 5px;
-        }
-
-        .submenu-item:only-child {
-            border-radius: 5px;
         }
 
         /* Phone: a sheet at the thumb instead of a popup at the finger. The inline position is
@@ -916,8 +825,8 @@ export class SongContextMenu extends Component {
                 right: 0;
                 top: auto !important;
                 bottom: 0;
+                max-width: none;
                 max-height: 85vh;
-                overflow-y: auto;
                 padding: 0.5rem 0.5rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
                 border: none;
                 border-radius: var(--radius-lg) var(--radius-lg) 0 0;
@@ -933,20 +842,14 @@ export class SongContextMenu extends Component {
                 font-size: 0.9375rem;
             }
 
-            .submenu {
-                left: 0.5rem !important;
-                right: 0.5rem;
-                top: auto !important;
-                bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
-                max-width: none;
-                max-height: 60vh;
-                background: var(--surface-200);
-            }
+        }
 
-            .submenu-item {
-                min-height: 44px;
-                font-size: 0.9375rem;
-            }
+        /* Stays put while the list scrolls under it */
+        .submenu-back {
+            position: sticky;
+            top: -4px;
+            background: var(--surface-100);
+            font-weight: 600;
         }
     `
 }

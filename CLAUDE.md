@@ -62,6 +62,8 @@ Zero-dependency reactive framework. **[frontend/lib/FRAMEWORK.md](frontend/lib/F
 
 - `frontend/theme.css` - colour tokens, icons, styling of the vendored `cl-*` controls (never edit `componentlib/` for looks)
 - Icons are `<i class="mi mi-play"></i>` (names in `theme.css`), not emoji
+- Icon colours: put `.hued` on the container. A transport gets `.player-bar`, coloured by its source (queue, `.radio`, `.temp`)
+- Wide states of a toolbar (progress, offline) go in a `.status-line`, which takes its own row
 - `frontend/components/music-shell.js` - sidebar / tablet rail / phone tabs, and the docked player
 - `position: fixed` bars sit above the player: `bottom: calc(var(--dock-h) + 1rem)`
 - `tests/e2e/layout.e2e.js` checks every page at phone, tablet and desktop widths
