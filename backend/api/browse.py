@@ -9,6 +9,19 @@ from ..app import api_method
 from ..db import get_db, row_to_dict, rows_to_list
 
 
+def _filtered_page(rows, text, offset, limit):
+    """A page of the rows whose name contains `text`. The special entries ([All Artists]...) are left out."""
+    wanted = text.strip().casefold()
+    found = [r for r in rows if wanted in (r['name'] or '').casefold()]
+    more = offset + limit < len(found)
+    return {
+        'items': found[offset:offset + limit],
+        'nextCursor': str(offset + limit) if more else None,
+        'hasMore': more,
+        'totalCount': len(found)
+    }
+
+
 @api_method('browse_categories', require='user')
 def browse_categories(sort=None):
     """List all categories with song counts.
@@ -105,7 +118,7 @@ def browse_genres(category=None, min_songs=None, sort=None):
 
 
 @api_method('browse_artists', require='user')
-def browse_artists(category=None, genre=None, cursor=None, limit=100, min_songs=None, sort=None):
+def browse_artists(category=None, genre=None, cursor=None, limit=100, min_songs=None, sort=None, filter=None):
     """List artists with song counts, paginated.
 
     Args:
@@ -115,6 +128,7 @@ def browse_artists(category=None, genre=None, cursor=None, limit=100, min_songs=
         limit: Max items to return
         min_songs: Minimum song count to include
         sort: 'name' (default) or 'song_count' for descending by count
+        filter: Only artists whose name contains this text
     """
     limit = min(int(limit), 1000)
     conn = get_db()
@@ -173,7 +187,7 @@ def browse_artists(category=None, genre=None, cursor=None, limit=100, min_songs=
 
     order_clause = "ORDER BY song_count DESC, artist" if sort == 'song_count' else "ORDER BY artist"
 
-    main_params = params + ([min_songs_val] if min_songs_val else []) + [limit + 1, offset]
+    main_params = params + ([min_songs_val] if min_songs_val else []) + ([-1, 0] if filter else [limit + 1, offset])
     cur.execute(f"""
         SELECT artist as name, COUNT(*) as song_count
         FROM songs
@@ -186,6 +200,8 @@ def browse_artists(category=None, genre=None, cursor=None, limit=100, min_songs=
     """, main_params)
 
     rows = cur.fetchall()
+    if filter:
+        return _filtered_page(rows_to_list(rows), filter, offset, limit)
     items = rows_to_list(rows[:limit])
     has_more = len(rows) > limit
     next_cursor = str(offset + limit) if has_more else None
@@ -219,7 +235,7 @@ def browse_artists(category=None, genre=None, cursor=None, limit=100, min_songs=
 
 
 @api_method('browse_albums', require='user')
-def browse_albums(artist=None, category=None, genre=None, cursor=None, limit=100, sort=None, details=None):
+def browse_albums(artist=None, category=None, genre=None, cursor=None, limit=100, sort=None, details=None, filter=None):
     """List albums with song counts, paginated.
 
     Args:
@@ -229,6 +245,7 @@ def browse_albums(artist=None, category=None, genre=None, cursor=None, limit=100
         cursor: Pagination cursor (offset as string)
         limit: Max items to return
         sort: 'name' (default) or 'song_count' for descending by count
+        filter: Only albums whose name contains this text
     """
     limit = min(int(limit), 1000)
     conn = get_db()
@@ -312,19 +329,22 @@ def browse_albums(artist=None, category=None, genre=None, cursor=None, limit=100
         {order_clause}
         LIMIT ?
         OFFSET ?
-    """, params + [limit + 1, offset])
+    """, params + ([-1, 0] if filter else [limit + 1, offset]))
 
     rows = cur.fetchall()
 
     # Convert to list with 'artist' key for compatibility
     items = []
-    for row in rows[:limit]:
+    for row in rows if filter else rows[:limit]:
         items.append({
             'name': row['name'],
             'artist': row['display_artist'],
             'song_count': row['song_count'],
             'year': row['year']
         })
+
+    if filter:
+        return _filtered_page(items, filter, offset, limit)
 
     has_more = len(rows) > limit
     next_cursor = str(offset + limit) if has_more else None
@@ -362,7 +382,7 @@ def browse_albums(artist=None, category=None, genre=None, cursor=None, limit=100
 
 
 @api_method('browse_album_songs', require='user')
-def browse_album_songs(album, artist=None, category=None, genre=None, cursor=None, limit=100):
+def browse_album_songs(album, artist=None, category=None, genre=None, cursor=None, limit=100, filter=None):
     """Get all songs in an album with smart ordering.
 
     Special cases:
@@ -404,6 +424,11 @@ def browse_album_songs(album, artist=None, category=None, genre=None, cursor=Non
     if genre:
         base_conditions.append("genre = ?")
         base_params.append(genre)
+
+    if filter:
+        # Titles, or the file name where there is none. Case is ASCII's only
+        base_conditions.append("instr(lower(COALESCE(NULLIF(title, ''), file)), lower(?)) > 0")
+        base_params.append(filter.strip())
 
     base_where = " AND ".join(base_conditions) if base_conditions else "1=1"
 
@@ -598,7 +623,7 @@ def browse_artist_songs(artist_id, role=None, cursor=None, limit=100):
 
 
 @api_method('browse_path', require='user')
-def browse_path(path='/', cursor=None, limit=100, sort=None, details=None):
+def browse_path(path='/', cursor=None, limit=100, sort=None, details=None, filter=None):
     """Browse by file path (directory listing style).
 
     Returns directories and files at the given path level.
@@ -612,6 +637,7 @@ def browse_path(path='/', cursor=None, limit=100, sort=None, details=None):
         cursor: Pagination cursor (offset as string)
         limit: Max items to return
         sort: 'name' (default) or 'song_count' for descending by count
+        filter: Only folders and files whose name contains this text
     """
     limit = min(int(limit), 1000)
     offset = int(cursor) if cursor else 0
@@ -696,6 +722,8 @@ def browse_path(path='/', cursor=None, limit=100, sort=None, details=None):
 
     # Combine directories and files
     all_items = directories + files
+    if filter:
+        return {'path': path, **_filtered_page(all_items, filter, offset, limit)}
     total_count = len(all_items)
 
     # Apply pagination

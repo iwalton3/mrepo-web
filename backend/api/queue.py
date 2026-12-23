@@ -79,13 +79,17 @@ def queue_add(song_uuids, position=None, details=None, _conn=None):
             # Append to end
             insert_pos = max_pos + 1
         else:
-            # Insert at position, shift existing
+            # Insert at position, shift existing. By way of negative positions: SQLite checks the
+            # unique (user_id, position) row by row, and a direct shift runs into the next row
+            insert_pos = max(0, min(int(position), max_pos + 1))
             cur.execute("""
-                UPDATE user_queue
-                SET position = position + ?
+                UPDATE user_queue SET position = -(position + ?) - 1
                 WHERE user_id = ? AND position >= ?
-            """, (len(song_uuids), user_id, position))
-            insert_pos = position
+            """, (len(song_uuids), user_id, insert_pos))
+            cur.execute("""
+                UPDATE user_queue SET position = -position - 1
+                WHERE user_id = ? AND position < 0
+            """, (user_id,))
 
         added = 0
         for uuid in song_uuids:
