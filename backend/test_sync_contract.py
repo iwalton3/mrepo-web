@@ -484,6 +484,93 @@ class SyncContractTest(unittest.TestCase):
         self.assertEqual(row['active_device_id'], 'dev-a')
 
 
+class HiddenRowsContractTest(unittest.TestCase):
+    """A queue row whose song left the library is hidden, not deleted (foreign keys are off).
+
+    Reads number the visible rows from 0 and write nothing; every write closes the gaps first,
+    so a row number from a list means the same row in the write that follows it.
+    """
+
+    setUp = SyncContractTest.setUp
+    tearDown = SyncContractTest.tearDown
+    _push_and_commit = SyncContractTest._push_and_commit
+
+    def _hide_first(self):
+        """Queue 0-4 at index 2, then song 0 leaves the library."""
+        self.conn.execute("DELETE FROM user_queue")
+        self.conn.execute("DELETE FROM songs")
+        # Titles in order, so that a sort by title is known
+        self.conn.executemany("INSERT INTO songs (uuid, file, title) VALUES (?, ?, ?)",
+                              [(u, f'/music/{u}.flac', u) for u in self.songs])
+        queue_mod.queue_add(self.songs[:5], details=DETAILS)
+        queue_mod.queue_set_index(2, details=DETAILS)
+        self.conn.execute("DELETE FROM songs WHERE uuid = ?", (self.songs[0],))
+
+    def _seen(self):
+        """(song numbers, index) as the app sees them; positions are the row numbers."""
+        r = queue_mod.queue_list(details=DETAILS)
+        self.assertEqual([i['position'] for i in r['items']], list(range(len(r['items']))))
+        return [int(i['uuid'][-1]) for i in r['items']], r['queueIndex']
+
+    def _stored(self):
+        return [tuple(r) for r in self.conn.execute(
+            "SELECT song_uuid, position FROM user_queue ORDER BY position")]
+
+    def test_list_numbers_visible_rows(self):
+        self._hide_first()
+        self.assertEqual(self._seen(), ([1, 2, 3, 4], 1))
+        self.assertEqual(playback_mod.playback_get_state(details=DETAILS)['queueIndex'], 1)
+
+    def test_writes_use_the_listed_numbers(self):
+        cases = {
+            'remove': (lambda: queue_mod.queue_remove([0], details=DETAILS), ([2, 3, 4], 0)),
+            'insert after current': (
+                lambda: queue_mod.queue_add([self.songs[5]], 2, details=DETAILS), ([1, 2, 5, 3, 4], 1)),
+            'set index': (lambda: queue_mod.queue_set_index(2, details=DETAILS), ([1, 2, 3, 4], 2)),
+            'set state': (lambda: playback_mod.playback_set_state(queue_index=2, details=DETAILS),
+                          ([1, 2, 3, 4], 2)),
+            'remove by sync': (lambda: self._push_and_commit([('queue.remove', {
+                'positions': [0], 'items': [{'position': 0, 'uuid': self.songs[1]}]})]), ([2, 3, 4], 0)),
+            'remove by sync, positions only': (
+                lambda: self._push_and_commit([('queue.remove', {'positions': [0]})]), ([2, 3, 4], 0)),
+            'reorder': (lambda: queue_mod.queue_reorder(0, 1, details=DETAILS), ([2, 1, 3, 4], 0)),
+            'reorder by sync': (lambda: self._push_and_commit([('queue.reorder', {
+                'fromPos': 0, 'toPos': 1, 'uuid': self.songs[1]})]), ([2, 1, 3, 4], 0)),
+            'batch reorder': (
+                lambda: queue_mod.queue_reorder_batch([0, 1], 3, details=DETAILS), ([3, 1, 2, 4], 2)),
+            'batch reorder by sync': (lambda: self._push_and_commit([('queue.reorderBatch', {
+                'fromPositions': [0, 1], 'toPosition': 3, 'uuids': self.songs[1:3]})]), ([3, 1, 2, 4], 2)),
+        }
+        for name, (write, want) in cases.items():
+            with self.subTest(name):
+                self._hide_first()
+                write()
+                self.assertEqual(self._seen(), want)
+
+    def test_sort_keeps_the_current_song(self):
+        self._hide_first()
+        queue_mod.queue_set_index(2, details=DETAILS)
+        queue_mod.queue_sort('title', 'desc', details=DETAILS)
+        self.assertEqual(self._seen(), ([4, 3, 2, 1], 1))
+
+    def test_stale_set_index_writes_nothing(self):
+        self._hide_first()
+        queue_mod.queue_set_index(1, 'dev-a', 5, details=DETAILS)
+        self.conn.execute("DELETE FROM songs WHERE uuid = ?", (self.songs[1],))
+        before = self._stored()
+        self.assertTrue(queue_mod.queue_set_index(0, 'dev-a', 5, details=DETAILS)['skipped'])
+        self.assertEqual(self._stored(), before)
+
+    def test_reading_never_drops_hidden_rows(self):
+        self._hide_first()
+        before = self._stored()
+        for _ in range(5):
+            queue_mod.queue_list(details=DETAILS)
+        self.assertEqual(self._stored(), before)
+        self.conn.execute("INSERT INTO songs (uuid, file, title) VALUES (?, 'f', 't')", (self.songs[0],))
+        self.assertEqual(self._seen(), ([0, 1, 2, 3, 4], 2))
+
+
 class QueueReorderDragContractTest(unittest.TestCase):
     """End-to-end contract guard for the drag -> store -> backend reorder chain.
 

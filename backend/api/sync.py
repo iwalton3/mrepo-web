@@ -327,6 +327,7 @@ def _sync_queue_remove(p, details, _conn):
     items = p.get('items')
     if items:
         cur = _conn.cursor()
+        queue._close_gaps(cur, user_id)
         positions, skipped = _resolve_verified_queue_positions(cur, user_id, items)
         if not positions:
             return {'removed': 0, 'skippedItems': skipped}
@@ -350,9 +351,10 @@ def _sync_queue_reorder(p, details, _conn):
     if from_pos is None or to_pos is None:
         raise ValueError('Invalid reorder payload')
 
+    cur = _conn.cursor()
+    queue._close_gaps(cur, user_id)
     song_uuid = p.get('uuid')
     if song_uuid is not None:
-        cur = _conn.cursor()
         resolved, _skipped = _resolve_verified_queue_positions(
             cur, user_id, [{'position': from_pos, 'uuid': song_uuid}])
         if not resolved:
@@ -360,7 +362,6 @@ def _sync_queue_reorder(p, details, _conn):
         from_pos = resolved[0]
 
     # Clamp target into the current queue bounds
-    cur = _conn.cursor()
     cur.execute("SELECT COUNT(*) FROM user_queue WHERE user_id = ?", (user_id,))
     queue_len = cur.fetchone()[0]
     if queue_len == 0:
@@ -379,6 +380,7 @@ def _sync_queue_reorder_batch(p, details, _conn):
     uuids = p.get('uuids')
     if uuids and len(uuids) == len(from_positions):
         cur = _conn.cursor()
+        queue._close_gaps(cur, user_id)
         items = [{'position': pos, 'uuid': u} for pos, u in zip(from_positions, uuids)]
         from_positions, _skipped = _resolve_verified_queue_positions(cur, user_id, items)
         if not from_positions:

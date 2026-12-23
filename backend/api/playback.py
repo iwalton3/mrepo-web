@@ -7,7 +7,8 @@ Provides playback state management.
 from datetime import datetime
 
 from ..app import api_method
-from ..db import get_db, row_to_dict
+from ..db import get_db
+from .queue import _close_gaps, _visible_index
 
 
 @api_method('playback_get_state', require='user')
@@ -18,7 +19,7 @@ def playback_get_state(details=None):
     user_id = details['user_id']
 
     cur.execute("""
-        SELECT queue_index, sca_enabled, play_mode, volume
+        SELECT sca_enabled, play_mode, volume
         FROM user_playback_state WHERE user_id = ?
     """, (user_id,))
 
@@ -26,7 +27,7 @@ def playback_get_state(details=None):
 
     if row:
         return {
-            'queueIndex': row['queue_index'],
+            'queueIndex': _visible_index(cur, user_id),
             'scaEnabled': bool(row['sca_enabled']),
             'playMode': row['play_mode'],
             'volume': row['volume']
@@ -53,6 +54,8 @@ def playback_set_state(queue_index=None, sca_enabled=None, play_mode=None,
     try:
         if own_conn:
             cur.execute("BEGIN IMMEDIATE")
+        if queue_index is not None:
+            _close_gaps(cur, user_id)
 
         # Get current state or defaults
         cur.execute("SELECT * FROM user_playback_state WHERE user_id = ?", (user_id,))

@@ -10,6 +10,49 @@ from ..app import api_method
 from ..db import get_db, rows_to_list
 
 
+# A row whose song has left the library stays in user_queue, hidden: foreign keys are off. Every
+# position a client sends or receives counts the visible rows only, from 0. A read maps the stored
+# numbers and never writes; every write calls _close_gaps() first, inside its own transaction.
+
+def _visible_index(cur, user_id):
+    """The stored queue_index, counted in visible rows."""
+    cur.execute("""
+        SELECT COUNT(*) AS total,
+               COALESCE(SUM(q.position < COALESCE(
+                   (SELECT queue_index FROM user_playback_state WHERE user_id = ?), 0)), 0) AS before
+        FROM user_queue q
+        JOIN songs s ON s.uuid = q.song_uuid
+        WHERE q.user_id = ?
+    """, (user_id, user_id))
+    row = cur.fetchone()
+    return max(0, min(row['before'], row['total'] - 1))
+
+
+def _close_gaps(cur, user_id):
+    """Drop the hidden rows, number the rest from 0 and move queue_index along."""
+    cur.execute("""
+        SELECT COUNT(*) AS total, COUNT(s.uuid) AS visible, MAX(q.position) AS last
+        FROM user_queue q
+        LEFT JOIN songs s ON s.uuid = q.song_uuid
+        WHERE q.user_id = ?
+    """, (user_id,))
+    row = cur.fetchone()
+    if row['total'] == row['visible'] and row['last'] in (None, row['total'] - 1):
+        return
+
+    index = _visible_index(cur, user_id)
+    cur.execute("""
+        SELECT q.song_uuid FROM user_queue q
+        JOIN songs s ON s.uuid = q.song_uuid
+        WHERE q.user_id = ? ORDER BY q.position
+    """, (user_id,))
+    uuids = [r['song_uuid'] for r in cur.fetchall()]
+    cur.execute("DELETE FROM user_queue WHERE user_id = ?", (user_id,))
+    cur.executemany("INSERT INTO user_queue (user_id, song_uuid, position) VALUES (?, ?, ?)",
+                    [(user_id, uuid, i) for i, uuid in enumerate(uuids)])
+    cur.execute("UPDATE user_playback_state SET queue_index = ? WHERE user_id = ?", (index, user_id))
+
+
 @api_method('queue_list', require='user')
 def queue_list(cursor=None, limit=None, details=None):
     """Get the current user's queue."""
@@ -29,11 +72,13 @@ def queue_list(cursor=None, limit=None, details=None):
         ORDER BY q.position
     """, (user_id,))
 
-    rows = cur.fetchall()
+    items = rows_to_list(cur.fetchall())
+    for i, item in enumerate(items):
+        item['position'] = i
 
     # Get playback state
     cur.execute("""
-        SELECT queue_index, play_mode, sca_enabled, volume, active_device_id, active_device_seq
+        SELECT play_mode, sca_enabled, volume, active_device_id, active_device_seq
         FROM user_playback_state WHERE user_id = ?
     """, (user_id,))
     state = cur.fetchone()
@@ -42,8 +87,8 @@ def queue_list(cursor=None, limit=None, details=None):
     active_device_seq = state['active_device_seq'] if state else 0
 
     return {
-        'items': rows_to_list(rows),
-        'queueIndex': state['queue_index'] if state else 0,
+        'items': items,
+        'queueIndex': _visible_index(cur, user_id),
         'activeDeviceId': active_device_id,
         'activeDeviceSeq': active_device_seq,
         'playMode': state['play_mode'] if state else 'sequential',
@@ -69,6 +114,7 @@ def queue_add(song_uuids, position=None, details=None, _conn=None):
         # Use BEGIN IMMEDIATE to acquire write lock for atomic position calculation
         if own_conn:
             cur.execute("BEGIN IMMEDIATE")
+        _close_gaps(cur, user_id)
 
         # Get current max position
         cur.execute("SELECT MAX(position) FROM user_queue WHERE user_id = ?", (user_id,))
@@ -228,6 +274,7 @@ def queue_remove(positions, details=None, _conn=None):
     try:
         if own_conn:
             cur.execute("BEGIN IMMEDIATE")
+        _close_gaps(cur, user_id)
 
         # Sort descending to remove from end first
         positions = sorted(positions, reverse=True)
@@ -336,6 +383,7 @@ def queue_reorder(from_pos, to_pos, details=None, _conn=None):
     try:
         if own_conn:
             cur.execute("BEGIN IMMEDIATE")
+        _close_gaps(cur, user_id)
 
         # Get all songs
         cur.execute("""
@@ -415,6 +463,7 @@ def queue_reorder_batch(from_positions, to_position, details=None, _conn=None):
     try:
         if own_conn:
             cur.execute("BEGIN IMMEDIATE")
+        _close_gaps(cur, user_id)
 
         # Get all songs
         cur.execute("""
@@ -513,6 +562,7 @@ def queue_set_index(index, device_id=None, seq=None, details=None, _conn=None):
     try:
         if own_conn:
             cur.execute("BEGIN IMMEDIATE")
+        _close_gaps(cur, user_id)
 
         # New device+seq approach: each device has its own sequence counter
         if device_id is not None and seq is not None:
@@ -587,6 +637,8 @@ def queue_sort(sort_by='artist', order='asc', details=None):
 
 
 def _queue_sort_locked(cur, user_id, sort_by, order):
+    _close_gaps(cur, user_id)
+
     # Get current playing song UUID before sorting
     cur.execute("""
         SELECT queue_index FROM user_playback_state WHERE user_id = ?
