@@ -18,6 +18,7 @@ SOURCES=(web/build.sh web/src web/libxmp)
 SCRIPTS=(web/site/xmp.js web/site/stamp.js web/site/xmp-stream.js web/site/modviz.wasm)
 
 [ -f "$FROM/web/src/modviz.c" ] || { echo "error: no mod-viz checkout at $FROM" >&2; exit 1; }
+FROM="$(cd "$FROM" && pwd)"  # we change directory below
 if [ -n "$(git -C "$FROM" status --porcelain -- "${SOURCES[@]}" "${SCRIPTS[@]}")" ]; then
     echo "error: mod-viz has uncommitted changes to the engine; commit them there first" >&2
     git -C "$FROM" status --short -- "${SOURCES[@]}" "${SCRIPTS[@]}" >&2
@@ -34,7 +35,16 @@ patch --quiet --no-backup-if-mismatch site/xmp-stream.js "$REPO/third_party/modv
 
 echo "==> checking that the sources build the wasm"
 cp site/modviz.wasm shipped.wasm
-if sh build.sh > build.log 2>&1; then
+# Whether this machine can build at all. If it can, a build that fails is the sources' fault
+cat > probe.c <<'C'
+#include <stdlib.h>
+#include <string.h>
+__attribute__((export_name("probe")))
+char *probe(int n) { char *p = malloc(n); return p ? memset(p, 1, n) : p; }
+C
+if clang --target=wasm32-wasi -O2 -mexec-model=reactor -Wl,--strip-all -o probe.wasm probe.c > build.log 2>&1; then
+    sh build.sh > build.log 2>&1 || {
+        echo "error: the sources do not build:" >&2; tail -20 build.log >&2; exit 1; }
     cmp -s site/modviz.wasm shipped.wasm || {
         echo "error: the sources build a different modviz.wasm (another clang or wasi-libc?)" >&2; exit 1; }
     echo "    identical"
