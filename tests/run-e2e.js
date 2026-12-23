@@ -130,6 +130,7 @@ async function runLane0Contract(results) {
         'backend/test_sync_contract.py',
         'backend/test_search_scoping.py',
         'backend/test_sql_schema.py',
+        'backend/test_streaming.py',
     ];
     const r = spawnSync(env.VENV_PYTHON, ['-m', 'pytest', ...CONTRACT_SUITES, '-q'], {
         cwd: REPO_ROOT,

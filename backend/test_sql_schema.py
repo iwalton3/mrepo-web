@@ -47,7 +47,7 @@ from backend import db as db_mod  # noqa: E402
 BACKEND = _repo_root / 'backend'
 
 SKIP_FILES = {'test_sql_schema.py', 'test_sync_contract.py',
-              'test_search_scoping.py', 'test_music_search.py'}
+              'test_search_scoping.py', 'test_music_search.py', 'test_streaming.py'}
 
 # backend/ai_service/ talks to METADATA_DB (analyzer.py:177, 211), a SEPARATE
 # database from the app's MUSIC_DB. Its tables (`embeddings`, ...) are not in
