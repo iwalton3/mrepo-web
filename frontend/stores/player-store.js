@@ -1466,6 +1466,8 @@ class AudioController {
                     return this.next({ userInitiated: false });
                 }
                 audioUrl = getStreamUrl(song.uuid, song.type);
+                // A song restored at page load may have come before the engine was ready
+                this.store.state.currentSong = withEngine(song);
             }
             this.audio.src = audioUrl;
             this._updateMediaSessionMetadata(song);
@@ -6143,6 +6145,7 @@ class AudioController {
                         let audioUrl = await getAudioUrl(song.uuid);
                         if (!audioUrl && offlineStore.state.isOnline && !offlineStore.state.workOfflineMode) {
                             audioUrl = getStreamUrl(song.uuid, song.type);
+                            this.store.state.currentSong = withEngine(this.store.state.currentSong);
                         }
                         if (audioUrl) {
                             this.audio.src = audioUrl;

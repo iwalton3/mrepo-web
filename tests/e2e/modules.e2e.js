@@ -11,9 +11,9 @@ const test = new TestHelper();
 const SECONDS = 4 * 64 * 6 * 0.02;  // 4 patterns of 64 rows, 6 ticks a row, 125 BPM
 
 /** Plays song number `index` as a module whose file is `file`: 'module', or a URL. */
-const play = (index, file) => test.page.evaluate(async (index, file) => {
+const play = (index, file, restored = false) => test.page.evaluate(async (index, file, restored) => {
     const { profile } = await import('/profile.js');
-    const { player } = await import('/stores/player-store.js');
+    const { player, playerStore } = await import('/stores/player-store.js');
     const { songs } = await import('/api/music-api.js');
     if (file === 'module') {
         // M.K.: title, 31 sample headers, order list, one pattern with a note, one looped sample
@@ -27,8 +27,12 @@ const play = (index, file) => test.page.evaluate(async (index, file) => {
     }
     profile.endpoints.moduleUrl = () => file;
     const song = (await songs.list({ limit: 10 })).items[index];
-    await player.play({ ...song, type: 'mod', seekable: 0 });
-}, index, file);
+    const module = { ...song, type: 'mod', seekable: 0 };
+    if (!restored) return void await player.play(module);
+    // As a page load leaves it: a song on show, nothing loaded yet
+    playerStore.state.currentSong = module;
+    await player.togglePlayPause();
+}, index, file, restored);
 
 const state = () => test.page.evaluate(async () => {
     const { audioController, playerStore } = await import('/stores/player-store.js');
@@ -60,6 +64,15 @@ const waitFor = async (what, check) => {
         const s = await waitFor('should play', (s) => s.engine && s.time > 0.1);
         await test.assert(Math.abs(s.duration - SECONDS) < 0.2, `length ${s.duration}, expected ${SECONDS}`);
         await test.assertEqual(s.seekable, 1);
+        await test.page.evaluate(async () => (await import('/stores/player-store.js')).player.seek(20));
+        await waitFor('should play on from 20 s', (s) => s.time > 20.1 && !s.paused);
+    });
+
+    await test.test('a module on show since the page loaded seeks too', async () => {
+        await test.page.reload({ waitUntil: 'networkidle2' });
+        await test.page.waitForFunction(async () => (await import('/modules/engine.js')).engineReady(), { timeout: 20000 });
+        await play(2, 'module', true);
+        await waitFor('should play', (s) => s.engine && s.time > 0.1);
         await test.page.evaluate(async () => (await import('/stores/player-store.js')).player.seek(20));
         await waitFor('should play on from 20 s', (s) => s.time > 20.1 && !s.paused);
     });
