@@ -4,6 +4,7 @@ Queue API module for mrepo.
 Provides server-side queue management for playback.
 """
 
+from collections import defaultdict, deque
 from datetime import datetime
 
 from ..app import api_method
@@ -596,6 +597,32 @@ def queue_reorder_batch(from_positions, to_position, details=None, _conn=None):
             except:
                 pass
         raise
+
+
+def _order_queue(cur, user_id, uuids):
+    """Put the queue in the order of `uuids`, as a sort that was made offline left it. For the sync only.
+
+    Each uuid takes the first row of that song that is not taken yet. One without a row left is passed
+    over. Rows that no uuid names, which another device added since, go to the end in their own order.
+    The current row stays with its song. An empty list changes nothing.
+    """
+    if uuids:
+        _close_gaps(cur, user_id)
+        cur.execute("SELECT song_uuid FROM user_queue WHERE user_id = ? ORDER BY position", (user_id,))
+        songs = [row['song_uuid'] for row in cur.fetchall()]
+        free = defaultdict(deque)
+        for i, uuid in enumerate(songs):
+            free[uuid].append(i)
+        rows = [free[uuid].popleft() for uuid in uuids if free[uuid]]
+        rows += sorted(i for left in free.values() for i in left)
+        _write_queue(cur, user_id, [songs[i] for i in rows])
+
+        cur.execute("SELECT queue_index FROM user_playback_state WHERE user_id = ?", (user_id,))
+        index = cur.fetchone()['queue_index'] or 0
+        if index in rows:
+            cur.execute("UPDATE user_playback_state SET queue_index = ?, updated_at = ? WHERE user_id = ?",
+                        (rows.index(index), datetime.utcnow(), user_id))
+    return {'success': True}
 
 
 @api_method('queue_set_index', require='user')

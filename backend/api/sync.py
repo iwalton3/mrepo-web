@@ -348,6 +348,7 @@ def _execute_sync_op(op_type, payload, details, _conn=None):
             device_id=_get_param(p, 'deviceId', 'device_id'),
             seq=p.get('seq'), uuid=p.get('uuid'),
             details=details, _conn=_conn),
+        'queue.order': lambda p: queue._order_queue(_conn.cursor(), details['user_id'], p.get('uuids')),
         'queue.reorder': lambda p: _sync_queue_reorder(p, details, _conn),
         'queue.reorderBatch': lambda p: _sync_queue_reorder_batch(p, details, _conn),
 

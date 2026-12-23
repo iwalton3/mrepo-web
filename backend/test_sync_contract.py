@@ -866,6 +866,57 @@ class QueueAnswersContractTest(unittest.TestCase):
                         self._call('queue_set_index', index, 'dev-a', 2, **song)
                     self.assertEqual(self._seen(), ([1, 2, 3, 4], want))
 
+    def _order(self, numbers):
+        self._push_and_commit([('queue.order', {'uuids': [self.songs[n] for n in numbers]})])
+
+    def test_order_is_taken_and_the_current_song_kept(self):
+        self._seed([0, 2, 1], 1, 4)
+        self._order([0, 1, 2])
+        self.assertEqual(self._seen(), ([0, 1, 2], 2))
+        r = self._call('queue_list')
+        self.assertEqual((r['activeDeviceId'], r['activeDeviceSeq']), ('dev-a', 4))
+
+    def test_order_drops_hidden_rows(self):
+        self._show(0)
+        self._seed([0, 2, 1], 1)
+        self._hide(0)
+        self._order([1, 0, 2])
+        self.assertEqual(self._seen(), ([1, 2], 2))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM user_queue").fetchone()[0], 2)
+
+    def test_order_uses_the_copies_of_a_song_in_turn(self):
+        # The second copy of 1 plays: it is the second one in the new order, too
+        self._seed([1, 2, 1, 3], 2)
+        self._order([3, 1, 1, 2])
+        self.assertEqual((self._seen(), self._call('queue_list')['queueIndex']), (([3, 1, 1, 2], 1), 2))
+
+    def test_order_adds_nothing(self):
+        self._seed([1, 2], 0)
+        self._order([2, 5, 2, 1])
+        self.assertEqual(self._seen(), ([2, 1], 1))
+
+    def test_order_keeps_what_it_does_not_name(self):
+        # 4 and 5 were added elsewhere: one in the middle, one at the end
+        self._seed([3, 4, 1, 2, 5], 1)
+        self._order([1, 2, 3])
+        self.assertEqual(self._seen(), ([1, 2, 3, 4, 5], 4))
+
+    def test_an_empty_order_changes_nothing(self):
+        self._show(0)
+        self._seed([0, 2, 1], 1)
+        self._hide(0)
+        self._order([])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM user_queue").fetchone()[0], 3)
+
+    def test_what_follows_an_order_finds_its_rows(self):
+        s = self.songs
+        self._seed([1, 3, 2], 1, 1)
+        self._push_and_commit([
+            ('queue.order', {'uuids': [s[1], s[2], s[3]]}),
+            ('queue.remove', {'positions': [0], 'items': [{'position': 0, 'uuid': s[1]}]}),
+            ('queue.setIndex', {'index': 0, 'uuid': s[2], 'deviceId': 'dev-a', 'seq': 2})])
+        self.assertEqual(self._seen(), ([2, 3], 2))
+
 
 class QueueRemoveChosenSongTest(unittest.TestCase):
     """queue_remove(items=[{position, uuid}]) takes the song that was chosen, wherever it is now."""
