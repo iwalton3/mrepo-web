@@ -72,6 +72,16 @@ def get_mime_type(ext):
     return mime or 'audio/mpeg'
 
 
+def _song_path(song):
+    """The song's file. A relative path in the database is looked up in the media paths."""
+    path = Path(song['file'])
+    if not path.is_absolute():
+        for media_path in current_app.config.get('MEDIA_PATHS', []):
+            if (Path(media_path) / path).exists():
+                return (Path(media_path) / path).absolute()
+    return path.absolute()  # send_file would look in the package's own folder
+
+
 @bp.route('/stream/<uuid>')
 def stream_audio(uuid):
     """Stream an audio file by UUID.
@@ -88,17 +98,7 @@ def stream_audio(uuid):
     if not song:
         abort(404)
 
-    # Get the file path from database
-    file_path = Path(song['file'])
-
-    # If path is relative, try to resolve against media paths
-    if not file_path.is_absolute():
-        for media_path in current_app.config.get('MEDIA_PATHS', []):
-            candidate = Path(media_path) / file_path
-            if candidate.exists():
-                file_path = candidate
-                break
-
+    file_path = _song_path(song)
     if not file_path.exists():
         current_app.logger.error(f'Audio file not found: {file_path}')
         abort(404)
@@ -126,7 +126,7 @@ def stream_module(uuid):
     song = cur.fetchone()
     if not song or (song['type'] or '').lower().lstrip('.') not in TRANSCODE_FORMATS:
         abort(404)
-    path = Path(song['file'])
+    path = _song_path(song)
     if not path.is_file():
         abort(404)
     return send_file(path, mimetype='application/octet-stream', conditional=True)
