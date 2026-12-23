@@ -137,7 +137,7 @@ const watchMeter = (n = 8) => test.page.evaluate(async (count) => {
     await test.test('a saved theme is in place before the app starts, and an unknown one is harmless', async () => {
         const probe = await test.page.evaluateOnNewDocument(() => {
             document.addEventListener('DOMContentLoaded', () => {
-                window.__early = [document.documentElement.dataset.theme, document.getElementById('theme-link')?.sheet !== null];
+                window.__early = [document.documentElement.dataset.theme, !!document.getElementById('theme-link')?.sheet];
             });
         });
         await reloadWith('llama', null);
