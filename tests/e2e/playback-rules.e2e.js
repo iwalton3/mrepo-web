@@ -1,0 +1,476 @@
+/**
+ * playback-rules.e2e.js - what the player promises: the music does not end by itself, Pause and Stop mean
+ * silence, and the song shown, the row marked and the song heard are one and the same.
+ *
+ * Every case is a function that runs in the page, in a browser context of its own: cases that shared a page
+ * disturbed each other. Several browsers work through the list at once, each as a user of its own, as the
+ * queue belongs to the user. A case with a page load in it is a list of functions. S1, P1, L1 and so on are the
+ * names the faults have in the review of 2026-12-23.
+ */
+
+const puppeteer = require('puppeteer');
+process.setMaxListeners(0);
+const TestHelper = require('../test-helper');
+const test = new TestHelper();
+
+const URL = process.env.TEST_URL;
+const BROWSERS = Number(process.env.RULES_BROWSERS || 6);
+
+/** What a case can use. Runs in the page. */
+const scope = `
+const { audioController: ac, player } = await import('/stores/player-store.js');
+const { profile } = await import('/profile.js');
+const s = player.state, [A, B, C, D, E, F, G] = songs;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const nm = (u) => { const i = songs.findIndex((x) => u && u.includes(x.uuid)); return i < 0 ? '-' : 'ABCDEFG'[i]; };
+const on = (el) => !el.paused && !el.ended;
+/** How loud an element is: 0 as long as it has nothing to give. */
+const loud = (el) => !on(el) || el.readyState < 3 ? 0
+    : Math.round(100 * el.volume * (ac._dualPipelineActive ? ac._fadeGains[ac._audioElements.indexOf(el)].gain.value : 1)) / 100;
+const fading = () => '_crossfadeInProgress' in ac ? ac._crossfadeInProgress : !!ac._fade;
+const now = () => 'shown ' + nm(s.currentSong?.uuid) + ' at ' + s.queueIndex + ' of ' + s.queue.map((x) => nm(x.uuid)).join('') + ', heard ' + nm(ac.audio.src)
+    + (on(ac.audio) ? ' at ' + loud(ac.audio) : ' stopped') + ' ' + ac.audio.currentTime.toFixed(1) + ' s'
+    + (on(ac.preloadAudio) ? ', and ' + nm(ac.preloadAudio.src) + ' at ' + loud(ac.preloadAudio) : '') + (s.isPlaying ? '' : ', shows paused') + (s.error ? ', error: ' + s.error : '');
+const is = (got, want, what) => { if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(what + ': ' + JSON.stringify(got) + ', not ' + JSON.stringify(want) + ' (' + now() + ')'); };
+const until = async (what, f, ms = 8000) => {
+    for (const end = performance.now() + ms; performance.now() < end; await wait(20)) if (f()) return;
+    throw new Error(what + ': never (' + now() + ')');
+};
+/** The song plays, alone and at its own volume, and it is the one that is shown and marked. */
+const plays = async (song, ms = 8000) => {
+    let good = 0, at = -1, why;
+    for (const end = performance.now() + ms; good < 4; await wait(100)) {
+        if (performance.now() > end) throw new Error(nm(song.uuid) + ' should play, but ' + why + ' (' + now() + ')');
+        const { audio } = ac;
+        why = s.currentSong?.uuid !== song.uuid ? 'it is not shown' : !audio.src.includes(song.uuid) ? 'another one is on the element'
+            : !on(audio) ? 'nothing plays' : audio.currentTime === at ? 'it stands still' : loud(audio) < 0.99 ? 'it is not at its own volume'
+            : on(ac.preloadAudio) ? 'another one plays as well' : !s.isPlaying ? 'it is shown as paused'
+            : s.queue.some((x) => x.uuid === song.uuid) && s.queue[s.queueIndex]?.uuid !== song.uuid ? 'another row is marked' : null;
+        at = audio.currentTime;
+        good = why ? 0 : good + 1;
+    }
+};
+/** Nothing is heard for so long, beginning shortly after now, and the player shows it. */
+const silent = async (ms) => {
+    await wait(150);
+    for (const end = performance.now() + ms; performance.now() < end; await wait(30)) {
+        if (on(ac.audio) || on(ac.preloadAudio)) throw new Error('it should be silent (' + now() + ')');
+        if (s.isPlaying) throw new Error('it is silent and shows that it plays (' + now() + ')');
+    }
+};
+// How the server gives a song: mode[uuid] = 'slow2500' (ms), 'gone' or 'stall'. The browser shares what it has
+// of an address between elements, so every load has one of its own.
+const mode = {};
+let loads = 0;
+const audioUrl = profile.endpoints.audioUrl;
+profile.endpoints.audioUrl = (id, ...rest) => { const u = audioUrl(id, ...rest); return u + (u.includes('?') ? '&' : '?') + 'as=' + (mode[id] || 'ok') + '&load=' + loads++; };
+/** Hold requests whose body matches, until the returned function is called. */
+const hold = (what) => {
+    const real = window.fetch;
+    let letGo;
+    const free = new Promise((r) => { letGo = r; });
+    window.fetch = async (url, options) => { if (what.test(options?.body || '')) await free; return real(url, options); };
+    return () => { window.fetch = real; letGo(); };
+};
+/** What another device does. */
+const elsewhere = (method, kwargs) => window.fetch('/api/', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ method, args: [], kwargs, version: 2 }) }).then((r) => r.json());
+const playlist = async (list) => {
+    const { id } = (await elsewhere('playlists_create', { name: 'rules ' + Math.random() })).result;
+    await elsewhere('playlists_add_songs', { playlist_id: id, song_uuids: list.map((x) => x.uuid) });
+    return id;
+};
+/** A new queue that plays its first song, with a crossfade of so many seconds. */
+const go = async (list, crossfade = 0) => {
+    await player.setShuffle(false);
+    await player.setRepeatMode('none');
+    s.scaEnabled = false;
+    await ac.setCrossfadeEnabled(crossfade > 0);
+    if (crossfade) ac.setCrossfadeDuration(crossfade);
+    await player.clearQueue();
+    await ac.addToQueue(list, true);
+    await until('the first song', () => ac.audio.currentTime > 0.2 && ac.audio.duration > 0);
+};
+const preloaded = () => until('the preload', () => ac.preloadedSong && ac.preloadAudio.readyState >= 3);
+/** So many seconds before the song's end. */
+const end = (x) => { ac.audio.currentTime = ac.audio.duration - x; };
+const heard = (song) => until(nm(song.uuid) + ' is heard', () => ac.audio.src.includes(song.uuid) && on(ac.audio) && ac.audio.currentTime > 0.1);
+/** The fade to B, after its start. */
+const fadeToB = async (seconds) => { end(seconds + 0.2); await heard(B); is(fading(), true, 'it fades'); };
+/** The longest time, in ms, with nothing to hear. Call the result to stop and get it. */
+const gap = () => {
+    let since = 0, most = 0;
+    const timer = setInterval(() => {
+        if (ac._audioElements.some(loud)) since = 0;
+        else { since ||= performance.now(); most = Math.max(most, performance.now() - since); }
+    }, 10);
+    return () => { clearInterval(timer); return Math.round(most); };
+};
+/** The stored offline copies' lookup of one song: held, or failing. */
+const lookup = (song, act) => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key) { if (key === song.uuid) act(); return get.call(this, key); };
+    return () => { IDBObjectStore.prototype.get = get; };
+};
+`;
+
+const cases = {
+    // ---- a fade, and what comes between
+
+    'S1 Next during a fade: the new song is heard': async () => {
+        await go([A, B, C, D], 3);
+        await fadeToB(3);
+        await wait(500);
+        player.next();
+        await wait(3500);  // past the end of the fade that was
+        await plays(C);
+    },
+    'S2 the audio is rebuilt while the next song loads, and the old one ends': async () => {
+        mode[B.uuid] = 'slow5000';
+        await go([A, B, C], 2);
+        end(2.1);
+        await until('the fade', fading);
+        await wait(200);
+        ac.switchLatencyMode('interactive', true);
+        await plays(B, 12000);
+    },
+    'S3 paused, then a seek into the last seconds: nothing starts': async () => {
+        await go([A, B, C], 4);
+        player.pause();
+        end(2.5);
+        await silent(3000);
+        is(nm(s.currentSong.uuid), 'A', 'shown');
+    },
+    'S4 Next just before a fade, a slow server: one song further, not two': async () => {
+        await go([A, B, C, D], 3);
+        const letGo = hold(/"queue_set_index"/);
+        end(3.4);
+        player.next();
+        await wait(1200);
+        letGo();
+        await wait(1500);
+        await plays(B);
+        is(s.queueIndex, 1, 'the marked row');
+    },
+    'N1 the new song ends during its own fade': async () => {
+        await go([A, B, C, D], 4);
+        await fadeToB(4);
+        await wait(400);
+        end(0.4);
+        await plays(C);
+    },
+    'N2 the system pauses the new song during a fade: both are silent': async () => {
+        await go([A, B, C, D], 4);
+        await fadeToB(4);
+        await wait(400);
+        ac.audio.pause();
+        await silent(3000);
+    },
+    'N3 Stop during a fade: both are silent': async () => {
+        await go([A, B, C, D], 4);
+        await fadeToB(4);
+        await wait(400);
+        player.stop();
+        await silent(1500);
+        is(s.currentSong, null, 'shown');
+    },
+    'N4 crossfade is switched off while the next song loads, and the old one has ended': async () => {
+        mode[B.uuid] = 'slow6000';
+        await go([A, B, C], 2);
+        end(2.1);
+        await until('the fade', fading);
+        await wait(2600);
+        ac.setCrossfadeEnabled(false);
+        await plays(B, 10000);
+    },
+    'N5 crossfade on, a seek into the last second: one element always plays': async () => {
+        await go([A, B, C], 3);
+        await preloaded();
+        const elements = [...ac._audioElements];
+        let dead = 0;
+        for (const el of elements) for (const type of ['pause', 'ended', 'play']) el.addEventListener(type, () => { if (!elements.some(on)) dead++; });
+        end(0.9);
+        await plays(B);
+        is(dead, 0, 'events with both stopped');
+    },
+    'P7 Previous while a fade loads, and the old song has just ended': async () => {
+        mode[B.uuid] = 'slow9000';
+        await go([A, B], 2);
+        end(1.9);
+        await until('the fade', fading);
+        await wait(2300);
+        player.previous();
+        await plays(A, 5000);
+    },
+    'P8 a crossfade of one second': async () => {
+        await go([A, B, C], 1);
+        await preloaded();
+        end(2);
+        await until('the fade', fading, 4000);
+        await plays(B);
+    },
+    'P9 a fade takes the preloaded song and does not load it again': async () => {
+        await go([A, B, C], 2);
+        await preloaded();
+        mode[B.uuid] = 'slow2500';
+        const stop = gap();
+        end(2.2);
+        await plays(B);
+        const longest = stop();
+        if (longest > 150) throw new Error(`nothing played for ${longest} ms`);
+    },
+
+    // ---- Pause, Stop, and who may end them
+
+    'S8 Next, then Pause at once: the next song is shown, and silent': async () => {
+        await go([A, B, C]);
+        player.next();
+        await Promise.resolve();
+        player.pause();
+        await silent(1500);
+        is(nm(s.currentSong.uuid), 'B', 'shown');
+        await player.resume();
+        await plays(B);
+    },
+    'S7 a second rebuild waits when Play is pressed': async () => {
+        await go([A, B, C]);
+        player.pause();
+        await wait(200);
+        ac.switchLatencyMode('interactive', true);
+        await wait(0);
+        ac.switchLatencyMode('playback', true);
+        player.play(B);
+        await plays(B);
+        is(s.error, null, 'error');
+    },
+    'L5 Pause while a song loads, then the system gives the sound back': async () => {
+        mode[B.uuid] = 'slow2000';
+        await go([A, B, C]);
+        player.next();
+        await wait(300);
+        player.pause();
+        await wait(2500);
+        ac.audio.play().catch(() => {});
+        await silent(1000);
+        is(s.error, null, 'error');
+    },
+    'after a call the system gives the sound back: the music goes on, and so does the next song': async () => {
+        await go([A, B, C]);
+        await preloaded();
+        ac.audio.pause();
+        await silent(500);
+        ac.audio.play();
+        await plays(A);
+        end(1.5);
+        await plays(B);
+    },
+    'after a Pause of the user\'s own the system can not start it': async () => {
+        await go([A, B, C]);
+        player.pause();
+        await wait(300);
+        ac.audio.play().catch(() => {});
+        await silent(1000);
+    },
+    'P4 Clear, then Play: the cleared song stays silent': async () => {
+        await go([A]);
+        await player.clearQueue();
+        await wait(200);
+        player.resume();
+        await silent(1000);
+    },
+    'P6 the sleep timer runs out as a song ends: Play goes on with the next one': async () => {
+        await go([A, B, C, D]);
+        await preloaded();
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        s.sleepTimerEndTime = Date.now();
+        end(1.5);
+        await wait(2500);
+        await silent(500);
+        delete document.visibilityState;
+        s.sleepTimerEndTime = null;
+        player.resume();
+        await plays(B);
+    },
+
+    // ---- a server that is slow, silent or broken
+
+    'S9 the server never answers queue_set_index: a row, Next, Previous': async () => {
+        await go([A, B, C, D]);
+        hold(/"queue_set_index"/);
+        player.playAtIndex(2);
+        await plays(C, 3000);
+        player.next();
+        await plays(D, 3000);
+        player.previous();
+        await plays(C, 3000);
+    },
+    'P13 the lookup of a downloaded copy fails at the end of a song': async () => {
+        await go([A, B, C]);
+        ac.preloadedSong = null;
+        ac._preloadingUuid = B.uuid;
+        lookup(B, () => { throw new DOMException('no', 'UnknownError'); });
+        end(2);
+        await plays(B);
+    },
+
+    // ---- the guard: a song that comes round
+
+    'the end of the queue does not loop': async () => {
+        await go([A, B]);
+        player.playAtIndex(1);
+        await plays(B);
+        end(1.5);
+        await wait(2000);
+        await silent(1500);
+    },
+    'no old song loops once the new one is heard': async () => {
+        await go([A, B, C]);
+        await preloaded();
+        end(1);
+        await plays(B);
+        is([ac.audio.loop, ac.preloadAudio.loop], [false, false], 'loops');
+    },
+    'L1 the next song is 6 s late, as a plain song: how loud': async () => {
+        player.setVolume(1);
+        mode[B.uuid] = 'slow10000';
+        await go([A, B, C], 0);
+        is(ac._dualPipelineActive, false, 'Web Audio');
+        const heardAt = [], begun = performance.now();
+        let paused = false;
+        end(1);
+        await until('the seek', () => loud(ac.audio));
+        while (nm(ac.audio.src) !== 'B' || ac.audio.currentTime < 2.5) {
+            if (performance.now() - begun > 16000) throw new Error('B never comes: ' + now());
+            const v = Object.fromEntries(ac._audioElements.map((el) => [nm(el.src), loud(el)]));
+            heardAt.push([Math.round(performance.now() - begun), v.A ?? 0, v.B ?? 0]);
+            await wait(100);
+        }
+        const mute = heardAt.filter(([, a, b]) => !a && !b);
+        is(mute.length, 0, 'moments of silence');
+        const quiet = heardAt.filter(([, a, b]) => !b && a === 0.05).length, late = heardAt.filter(([, , b]) => !b).length;
+        is(heardAt[0].slice(1), [1, 0], 'at first');
+        is(quiet > 20 && heardAt.filter(([, a, b]) => !b && a !== 1 && a !== 0.05).length <= 1, true, 'then the old one at 0.05: ' + quiet + ' of ' + late);
+        await plays(B);
+    },
+    'L1 the next song is 6 s late, through Web Audio: how loud': async () => {
+        await ac._ensureAudioPipeline();
+        player.setVolume(1);
+        mode[B.uuid] = 'slow10000';
+        await go([A, B, C], 0);
+        is(ac._dualPipelineActive, true, 'Web Audio');
+        const heardAt = [], begun = performance.now();
+        let paused = false;
+        end(1);
+        await until('the seek', () => loud(ac.audio));
+        while (nm(ac.audio.src) !== 'B' || ac.audio.currentTime < 2.5) {
+            if (performance.now() - begun > 16000) throw new Error('B never comes: ' + now());
+            const v = Object.fromEntries(ac._audioElements.map((el) => [nm(el.src), loud(el)]));
+            heardAt.push([Math.round(performance.now() - begun), v.A ?? 0, v.B ?? 0]);
+            await wait(100);
+        }
+        const mute = heardAt.filter(([, a, b]) => !a && !b);
+        is(mute.length, 0, 'moments of silence');
+        const quiet = heardAt.filter(([, a, b]) => !b && a === 0.05).length, late = heardAt.filter(([, , b]) => !b).length;
+        is(heardAt[0].slice(1), [1, 0], 'at first');
+        is(quiet > 20 && heardAt.filter(([, a, b]) => !b && a !== 1 && a !== 0.05).length <= 1, true, 'then the old one at 0.05: ' + quiet + ' of ' + late);
+        await plays(B);
+    },
+    'L1 the next song is 6 s late, with crossfade: how loud': async () => {
+        player.setVolume(1);
+        mode[B.uuid] = 'slow10000';
+        await go([A, B, C], 3);
+        is(ac._dualPipelineActive, true, 'Web Audio');
+        const heardAt = [], begun = performance.now();
+        let paused = false;
+        end(4);
+        await until('the seek', () => loud(ac.audio));
+        while (nm(ac.audio.src) !== 'B' || ac.audio.currentTime < 2.5) {
+            if (performance.now() - begun > 16000) throw new Error('B never comes: ' + now());
+            const v = Object.fromEntries(ac._audioElements.map((el) => [nm(el.src), loud(el)]));
+            heardAt.push([Math.round(performance.now() - begun), v.A ?? 0, v.B ?? 0]);
+            await wait(100);
+        }
+        const mute = heardAt.filter(([, a, b]) => !a && !b);
+        is(mute.length, 0, 'moments of silence');
+        const quiet = heardAt.filter(([, a, b]) => !b && a === 0.05).length, late = heardAt.filter(([, , b]) => !b).length;
+        is(heardAt[0].slice(1), [1, 0], 'at first');
+        is(quiet > 20 && heardAt.filter(([, a, b]) => !b && a !== 1 && a !== 0.05).length <= 1, true, 'then the old one at 0.05: ' + quiet + ' of ' + late);
+        await plays(B);
+    },
+
+    // ---- history
+
+    'history: one entry and one update for each song that has played': async () => {
+        const calls = [], real = window.fetch;
+        window.fetch = (url, options) => {
+            const [, what] = /"method":"history_(record|update)"/.exec(options?.body || '') || [];
+            if (what) { const k = JSON.parse(options.body).kwargs; calls.push(what + (k.song_uuid ? ' ' + nm(k.song_uuid) : '') + (k.skipped ? ' skipped' : '')); }
+            return real(url, options);
+        };
+        const got = {};
+        for (const [name, crossfade, late, one] of [['plain', 0, 0], ['crossfade', 2, 0], ['late', 0, 3000], ['late crossfade', 2, 3000], ['repeat one', 0, 0, true]]) {
+            delete mode[B.uuid];
+            await go([A, B, C], crossfade);
+            if (late) { mode[B.uuid] = 'slow' + late; ac.preloadedSong = null; }
+            if (one) await player.setRepeatMode('one');
+            await wait(700);
+            calls.length = 0;
+            end(crossfade + 1.5);
+            await wait(3500 + late + crossfade * 1000);
+            got[name] = calls.join(', ');
+        }
+        const next = 'update, record B';
+        is(got, { plain: next, crossfade: next, late: next, 'late crossfade': next, 'repeat one': 'update, record A' }, 'requests at the end of A');
+    },
+};
+
+async function run(browser, user, songs, steps) {
+    const context = await browser.createIncognitoBrowserContext();
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+        await page.goto(URL + '/config.js');
+        await page.evaluate((user) => fetch('/api/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'auth_login', args: [], kwargs: user, version: 2 }) }).then((r) => r.json()), user);
+        await page.setBypassServiceWorker(true);
+        await page.setRequestInterception(true);
+        const seen = new Set();
+        page.on('request', async (request) => {
+            const url = request.url(), [, as, ms] = /[?&]as=([a-z]+)(\d*)/.exec(url) || [];
+            if (as === 'stall') return;
+            if (as === 'gone') return request.respond({ status: 404, body: '' }).catch(() => {});
+            if (as === 'slow' && !seen.has(url)) { seen.add(url); await new Promise((r) => setTimeout(r, Number(ms))); }
+            request.continue().catch(() => {});
+        });
+        for (const step of [].concat(steps)) {
+            await page.goto('about:blank');
+            await page.goto(URL + '/#/history/', { waitUntil: 'load' });
+            await page.waitForFunction(async () => (await import('/stores/player-store.js')).player.state.queueLoaded, { timeout: 15000 });
+            await page.evaluate(`(async (songs) => { ${scope} await (${step})(); })(${JSON.stringify(songs)})`);
+        }
+        if (errors.length) throw new Error(`page errors: ${errors.join(' | ')}`);
+    } finally {
+        await context.close();
+    }
+}
+
+(async () => {
+    await test.setup();
+    await test.loginAsAdmin();
+    const songs = (await test.apiCall('songs_list', { limit: 120 })).result.items
+        .filter((x) => x.duration_seconds > 20 && x.duration_seconds < 700 && !['mod', 'xm', 'it', 's3m'].includes(x.type)).slice(0, 7);
+    const only = process.env.TEST_ONLY && new RegExp(process.env.TEST_ONLY);
+    const names = Object.keys(cases).filter((name) => !only || only.test(name));
+    const left = [...names], done = {}, tell = {};
+    for (const name of names) done[name] = new Promise((resolve) => { tell[name] = resolve; });
+    const work = Array.from({ length: Math.min(BROWSERS, names.length) }, async (_, i) => {
+        const user = { username: `rules${i}`, password: 'playback-rules' };
+        await test.apiCall('users_create', user);
+        const browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox', '--mute-audio', '--autoplay-policy=no-user-gesture-required'], executablePath: process.env.RULES_BROWSER || undefined });
+        for (let name; (name = left.shift());) await run(browser, user, songs, cases[name]).then(() => tell[name](null), (e) => tell[name](e));
+        await browser.close();
+    });
+    for (const name of names) await test.test(name, async () => { const e = await done[name]; if (e) throw e; });
+    await Promise.all(work);
+    await test.teardown();
+})();

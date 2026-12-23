@@ -379,6 +379,9 @@ export const playerStore = createStore({
  *
  * Wraps HTML5 Audio element with Media Session API support.
  */
+/** For a song that has come round: hardly heard, but not silent. */
+const LOOP_VOLUME = 0.05;
+
 class AudioController {
     constructor(store) {
         this.store = store;
@@ -409,7 +412,6 @@ class AudioController {
         this._currentHistoryId = null;  // ID of current history entry (for updating on end/skip)
         this._saveInterval = null;
         this._pipelineRebuild = null;  // In-flight switchLatencyMode(); see that method
-        this._rebuilds = 0;            // How many were asked for
         this._audioSourceVersion = 0;  // Incremented when primary audio source changes
         this._audioSourceCallbacks = [];  // Callbacks notified when source changes
         this._serverSyncPending = false;
@@ -422,10 +424,8 @@ class AudioController {
         this._shuffleHistoryMaxSize = 50;
 
         // Crossfade state
-        this._crossfadeInProgress = false;
-        this._crossfadeSkipRamp = false;
-        this._crossfadeFailed = false;  // For the current song, which then ends without a fade
-        this._crossfadeSeekLockout = false;  // Prevents repeated seeks from triggering multiple crossfades
+        this._fade = null;    // {seconds, timer}: the song that starts fades in. No timer yet: it is not heard yet
+        this._silent = null;  // 'user' or 'system': who paused. Nothing starts until it is cleared; see _settle()
 
         // Loudness compensation state
         this._loudnessInitialized = false;
@@ -631,24 +631,13 @@ class AudioController {
     }
 
     /**
-     * Initialize audio pipeline on startup if any effects are enabled.
-     * Called after server load attempt, but runs regardless of server success.
-     * Checks: EQ, crossfade, crossfeed, loudness, noise
+     * Build the audio pipeline on startup. Both elements always play through it, effects or not: with one
+     * way to play there is one way to change songs. Called after the server load attempt, successful or not.
      */
     async _initAudioPipelineOnStartup() {
-        // Check if ANY effect is enabled that requires the audio pipeline
-        const needsPipeline =
-            this.store.state.eqEnabled ||
-            this.store.state.crossfadeEnabled ||
-            this.store.state.crossfeedEnabled ||
-            this.store.state.loudnessEnabled ||
-            this.store.state.noiseEnabled;
-
-        if (!needsPipeline) return;
-
-        // If EQ is not enabled but other effects are, just build the pipeline
-        if (!this.store.state.eqEnabled) {
-            console.log('[Startup] Initializing pipeline for non-EQ effects');
+        const s = this.store.state;
+        if (!s.eqEnabled && !s.crossfadeEnabled && !s.crossfeedEnabled && !s.loudnessEnabled && !s.noiseEnabled) return;
+        if (!s.eqEnabled) {
             await this._ensureAudioPipeline();
             return;
         }
@@ -910,19 +899,21 @@ class AudioController {
     }
 
     _setupEventListeners(audioElement = this.audio) {
+        audioElement.addEventListener('seeking', () => {
+            if (audioElement === this.audio) return this._checkLoop();
+            if (audioElement.loop) audioElement._over = true;  // the old song, see _settle()
+            this._settle();
+        });
+
         audioElement.addEventListener('timeupdate', () => {
             // Only update state if this is still the active audio element
             if (audioElement !== this.audio) return;
             this.store.state.currentTime = this.audio.currentTime;
-            // If we're receiving timeupdate, audio is playing - ensure state reflects this
-            // This guards against any state corruption from race conditions
-            if (!this.audio.paused && !this.store.state.isPlaying) {
-                this.store.state.isPlaying = true;
-                this.store.state.isPaused = false;
-            }
             this._updateMediaSessionPosition();
-            this._checkCrossfade();
-            this._checkHandoff();
+            if (audioElement.paused) return;  // comes just before a pause event, which tells whose pause it is
+            this._checkLoop();
+            this._settle();
+            this._checkAdvance();
         });
 
         audioElement.addEventListener('loadedmetadata', () => {
@@ -946,32 +937,18 @@ class AudioController {
             // Played again (resume after the end of the queue): it can end again
             if (this._advancedFrom === audioElement) this._advancedFrom = null;
             // Only update state if this is still the active audio element
-            if (audioElement !== this.audio) return;
-            this.store.state.isPlaying = true;
-            this.store.state.isPaused = false;
+            if (audioElement !== this.audio || audioElement.paused) return;
+            if (this._silent === 'system') this._silent = null;  // it gives the sound back
             this.playStartTime = Date.now();
-            if ('mediaSession' in navigator) {
-                navigator.mediaSession.playbackState = 'playing';
-            }
-            this._updateMediaSessionPosition();
-            // Fade comfort noise in with playback
-            this._updateNoiseOutput();
+            this._settle();
         });
 
         audioElement.addEventListener('pause', () => {
             // Only update state if this is still the active audio element
-            if (audioElement !== this.audio) return;
-            // Don't update state during crossfade - old element's pause event would corrupt state
-            // Manual pause during crossfade is handled by pause() which cancels crossfade first
-            if (this._crossfadeInProgress) return;
-            this.store.state.isPlaying = false;
-            this.store.state.isPaused = true;
-            if ('mediaSession' in navigator) {
-                navigator.mediaSession.playbackState = 'paused';
-            }
-            this._updateMediaSessionPosition();
-            // Fade comfort noise out with playback
-            this._updateNoiseOutput();
+            // Its own end is dealt with by 'ended'
+            if (audioElement !== this.audio || !audioElement.paused || audioElement.ended) return;
+            // Ours are shown at once, see _settle(). So this is the system's: headphones unplugged, a call
+            if (!this._silent && (this.store.state.isPlaying || this._advanceActive > 0)) this._silence('system');
         });
 
         audioElement.addEventListener('ended', () => {
@@ -1145,7 +1122,8 @@ class AudioController {
     /** The current song has played to its end: complete its history entry. */
     _recordPlayed() {
         const { currentSong, scaEnabled } = this.store.state;
-        if (!currentSong) return;
+        if (!currentSong || this.audio._recorded) return;
+        this.audio._recorded = true;  // once, however often it comes round
         const duration = this.playStartTime
             ? Math.floor((Date.now() - this.playStartTime) / 1000)
             : 0;
@@ -1170,17 +1148,134 @@ class AudioController {
     }
 
     /**
-     * Advance after the current song. Runs from _checkHandoff() just before
+     * Put the player in the state it must be in. Every start, pause and fade ends here, and so does
+     * each timeupdate, so whatever went wrong before lasts no longer than that.
+     */
+    _settle() {
+        const { audio, preloadAudio: other, store: { state } } = this;
+        if (this._silent) {
+            this._audioElements.forEach(el => el.pause());
+            if (this._fade) return this._endFade();
+        }
+        const plays = !audio.paused && !audio.ended, sounds = this._sounds(audio);
+
+        // The marked row is the playing song's, if it has one
+        const { queue, currentSong } = state;
+        if (plays && this._advanceActive === 0 && currentSong) {
+            if (queue[state.queueIndex]?.uuid !== currentSong.uuid) {
+                const row = this._findNearestOccurrence(queue, currentSong.uuid, state.queueIndex);
+                if (row >= 0) state.queueIndex = row;
+            }
+        }
+
+        if (state.isPlaying !== plays || state.isPaused !== (!plays && !!currentSong)) {
+            state.isPlaying = plays;
+            state.isPaused = !plays && !!currentSong;
+            if ('mediaSession' in navigator) navigator.mediaSession.playbackState = plays ? 'playing' : 'paused';
+            this._updateMediaSessionPosition();
+            this._updateNoiseOutput();  // comfort noise comes and goes with playback
+        }
+
+        if (this._fade?.timer) return;  // the curves have the volumes; _endFade() comes back here
+        if (this._fade && sounds) {
+            if (this._sounds(other) && !other._over && this._left(other) > HANDOFF_FINISH_S) return this._ramp();
+            this._fade = null;
+        }
+        // One song sounds, at its own volume. Until it does the old one goes on, round and round if need be:
+        // quietly, except for the last moments of a song that was not skipped
+        const finishing = this._isFinishing(other);
+        if (sounds && !finishing) other.pause();
+        other.loop = !sounds && !other.paused && other.seekable.length > 0;
+        this._setFade(this._primaryIndex, this._fade ? 0 : audio._over ? LOOP_VOLUME : 1);
+        this._setFade(1 - this._primaryIndex, other.paused ? 0 : finishing || (other._full && !other._over) ? 1 : LOOP_VOLUME);
+    }
+
+    /** Whether an element has sound to give, not only a wish to play. */
+    _sounds(el) {
+        return !el.paused && !el.ended && el.readyState > HTMLMediaElement.HAVE_CURRENT_DATA;
+    }
+
+    /** The gain of an element's fade node. A new node, as an interrupted curve holds the old one's. */
+    _setFade(index, value) {
+        const node = this._fadeGains[index], el = this._audioElements[index];
+        if (this._dualPipelineActive) {
+            if (Math.abs(node.gain.value - value) > 0.001) this._forceRecreateGainAtIndex(index, value);
+        } else if (value !== 1) {  // no mixer: turn the element itself down
+            el.volume = Math.min(el.volume, value);
+            el._quiet = true;
+        } else if (el._quiet && el === this.audio) {
+            el._quiet = false;
+            this._applyReplayGain();
+        }
+    }
+
+    /** Fade the new song in over the old one's last seconds, at equal power. */
+    _ramp() {
+        const fade = this._fade;
+        const seconds = Math.min(fade.seconds, this._left(this.preloadAudio));
+        const curve = (f) => Float32Array.from({ length: 100 }, (_, i) => f(i / 99 * Math.PI / 2));
+        for (const [index, from, f] of [[1 - this._primaryIndex, 1, Math.cos], [this._primaryIndex, 0, Math.sin]]) {
+            this._forceRecreateGainAtIndex(index, from);
+            this._fadeGains[index].gain.setValueCurveAtTime(curve(f), this._audioContext.currentTime + 0.01, seconds);  // after the value just set
+        }
+        fade.timer = setTimeout(() => this._endFade(), seconds * 1000 + 50);
+        this._notifyAudioSourceChange();
+    }
+
+    /** End the fade, done or not: the song on this.audio goes on alone. The only way a fade ends. */
+    _endFade() {
+        if (!this._fade) return;
+        clearTimeout(this._fade.timer);
+        this._fade = null;
+        this.preloadAudio.pause();
+        this.preloadAudio.src = '';
+        this.preloadedSong = null;
+        this._settle();
+        this._applyReplayGain();
+        this._notifyAudioSourceChange();
+        this._preloadNext();
+        if (this.audio.ended) this._handleTrackEnd();  // it ended during the fade
+    }
+
+    /** The end of the queue. A song that still plays, or is on its way, goes on. */
+    _nothingFollows() {
+        if (this.audio.error || this.audio.ended) this._silence('user');
+        else this._settle();
+    }
+
+    /** Pause, by the user or by the system. What is on its way is made ready, and stays silent. */
+    _silence(by) {
+        this._silent = by;
+        this._settle();
+    }
+
+    /**
+     * Near its end the current song is set to loop, if another one follows. Should anything keep that one
+     * from starting, the song comes round, quietly, instead of leaving a silence, in which Android freezes
+     * a page in the background. The advance it owes is then tried until it succeeds.
+     */
+    _checkLoop() {
+        const el = this.audio, at = el.currentTime, back = at < el._at;
+        el._at = at;  // seek() sets it to 0
+        if (el.loop && back) {
+            el._over = true;
+            this._settle();
+        }
+        if (el._over) {
+            if (this._advanceActive > 0) return;
+            this._advancedFrom = null;
+            this._handleTrackEnd(el);
+        } else el.loop = el.duration - at < 5 && el.seekable.length > 0 && this._peekAutoNextIndex() !== -1;
+    }
+
+    /**
+     * Advance after the current song. Runs from _checkAdvance() just before
      * the end, and from the element's 'ended' if that did not happen.
      * @param {HTMLAudioElement} [fromEl] - Element whose song is ending
      */
     async _handleTrackEnd(fromEl = this.audio) {
-        // If crossfade is in progress (loading next song), signal it to skip the ramp
-        // This handles the case where user seeks close to end and song finishes before crossfade loads
-        if (this._crossfadeInProgress) {
-            this._crossfadeSkipRamp = true;
-            return;
-        }
+        if (this._silent) return;
+        this._endFade();  // the new song is over before its own fade
 
         // If a user-initiated advance is already mid-flight (next() awaiting
         // its network sync), the old track firing 'ended' must not trigger a
@@ -1204,7 +1299,7 @@ class AudioController {
         if (this.store.state.repeatMode === 'one') {
             const { queue, queueIndex } = this.store.state;
             const song = queue[queueIndex] || currentSong;
-            if (song) await this.play(song);
+            if (song) await this.play(song, 0, ++this._advanceSeq, true);
             return;
         }
 
@@ -1213,6 +1308,7 @@ class AudioController {
     }
 
     _handleError(e) {
+        if (this._advanceActive > 0) return;  // play() deals with it
         console.error('Audio error:', e);
         const failing = this.store.state.currentSong;
         if (failing && moduleFailed(failing.uuid, this.audio.src)) {
@@ -1304,19 +1400,28 @@ class AudioController {
      * @param {number} [skipCount=0] - Internal counter to prevent infinite skip loops
      * @param {number|null} [opToken=null] - Advance token from a next()/previous()
      *   caller; direct calls claim their own so they supersede in-flight advances
+     * @param {boolean} [auto=false] - The song before it has played to its end: it finishes, or fades out
      */
-    async play(song, skipCount = 0, opToken = null) {
-        // Check sleep timer between songs - if expired, don't start next song
-        if (this._checkSleepTimerAndMaybeSleep()) {
-            return;
+    async play(...args) {
+        this._advanceActive++;
+        try {
+            await this._playNow(...args);
+        } finally {
+            this._advanceActive--;
         }
+    }
+
+    async _playNow(song, skipCount = 0, opToken = null, auto = false) {
+        if (opToken === null) this._silent = null;
+        // If the sleep timer has run out, the song is made ready but does not start
+        this._checkSleepTimerAndMaybeSleep();
+        if (this._fade?.timer) this._endFade();
+        this._fade = null;
         this._wake();
-        this._crossfadeFailed = false;
 
         const op = opToken ?? ++this._advanceSeq;
 
-        // Crossfade mixes through Web Audio. Build it before choosing elements:
-        // the build replaces both of them.
+        // Before choosing elements: the build replaces both of them
         if (this.store.state.crossfadeEnabled && !this._audioContext) {
             await this._ensureAudioPipeline();
             if (op !== this._advanceSeq) return; // superseded
@@ -1358,14 +1463,13 @@ class AudioController {
                         this._persistQueueIndex(nextIndex);
                         const nextSong = this.store.state.queue[nextIndex];
                         if (nextSong) {
-                            return this.play(nextSong, skipCount + 1, op);
+                            return this.play(nextSong, skipCount + 1, op, auto);
                         }
                     }
                 }
 
                 // Nothing can play, so the old song must not go on under this queue. Only here: a song
                 // that will start needs the old one to run until then (see the hand-over below)
-                this._cancelCrossfade();
                 this.stop();
                 this.store.state.error = 'No songs available offline';
                 this.store.state.isLoading = false;
@@ -1384,12 +1488,14 @@ class AudioController {
         // the new one does. Android freezes a background page once its playing
         // element ends or is reloaded before another one plays, and drops the
         // Media Session with it. See vdx-web docs/music-player-patterns.md.
-        const oldIndex = this._primaryIndex;
-        const newIndex = 1 - oldIndex;
+        // If the current song has not been heard yet, the one before it still is: that one goes on then.
+        const stay = !this._sounds(this.audio) && this._sounds(this.preloadAudio);
+        const newIndex = stay ? this._primaryIndex : 1 - this._primaryIndex;
+        const oldIndex = 1 - newIndex;
         const oldAudio = this._audioElements[oldIndex];
         const newAudio = this._audioElements[newIndex];
         // An automatic advance starts just before the end: let the old song
-        // finish so nothing is cut. A skip silences it now.
+        // finish so nothing is cut. A skip turns it down now.
         const finishing = this._isFinishing(oldAudio);
 
         if (!reuse) this._load(newAudio, audioUrl);
@@ -1401,6 +1507,7 @@ class AudioController {
         this._primaryIndex = newIndex;
         this.audio = newAudio;
         this.preloadAudio = oldAudio;
+        oldAudio.loop = true;  // until the new song is heard, see _settle()
         this.preloadedSong = null;
         this._advancedFrom = null;
         // A preloaded element's metadata events fired while it was inactive
@@ -1409,21 +1516,14 @@ class AudioController {
             this.store.state.isLoading = newAudio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
         }
 
-        if (this._dualPipelineActive) {
-            // A crossfade's curve locks its gains; only fresh nodes escape it
-            const setGain = this._crossfadeInProgress
-                ? (i, v) => this._forceRecreateGainAtIndex(i, v)
-                : (i, v) => this._safeResetGain(this._fadeGains[i], v);
-            setGain(newIndex, 1.0);
-            setGain(oldIndex, finishing ? 1.0 : 0);
-            this._crossfadeInProgress = false;
-            this._crossfadeSeekLockout = false;
-            if (this._audioSources[newIndex]) {
-                newAudio._visualizerContext = this._audioContext;
-                newAudio._visualizerSource = this._audioSources[newIndex];
-            }
-        } else if (!finishing) {
-            oldAudio.volume = 0;
+        if (!stay) oldAudio._full = auto;
+        const seconds = auto && this._sounds(oldAudio) ? this._fadeSeconds(oldAudio) : 0;
+        if (seconds) this._fade = { seconds, timer: null };
+        this._setFade(newIndex, this._fade ? 0 : 1);
+        this._setFade(oldIndex, finishing || (oldAudio._full && !oldAudio._over) ? 1 : LOOP_VOLUME);
+        if (this._dualPipelineActive && this._audioSources[newIndex]) {
+            newAudio._visualizerContext = this._audioContext;
+            newAudio._visualizerSource = this._audioSources[newIndex];
         }
 
         // Apply replay gain for the new song
@@ -1435,13 +1535,15 @@ class AudioController {
         this._updateMediaSessionMetadata(song);
 
         try {
-            await this._start(newAudio, op);
+            const started = await this._start(op);
             if (op !== this._advanceSeq) return; // superseded mid-start; the newer play() owns oldAudio now
-            if (!finishing) oldAudio.pause();
-            // Explicitly set state - don't rely solely on 'play' event
-            this.store.state.isPlaying = true;
-            this.store.state.isPaused = false;
             this.store.state.isLoading = false;
+            this._settle();
+            if (!started) {  // paused meanwhile: on show, and ready
+                saveLocalState(this.store.state);
+                this._preloadNext();
+                return;
+            }
             this.playStartTime = Date.now();
             // Reset consecutive error counter on successful playback
             this._consecutiveErrors = 0;
@@ -1463,13 +1565,12 @@ class AudioController {
             // The error event may have started the transcode already; that play() owns the state now
             if (op !== this._advanceSeq) return;
             // A preloaded module had its error event before it was the active element
-            if (newAudio.error && moduleFailed(song.uuid, newAudio.src)) return this.play(song, skipCount, op);
+            if (newAudio.error && moduleFailed(song.uuid, newAudio.src)) return this.play(song, skipCount, op, auto);
             console.error('Playback failed:', error);
-            if (!finishing) oldAudio.pause();
-            this.store.state.error = 'Playback failed';
-            this.store.state.isPlaying = false;
-            this.store.state.isPaused = true;
             this.store.state.isLoading = false;
+            oldAudio.pause();
+            this.store.state.error = 'Playback failed';
+            this._settle();
         }
 
         // Save local state after song change
@@ -1484,22 +1585,28 @@ class AudioController {
      * before any await; a pipeline rebuild may be waiting for it as well.
      */
     _wake() {
-        if (this._audioContext?.state === 'suspended') this._audioContext.resume().catch(() => {});
+        // Not only 'suspended': iOS has 'interrupted' as well
+        const context = this._audioContext;
+        if (context && context.state !== 'running' && context.state !== 'closed') context.resume().catch(() => {});
     }
 
     /**
-     * el.play(), also when a pipeline rebuild takes `el` away meanwhile: the song then plays on the
-     * element that replaced it. Throws like play().
+     * Play the current element, or the one that a pipeline rebuild puts in its place meanwhile. The only
+     * place that starts it. False if it was paused, or something newer was asked for. Throws like play().
      */
-    async _start(el, op) {
-        const rebuilds = this._rebuilds;
-        try {
-            await el.play();
-        } catch (e) {
-            if (rebuilds === this._rebuilds) throw e;
-            await this._pipelineRebuild;
-            if (op !== this._advanceSeq) return;
-            if (this.audio.paused) await this.audio.play();
+    async _start(op) {
+        for (let tries = 0; ; tries++) {
+            if (op !== this._advanceSeq || this._silent) return false;
+            const el = this.audio;
+            try {
+                await el.play();
+                if (!el.paused || el.ended || tries === 3) return op === this._advanceSeq && !this._silent;
+            } catch (e) {
+                if (op !== this._advanceSeq || this._silent) return false;
+                if (el === this.audio && !el.paused && !el.error) return true;  // rejected, but playing anyway
+                if (el !== this.audio) await this._pipelineRebuild;
+                else if (e.name !== 'AbortError' || el.error || tries === 3) throw e;
+            }
         }
     }
 
@@ -1507,14 +1614,16 @@ class AudioController {
      * Pause playback.
      */
     pause() {
-        this._cancelCrossfade();
-        this.audio.pause();
+        this._silence('user');
     }
 
     /**
      * Resume playback.
      */
     async resume() {
+        this._silent = null;
+        this.audio._over = this.audio._recorded = false;
+        const op = this._advanceSeq;
         this._wake();
         // Let an in-flight pipeline rebuild finish first. It swaps in fresh
         // elements and restores playback itself, so resuming into that window
@@ -1536,7 +1645,9 @@ class AudioController {
             }
         }
 
-        if (song && !this.audio.src) {
+        if (!song) return;
+
+        if (!this.audio.getAttribute('src')) {
             // Check for offline audio first
             let audioUrl = await getAudioUrl(song.uuid);
             if (!audioUrl) {
@@ -1580,17 +1691,14 @@ class AudioController {
         }
 
         try {
-            await this._start(this.audio, this._advanceSeq);
-            // Explicitly set state - play() on already-playing audio doesn't fire 'play' event
-            this.store.state.isPlaying = true;
-            this.store.state.isPaused = false;
+            await this._start(op);
             this.playStartTime = Date.now();
+            this._settle();
         } catch (error) {
             // Autoplay blocked or other error - just stay paused
             console.warn('Resume failed (autoplay blocked?):', error.message);
-            this.store.state.isPlaying = false;
-            this.store.state.isPaused = true;
             this.store.state.isLoading = false;
+            this._settle();
         }
     }
 
@@ -1609,11 +1717,10 @@ class AudioController {
      * Stop playback.
      */
     stop() {
-        this.audio.pause();
-        this.audio.currentTime = 0;
-        this.store.state.isPlaying = false;
-        this.store.state.isPaused = false;
+        this._advanceSeq++;  // whatever was on its way
         this.store.state.currentSong = null;
+        this._silence('user');
+        this.audio.currentTime = 0;
     }
 
     /**
@@ -1629,6 +1736,8 @@ class AudioController {
             return;
         }
 
+        this.audio._over = this.audio._recorded = false;
+        this.audio._at = 0;
         this.audio.currentTime = Math.max(0, Math.min(position, this.audio.duration));
     }
 
@@ -2326,7 +2435,6 @@ class AudioController {
      * @returns {Promise<AudioNode|null>} The analyser node if interactive mode, null otherwise
      */
     async switchLatencyMode(latencyHint, forceRebuild = false) {
-        this._rebuilds++;
         const pending = this._pipelineRebuild;
         const rebuild = (async () => {
             if (pending) await pending;
@@ -2362,11 +2470,13 @@ class AudioController {
 
         currentLatencyMode = latencyHint;
 
+        this._endFade();
+
         // Save current playback state
         const op = this._advanceSeq;
         const wasPlaying = this.store.state.isPlaying;
         const currentTime = this.audio.currentTime;
-        const currentSrc = this.audio.src;
+        const currentSrc = this.audio.getAttribute('src');  // .src of an emptied element is the page's address
         const currentVolume = this.audio.volume;
         const currentMuted = this.audio.muted;
 
@@ -2537,20 +2647,9 @@ class AudioController {
             this._load(this.audio, currentSrc);
             this.audio.currentTime = currentTime;
             if (wasPlaying) {
-                const el = this.audio;
-                const played = el.play().catch(e => {
-                    // play() rejects routinely here without playback actually
-                    // failing: autoplay policy, or anything that runs the
-                    // element's internal pause steps while the promise is
-                    // pending - extensions that adopt `new Audio()` into the DOM
-                    // and remove it again do exactly that, on every rebuild.
-                    // So only the element's own paused state is worth believing.
-                    if (!el.paused) return;  // Rejected, but playing anyway
-                    console.warn('Playback did not resume after pipeline rebuild:',
-                                 e.message, el.error);
-                    this.store.state.isPlaying = false;
-                    this.store.state.isPaused = true;
-                });
+                const played = this._start(op).catch(e => {
+                    console.warn('Playback did not resume after pipeline rebuild:', e.message);
+                }).then(() => this._settle());
                 // Bounded, because everything else is serialized behind this
                 // window: a stalled load leaves play() pending indefinitely,
                 // and the play button would wait with it.
@@ -2886,25 +2985,6 @@ class AudioController {
     }
 
     /**
-     * Reset both gain nodes to default state (primary=1, secondary=0).
-     * Uses force recreation if a crossfade is in progress (gains may be locked).
-     */
-    _resetAllGains() {
-        if (!this._dualPipelineActive) return;
-
-        if (this._crossfadeInProgress) {
-            // During active crossfade, gains are locked by setValueCurveAtTime.
-            // Must force-recreate to escape the lock.
-            this._forceRecreateGainAtIndex(this._primaryIndex, 1.0);
-            this._forceRecreateGainAtIndex(1 - this._primaryIndex, 0);
-        } else {
-            // No active crossfade - safe methods should work
-            this._safeResetGain(this._fadeGains[this._primaryIndex], 1.0);
-            this._safeResetGain(this._fadeGains[1 - this._primaryIndex], 0);
-        }
-    }
-
-    /**
      * Ensure a MediaElementSourceNode is connected for the specified audio element.
      * Creates the source node lazily if needed.
      * @param {number} index - Audio element index (0 or 1)
@@ -2933,108 +3013,6 @@ class AudioController {
             console.error(`Failed to create source for audio element ${index}:`, e);
             return false;
         }
-    }
-
-    /**
-     * Perform crossfade using equal-power curve for constant perceived loudness.
-     * Uses setValueCurveAtTime with pre-computed cos/sin values.
-     * This ensures primary² + secondary² ≈ 1 throughout the crossfade.
-     * @param {number} duration - Crossfade duration in seconds
-     * @returns {Promise<void>} Resolves when crossfade is complete
-     */
-    async _performCrossfadeWithRamp(duration, fadeOutIndex, fadeInIndex) {
-        if (!this._dualPipelineActive || !this._audioContext) {
-            throw new Error('Dual pipeline not active');
-        }
-
-        // Generate equal-power crossfade curves
-        // Fade out: cos(0 to π/2) = 1.0 to 0.0
-        // Fade in: sin(0 to π/2) = 0.0 to 1.0
-        const steps = Math.max(100, Math.floor(duration * 50)); // ~50 steps per second
-        const fadeOutCurve = new Float32Array(steps);
-        const fadeInCurve = new Float32Array(steps);
-
-        for (let i = 0; i < steps; i++) {
-            const t = i / (steps - 1); // 0 to 1
-            const angle = t * Math.PI / 2; // 0 to π/2
-            fadeOutCurve[i] = Math.cos(angle);
-            fadeInCurve[i] = Math.sin(angle);
-        }
-
-        // Try to set up the crossfade. If gain nodes are locked from a previous
-        // interrupted crossfade, recreate them and try again.
-        let attempts = 0;
-        while (attempts < 2) {
-            attempts++;
-            const fadeOutGain = this._fadeGains[fadeOutIndex];
-            const fadeInGain = this._fadeGains[fadeInIndex];
-            const currentTime = this._audioContext.currentTime;
-
-            try {
-                // Cancel any scheduled changes
-                fadeOutGain.gain.cancelScheduledValues(0);
-                fadeInGain.gain.cancelScheduledValues(0);
-
-                // Set initial values and apply curves (use small offset to avoid timing conflicts)
-                const startTime = currentTime + 0.005;
-                fadeOutGain.gain.setValueAtTime(1.0, currentTime);
-                fadeInGain.gain.setValueAtTime(0.0, currentTime);
-                fadeOutGain.gain.setValueCurveAtTime(fadeOutCurve, startTime, duration);
-                fadeInGain.gain.setValueCurveAtTime(fadeInCurve, startTime, duration);
-                break; // Success
-            } catch (e) {
-                if (attempts < 2) {
-                    // Gain nodes are locked - recreate them and retry
-                    console.log('Crossfade setup failed, recreating gain nodes:', e.message);
-                    this._forceRecreateGainAtIndex(fadeOutIndex, 1.0);
-                    this._forceRecreateGainAtIndex(fadeInIndex, 0);
-                } else {
-                    throw e; // Rethrow on second failure
-                }
-            }
-        }
-
-        // Wait for crossfade to complete
-        return new Promise(resolve => {
-            setTimeout(() => {
-                // Clamp final values using safe method to handle any edge cases.
-                // Use indices to get fresh references in case gains were recreated.
-                this._safeResetGain(this._fadeGains[fadeOutIndex], 0);
-                this._safeResetGain(this._fadeGains[fadeInIndex], 1.0);
-                resolve();
-            }, duration * 1000 + 50);  // Small buffer for timing accuracy
-        });
-    }
-
-    /**
-     * Swap which audio element is considered primary.
-     * Called after crossfade completes.
-     */
-    _swapPrimaryAudio() {
-        const oldPrimaryIndex = this._primaryIndex;
-        const newPrimaryIndex = 1 - this._primaryIndex;
-
-        // Update primary index and aliases BEFORE stopping old element
-        // This ensures event listeners from old element are ignored
-        this._primaryIndex = newPrimaryIndex;
-        this.audio = this._audioElements[newPrimaryIndex];
-        this.preloadAudio = this._audioElements[oldPrimaryIndex];
-
-        // Now stop and clear old primary (its events will be ignored)
-        this._audioElements[oldPrimaryIndex].pause();
-        this._audioElements[oldPrimaryIndex].src = '';
-
-        // Update visualizer references to point to new primary
-        if (this._audioSources[newPrimaryIndex]) {
-            this.audio._visualizerContext = this._audioContext;
-            this.audio._visualizerSource = this._audioSources[newPrimaryIndex];
-        }
-
-        // Event listeners already set up on both elements in constructor
-        // Guards ensure only active element's events update state
-
-        // Notify audio source listeners (e.g., visualizers that need to reconnect)
-        this._notifyAudioSourceChange();
     }
 
     /**
@@ -4083,6 +4061,8 @@ class AudioController {
      * (No load() after it, which would reset it again; setting src loads already.)
      */
     _load(el, url) {
+        el._over = el._full = el._recorded = el.loop = false;
+        el._at = 0;
         el.src = url;
         this._applyTempo(el);
     }
@@ -4117,7 +4097,7 @@ class AudioController {
         if (enabled) {
             await this._ensureAudioPipeline();
         } else {
-            this._cancelCrossfade();
+            this._endFade();
         }
         this._saveAudioFXSettings();
     }
@@ -4128,262 +4108,6 @@ class AudioController {
     setCrossfadeDuration(duration) {
         this.store.state.crossfadeDuration = Math.max(1, Math.min(12, duration));
         this._saveAudioFXSettings();
-    }
-
-    /**
-     * Check if crossfade should start based on current playback position.
-     */
-    _checkCrossfade() {
-        // Don't trigger crossfade if disabled, already in progress, or seek lockout is active
-        // Seek lockout prevents repeated triggers when user drags seek slider through crossfade zone
-        if (!this.store.state.crossfadeEnabled || this._crossfadeInProgress || this._crossfadeSeekLockout || this._crossfadeFailed) return;
-
-        const duration = this.audio.duration;
-        const currentTime = this.audio.currentTime;
-        const crossfadeDuration = this.store.state.crossfadeDuration;
-
-        // Don't crossfade if duration unknown or track too short
-        if (!duration || isNaN(duration) || duration < crossfadeDuration * 2) return;
-
-        // Check if we're within crossfade range of the end
-        const timeRemaining = duration - currentTime;
-        // Need at least 1 second to load next track, otherwise let normal track-end handling take over
-        const minTimeForCrossfade = 1.0;
-        if (timeRemaining <= crossfadeDuration && timeRemaining >= minTimeForCrossfade) {
-            // Set lockout to prevent repeated triggers from seek slider dragging
-            this._crossfadeSeekLockout = true;
-            this._startCrossfade();
-        }
-    }
-
-    /**
-     * Start crossfade transition to next track.
-     * Uses the dual-audio pipeline for smooth crossfade through the Web Audio API.
-     *
-     * The current song keeps its element, its history entry and its place until the next one plays;
-     * until then a cancel, or any newer play() or next(), ends this without a trace.
-     */
-    async _startCrossfade() {
-        if (this._crossfadeInProgress) return;
-
-        // Set flag immediately to prevent concurrent calls from rapid timeupdate events
-        // (e.g., when user drags seek slider through crossfade zone)
-        this._crossfadeInProgress = true;
-        this._crossfadeSkipRamp = false;  // Set by _handleTrackEnd if the song ends during the load
-        const fade = this._fade = {};
-        const op = this._advanceSeq;
-        const isMine = () => this._crossfadeInProgress && this._fade === fade;
-        const reset = () => {
-            if (this._fade !== fade) return;
-            this._crossfadeInProgress = false;
-            this._crossfadeSeekLockout = false;
-        };
-
-        // Check sleep timer - if expired, don't crossfade to next song
-        // Let current song finish and _handleTrackEnd will check again
-        if (this._checkSleepTimerAndMaybeSleep()) return reset();
-
-        // Ensure dual pipeline is active - initialize if needed
-        if (!this._dualPipelineActive) {
-            if (!this._audioContext) {
-                // No context yet - build the full pipeline
-                console.log('Crossfade: initializing audio pipeline');
-                await this._ensureAudioPipeline();
-            } else {
-                // Context exists but dual pipeline not set up - need to rebuild
-                console.log('Crossfade: rebuilding pipeline for dual mode');
-                await this.switchLatencyMode(currentLatencyMode, true);
-            }
-            if (!isMine() || op !== this._advanceSeq) return reset();
-            if (!this._dualPipelineActive) {
-                console.warn('Crossfade requested but dual pipeline not active after init attempt');
-                return reset();
-            }
-        }
-
-        // The same choice as every other automatic advance
-        const index = this._peekAutoNextIndex();
-        const nextSong = index === -1 ? null : this.store.state.queue[index];
-        if (!nextSong) return reset();
-
-        // The element is the fade's now: a preload still on its way must not load over it
-        this._preloadSeq++;
-        this._preloadingUuid = null;
-        this.preloadedSong = null;
-
-        const oldIndex = this._primaryIndex;
-        const newIndex = 1 - oldIndex;
-        const oldAudio = this._audioElements[oldIndex];
-        const newAudio = this._audioElements[newIndex];
-        // Asked after each wait. A newer play() may have given newAudio another song already, and a
-        // pipeline rebuild has put other elements in place
-        const superseded = () => {
-            if (isMine() && op === this._advanceSeq && this._audioElements[newIndex] === newAudio) return false;
-            if (isMine()) newAudio.pause();
-            reset();
-            return true;
-        };
-        const load = (url) => new Promise((resolve, reject) => {
-            const settle = (done) => (e) => {
-                newAudio.removeEventListener('canplay', onCanPlay);
-                newAudio.removeEventListener('error', onError);
-                done(e);
-            };
-            const onCanPlay = settle(resolve), onError = settle(() => reject(newAudio.error));
-            newAudio.addEventListener('canplay', onCanPlay);
-            newAudio.addEventListener('error', onError);
-            this._load(newAudio, url);
-        });
-
-        let nextIndex;
-        try {
-            // Get URL for next track
-            let audioUrl = await getAudioUrl(nextSong.uuid);
-            if (superseded()) return;
-            if (!audioUrl && offlineStore.state.isOnline && !offlineStore.state.workOfflineMode) {
-                audioUrl = getStreamUrl(nextSong.uuid, nextSong.type);
-            }
-            if (!audioUrl) throw new Error('the next song has no address');
-
-            // When loudness is enabled, user volume is controlled via _userVolumeGain
-            // and HTML5 volume should stay at 1.0 to provide headroom for loudness boost
-            newAudio.volume = this.store.state.loudnessEnabled && this._loudnessInitialized
-                ? 1.0
-                : this.store.state.muted ? 0 : this.store.state.volume;
-
-            try {
-                await load(audioUrl);
-            } catch (e) {
-                if (superseded()) return;
-                if (!moduleFailed(nextSong.uuid, newAudio.src)) throw e;
-                await load(getStreamUrl(nextSong.uuid, nextSong.type));  // the transcode
-            }
-            if (superseded()) return;
-
-            // Ensure secondary source is connected to the pipeline
-            if (!this._ensureSourceConnected(newIndex)) throw new Error('Failed to connect secondary audio source');
-
-            // Apply ReplayGain to the secondary audio's gain node BEFORE playing
-            // This ensures the next song fades in with correct volume normalization
-            this._updateReplayGainNode(newIndex, nextSong);
-
-            // Start playing the next track (audio goes through fade gain which is at 0)
-            await newAudio.play();
-            if (superseded()) return;
-
-            // The queue may have changed during the load
-            nextIndex = this.store.state.queue[index]?.uuid === nextSong.uuid
-                ? index
-                : this._findNearestOccurrence(this.store.state.queue, nextSong.uuid, index);
-            if (nextIndex === -1) throw new Error('the next song has left the queue');
-        } catch (e) {
-            if (superseded()) return;
-            console.error('Crossfade failed:', e);
-            reset();
-            newAudio.pause();
-
-            // Force-recreate gain nodes on error - they may be locked by a partially
-            // executed curve that we can't cancel via normal AudioParam methods
-            this._forceRecreateGainAtIndex(oldIndex, 1.0);
-            this._forceRecreateGainAtIndex(newIndex, 0);
-
-            // No second try for this song. It ends like one without crossfade: _checkHandoff starts the
-            // next song before the end, as silence there makes Android freeze a page in the background
-            this._crossfadeFailed = true;
-            if (this._crossfadeSkipRamp) this._handleTrackEnd(oldAudio);  // it ended during the load
-            return;
-        }
-
-        // The next song plays, so the current one is history
-        this._recordPlayed();
-        const { shuffle, queueIndex, currentSong } = this.store.state;
-        if (shuffle && currentSong) this._rememberShuffled(currentSong.uuid, queueIndex);
-        this._shufflePick = null;
-
-        // IMMEDIATELY switch audio reference so event guards work correctly
-        // This prevents old element's pause/ended events from corrupting state
-        this._primaryIndex = newIndex;
-        this.audio = newAudio;
-        this.preloadAudio = oldAudio;
-        this._advancedFrom = null;
-
-        // Update state to reflect new song (UI updates during crossfade).
-        // Copy - aliasing the untracked queue item lets currentSong
-        // mutations silently edit the queue.
-        this.store.state.currentSong = withEngine({ ...nextSong });
-        this.store.state.queueIndex = nextIndex;
-        this.store.state.currentTime = 0;
-        this.store.state.duration = nextSong.duration_seconds || newAudio.duration || 0;
-        this.store.state.isPlaying = true;
-        this.store.state.isPaused = false;
-        this.playStartTime = Date.now();
-
-        // Record history entry for new song (fire-and-forget)
-        this._currentHistoryId = null;
-        history.record(
-            nextSong.uuid,
-            0,
-            false,
-            this.store.state.scaEnabled ? 'radio' : 'browse'
-        ).then(result => {
-            if (result?.id) {
-                this._currentHistoryId = result.id;
-            }
-        }).catch(e => console.error('Failed to record history:', e));
-
-        // Update media session immediately so lock screen shows correct song
-        this._updateMediaSessionMetadata(nextSong);
-
-        // Update visualizer references
-        if (this._audioSources[newIndex]) {
-            this.audio._visualizerContext = this._audioContext;
-            this.audio._visualizerSource = this._audioSources[newIndex];
-        }
-
-        if (!this._crossfadeSkipRamp) {
-            try {
-                // Perform equal-power crossfade using Web Audio gain nodes
-                // Pass indices explicitly: old element fades out, new element fades in
-                await this._performCrossfadeWithRamp(this.store.state.crossfadeDuration, oldIndex, newIndex);
-            } catch (e) {
-                console.error('Crossfade ramp failed:', e);
-                this._crossfadeSkipRamp = true;
-            }
-            // Cancelled during the ramp: _cancelCrossfade() or play() has cleaned up, and the
-            // elements may have other songs by now
-            if (!isMine()) return;
-        }
-        if (this._crossfadeSkipRamp) {
-            // No ramp (left): the new song at full volume now. Recreated, as a curve may hold the gains
-            this._forceRecreateGainAtIndex(newIndex, 1.0);
-            this._forceRecreateGainAtIndex(oldIndex, 0);
-        }
-        this._completeCrossfade();
-    }
-
-    /**
-     * Complete the crossfade transition.
-     * Reference swap already happened at crossfade start - just clean up old element.
-     */
-    _completeCrossfade() {
-        // Stop and clear the old element (now preloadAudio after early swap)
-        this.preloadAudio.pause();
-        this.preloadAudio.src = '';
-
-        // Notify visualizer of source change
-        this._notifyAudioSourceChange();
-
-        // Apply replay gain for new track
-        this._applyReplayGain();
-
-        // Its row may have moved during the fade
-        this._persistQueueIndex(this.store.state.queueIndex);
-
-        this._crossfadeInProgress = false;
-        this._crossfadeSeekLockout = false;
-
-        // Preload the next track, now that the element is free
-        this._preloadNext();
     }
 
     /**
@@ -4439,51 +4163,6 @@ class AudioController {
             }
         } catch (e) {
             console.error('Failed to reconnect audio source:', e);
-        }
-    }
-
-    /**
-     * Cancel any in-progress crossfade.
-     * Stops the inactive audio element and resets gains based on which element
-     * this.audio currently points to (handles both pre and post early-swap states).
-     */
-    _cancelCrossfade() {
-        if (this._crossfadeInProgress) {
-            this._crossfadeInProgress = false;
-            this._crossfadeSeekLockout = false;
-
-            // Find which index corresponds to this.audio (may have changed due to early swap)
-            const activeIndex = this._audioElements.indexOf(this.audio);
-            if (activeIndex === -1) {
-                console.error('_cancelCrossfade: this.audio not found in _audioElements');
-                return;
-            }
-            const inactiveIndex = 1 - activeIndex;
-
-            // Stop and clear the inactive audio element
-            const inactiveAudio = this._audioElements[inactiveIndex];
-            if (inactiveAudio) {
-                inactiveAudio.pause();
-                inactiveAudio.src = '';
-            }
-            this.preloadedSong = null;
-
-            // Sync _primaryIndex to match the active audio element
-            this._primaryIndex = activeIndex;
-
-            // Force-recreate gain nodes to escape setValueCurveAtTime lock.
-            // During an active crossfade, the gains are locked by curves and
-            // cannot be reset via any AudioParam method - only recreation works.
-            this._forceRecreateGainAtIndex(activeIndex, 1.0);
-            this._forceRecreateGainAtIndex(inactiveIndex, 0);
-
-            // The crossfade advances currentSong/queueIndex at ramp START but
-            // only syncs the server in _completeCrossfade at ramp END. A
-            // cancel (e.g. pause mid-fade) landed between the two, so the
-            // server still had the old index and no device seq was bumped -
-            // the next focus refresh would "win" with stale data and snap the
-            // player back a song. Persist whatever the local state says now.
-            this._persistQueueIndex(this.store.state.queueIndex);
         }
     }
 
@@ -4728,6 +4407,7 @@ class AudioController {
      * @param {boolean} [options.skipRecorded=false] - Whether skip was already recorded (to avoid double-recording)
      */
     async next({ userInitiated = true, skipRecorded = false } = {}) {
+        if (userInitiated) this._silent = null;
         // Claim an advance token: any older in-flight next()/previous()/play()
         // continuation becomes stale, and _advanceActive tells the 'ended'
         // handler an advance is already handling the transition
@@ -4741,11 +4421,6 @@ class AudioController {
     }
 
     async _nextInternal(op, { userInitiated, skipRecorded }) {
-        // Only cancel crossfade for user-initiated skips, not automatic track transitions
-        if (userInitiated) {
-            this._cancelCrossfade();
-        }
-
         const { queue, queueIndex, repeatMode, scaEnabled, shuffle } = this.store.state;
         const offline = offlineStore.state.workOfflineMode || !offlineStore.state.isOnline;
         const isPlayable = (s) => !offline || offlineStore.state.offlineSongUuids.has(s.uuid);
@@ -4787,7 +4462,7 @@ class AudioController {
                 }
             }
             if (availableIndices.length === 0) {
-                this.store.state.isPlaying = false;
+                this._nothingFollows();
                 if (offline) this.store.state.error = 'No songs available offline';
                 return;
             }
@@ -4811,19 +4486,19 @@ class AudioController {
                         this.store.state.queue.replace([...cur, ...result.songs]);
                     } else {
                         // Pool exhausted
-                        this.store.state.isPlaying = false;
+                        this._nothingFollows();
                         return;
                     }
                 } catch (e) {
                     console.error('Failed to populate SCA queue:', e);
-                    this.store.state.isPlaying = false;
+                    this._nothingFollows();
                     return;
                 }
-            } else if (repeatMode === 'all') {
+            } else if (repeatMode === 'all' && queue.length > 0) {
                 nextIndex = 0;
             } else {
                 // End of queue
-                this.store.state.isPlaying = false;
+                this._nothingFollows();
                 return;
             }
         }
@@ -4853,7 +4528,7 @@ class AudioController {
                 steps++;
             }
             if (found === -1) {
-                this.store.state.isPlaying = false;
+                this._nothingFollows();
                 this.store.state.error = 'No songs available offline';
                 return;
             }
@@ -4865,19 +4540,9 @@ class AudioController {
 
         this.store.state.queueIndex = nextIndex;
 
-        // Sync index to server (skip in temp queue mode). An automatic advance
-        // does not wait for it: it is timed to the old song's last moments
-        // (_checkHandoff), which a round trip would overrun.
-        const synced = (this.store.state.tempQueueMode
-            ? this._saveTempQueueState()
-            : this._setServerIndex(nextIndex)
-        ).catch(e => console.error('Failed to sync queue index:', e));
-        if (userInitiated) {
-            await synced;
-            if (op !== this._advanceSeq) return; // superseded during index sync
-        }
+        this._persistQueueIndex(nextIndex);
 
-        await this.play(this.store.state.queue[nextIndex], 0, op);
+        await this.play(this.store.state.queue[nextIndex], 0, op, !userInitiated);
 
         // If SCA enabled and queue running low, preemptively populate more
         if (scaEnabled) {
@@ -4899,6 +4564,7 @@ class AudioController {
      * Play previous song in queue.
      */
     async previous() {
+        this._silent = null;
         const op = ++this._advanceSeq;
         this._advanceActive++;
         try {
@@ -4909,9 +4575,6 @@ class AudioController {
     }
 
     async _previousInternal(op) {
-        // Cancel any in-progress crossfade
-        this._cancelCrossfade();
-
         const { queue, queueIndex, repeatMode, shuffle, scaEnabled } = this.store.state;
         const offline = offlineStore.state.workOfflineMode || !offlineStore.state.isOnline;
         const isPlayable = (s) => !offline || offlineStore.state.offlineSongUuids.has(s.uuid);
@@ -4919,8 +4582,8 @@ class AudioController {
         // If in the last 90% of the song, restart instead of going to previous
         const duration = this.audio.duration || 0;
         if (duration > 0 && this.audio.currentTime / duration > 0.9) {
-            this.audio.currentTime = 0;
-            return;
+            this.seek(0);
+            return this.resume();
         }
 
         // Update history entry as skipped (fire-and-forget, don't block playback)
@@ -4977,8 +4640,8 @@ class AudioController {
                     prevIndex = queue.length - 1;
                 } else {
                     // Start of queue, just restart
-                    this.audio.currentTime = 0;
-                    return;
+                    this.seek(0);
+                    return this.resume();
                 }
             }
         }
@@ -5020,17 +4683,7 @@ class AudioController {
 
         this.store.state.queueIndex = prevIndex;
 
-        // Sync index to server (skip in temp queue mode)
-        if (this.store.state.tempQueueMode) {
-            await this._saveTempQueueState();
-        } else {
-            try {
-                await this._setServerIndex(prevIndex);
-            } catch (e) {
-                console.error('Failed to sync queue index:', e);
-            }
-        }
-        if (op !== this._advanceSeq) return; // superseded during index sync
+        this._persistQueueIndex(prevIndex);
 
         await this.play(queue[prevIndex], 0, op);
     }
@@ -5409,6 +5062,7 @@ class AudioController {
         const { queue } = this.store.state;
 
         if (index < 0 || index >= queue.length) return;
+        this._silent = null;
 
         // Claim an advance token (see next()) so an in-flight next()/track-end
         // advance can't interleave with this explicit selection
@@ -5417,19 +5071,7 @@ class AudioController {
         try {
             this.store.state.queueIndex = index;
 
-            // Temp queue mode: update locally only
-            if (this.store.state.tempQueueMode) {
-                await this._saveTempQueueState();
-            } else {
-                // Sync index to server
-                try {
-                    await this._setServerIndex(index);
-                } catch (e) {
-                    console.error('Failed to sync queue index:', e);
-                }
-            }
-            if (op !== this._advanceSeq) return; // superseded during index sync
-
+            this._persistQueueIndex(index);
             await this.play(queue[index], 0, op);
         } finally {
             this._advanceActive--;
@@ -6305,44 +5947,44 @@ class AudioController {
         return (el.duration - el.currentTime) / (el.playbackRate || 1) <= HANDOFF_FINISH_S;
     }
 
+    /** Seconds until a song's end, at the speed it plays. */
+    _left(el = this.audio) {
+        return (el.duration - el.currentTime) / (el.playbackRate || 1);
+    }
+
+    /** How long the next song fades in over this one: 0 without crossfade, or if this one is too short. */
+    _fadeSeconds(el = this.audio) {
+        const { crossfadeEnabled, crossfadeDuration } = this.store.state;
+        return crossfadeEnabled && this._dualPipelineActive && el.duration >= crossfadeDuration * 2 ? crossfadeDuration : 0;
+    }
+
     /**
-     * On timeupdate: preload the next song near the end, and start it just
-     * before the end so it plays while the old element still does (see play()).
-     * Without a preload the element's 'ended' advances instead.
+     * On timeupdate: load the next song near the end, and start it while this one still plays: a fade's
+     * length before the end, or just before it.
      */
-    _checkHandoff() {
-        if (this.store.state.crossfadeEnabled && !this._crossfadeFailed) return;
+    _checkAdvance() {
         const el = this.audio;
-        if (el.paused || el.ended || !isFinite(el.duration)) return;
-        const remaining = (el.duration - el.currentTime) / (el.playbackRate || 1);
-        if (remaining > PRELOAD_LEAD_S) return;
-
-        const index = this._peekAutoNextIndex();
-        const song = index === -1 ? null : this.store.state.queue[index];
+        if (this._fade || this._advanceActive > 0 || el.paused || el.ended || el._over || !isFinite(el.duration)) return;
+        if (this._left() > PRELOAD_LEAD_S) return;
+        const song = this.store.state.queue[this._peekAutoNextIndex()];
         if (!song) return;
-        if (!this._isPreloaded(song)) {
-            this._preloadNext();
-            return;
-        }
-        if (remaining > 1 || this._handoffTimer) return;
+        if (!this._isPreloaded(song)) this._preloadNext();
 
+        const lead = this._fadeSeconds() || HANDOFF_LEAD_S;
+        if (this._left() > lead + 0.7 || this._handoffTimer) return;
         this._handoffTimer = setTimeout(() => {
             this._handoffTimer = null;
             if (this.audio !== el || el.paused || el.ended) return;
-            const left = (el.duration - el.currentTime) / (el.playbackRate || 1);
-            if (left > HANDOFF_LEAD_S + 0.05) {
-                this._checkHandoff();  // Seeked, or the timer ran early
-                return;
-            }
+            if (this._left() > lead + 0.05) return this._checkAdvance();  // Seeked, or the timer ran early
             this._handleTrackEnd(el);
-        }, Math.max(0, remaining - HANDOFF_LEAD_S) * 1000);
+        }, Math.max(0, this._left() - lead) * 1000);
     }
 
     /**
      * Load the song an automatic advance will play onto the other element.
      */
     async _preloadNext() {
-        if (this._crossfadeInProgress) return;  // it has the element; _completeCrossfade() preloads
+        if (this._fade) return;  // it has the element; _endFade() preloads
         const index = this._peekAutoNextIndex();
         const nextSong = index === -1 ? null : this.store.state.queue[index];
         if (!nextSong) return;

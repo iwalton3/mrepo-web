@@ -19,7 +19,7 @@ const until = async (what, fn, arg, ms = 12000) => {
         if (last) return last;
     }
     throw new Error(`${what}: never (${JSON.stringify(await inPage((ac, player) => ({
-        song: player.state.currentSong?.title, index: player.state.queueIndex, fading: ac._crossfadeInProgress, error: player.state.error,
+        song: player.state.currentSong?.title, index: player.state.queueIndex, fading: !!ac._fade, error: player.state.error,
     })))})`);
 };
 const playing = (uuid) => until(`${uuid} plays`, (ac, player, u) =>
@@ -74,7 +74,7 @@ const plays = async () => (await test.apiCall('history_list', { limit: 200 })).r
         await toFade();
         await playing(B.uuid);
         got.faded = await rate();
-        await until('the fade ends', (ac) => !ac._crossfadeInProgress);
+        await until('the fade ends', (ac) => !ac._fade);
         got.afterFade = await rate();
         await inPage((ac) => ac.setCrossfadeEnabled(false));
 
@@ -119,10 +119,10 @@ const plays = async () => (await test.apiCall('history_list', { limit: 200 })).r
             const old = ac.preloadAudio, src = old.src;
             await player.playNext(d);
             await new Promise((r) => setTimeout(r, 4000));  // a preload gives the old element 3 s to end
-            return { fading: ac._crossfadeInProgress, kept: old.src === src && !old.paused };
+            return { fading: !!ac._fade, kept: old.src === src && !old.paused };
         }, D);
         await test.assertEqual(JSON.stringify(got), '{"fading":true,"kept":true}');
-        await until('the song chosen is loaded after the fade', (ac, player, d) => !ac._crossfadeInProgress && ac.preloadedSong?.uuid === d, D.uuid);
+        await until('the song chosen is loaded after the fade', (ac, player, d) => !ac._fade && ac.preloadedSong?.uuid === d, D.uuid);
         await inPage((ac) => ac.setCrossfadeDuration(3));
     });
 
@@ -131,9 +131,9 @@ const plays = async () => (await test.apiCall('history_list', { limit: 200 })).r
         const letGo = hold(E);
         await start([A, E]);
         await toFade();
-        await until('the fade waits for the song', (ac) => ac._crossfadeInProgress);
+        await until('the fade waits for the song', (ac) => !!ac._fade);
         await test.wait(300);
-        await test.assertEqual(await inPage((ac, player) => player.state.currentSong.uuid), A.uuid, 'it does wait');
+        await test.assertEqual(await inPage((ac, player, a) => ac.preloadAudio.src.includes(a) && !ac.preloadAudio.paused && ac.audio.readyState < 3, A.uuid), true, 'the old song goes on meanwhile');
         await inPage((ac, player, c) => player.addByFilter({ artist: c.artist, album: c.album }, { replace: true }), C);
         letGo();
         await test.wait(1500);
@@ -149,9 +149,9 @@ const plays = async () => (await test.apiCall('history_list', { limit: 200 })).r
         const letGo = hold(F);
         await start([A, F, C]);
         await toFade();
-        await until('the fade waits for the song', (ac) => ac._crossfadeInProgress);
+        await until('the fade waits for the song', (ac) => !!ac._fade);
         await test.wait(300);
-        await test.assertEqual(await inPage((ac, player) => player.state.currentSong.uuid), A.uuid, 'it does wait');
+        await test.assertEqual(await inPage((ac, player, a) => ac.preloadAudio.src.includes(a) && !ac.preloadAudio.paused && ac.audio.readyState < 3, A.uuid), true, 'the old song goes on meanwhile');
         await inPage((ac, player, d) => player.playNext(d), D);
         letGo();
         await playing(F.uuid);
@@ -173,7 +173,7 @@ const plays = async () => (await test.apiCall('history_list', { limit: 200 })).r
         const s = await inPage(async (ac) => {
             const { profile } = await import('/profile.js');
             profile.endpoints.moduleUrl = window.moduleUrl;
-            return { fading: ac._crossfadeInProgress, engine: ac.audio.src.includes('xmp.wav') };
+            return { fading: !!ac._fade, engine: ac.audio.src.includes('xmp.wav') };
         });
         await test.assertEqual(JSON.stringify(s), '{"fading":true,"engine":false}');
         await test.wait(300);
