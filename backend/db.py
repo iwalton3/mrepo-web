@@ -39,6 +39,12 @@ def get_db():
         return _local.db
 
 
+def register_functions(conn):
+    """The SQL functions the queries use. Every connection needs them, the tests' own too."""
+    conn.create_function('casefold', 1, lambda s: s.casefold() if isinstance(s, str) else s,
+                         deterministic=True)
+
+
 def _create_connection(db_path, timeout=30):
     """Create a new database connection with proper settings."""
     # Ensure directory exists
@@ -51,6 +57,7 @@ def _create_connection(db_path, timeout=30):
         isolation_level=None  # Autocommit mode
     )
     conn.row_factory = sqlite3.Row
+    register_functions(conn)
 
     # Enable WAL mode and set busy timeout
     conn.execute('PRAGMA journal_mode=WAL')

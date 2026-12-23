@@ -163,6 +163,7 @@ def _collect_statements():
 def _build_schema_conn():
     conn = sqlite3.connect(':memory:')
     conn.row_factory = sqlite3.Row
+    db_mod.register_functions(conn)
     db_mod._run_migrations(conn)
     return conn
 

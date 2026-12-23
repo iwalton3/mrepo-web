@@ -54,6 +54,7 @@ def _make_conn(db_path):
     conn = sqlite3.connect(db_path, timeout=30, check_same_thread=False,
                            isolation_level=None)
     conn.row_factory = sqlite3.Row
+    db_mod.register_functions(conn)
     return conn
 
 
@@ -745,6 +746,24 @@ class SongGroupsContractTest(unittest.TestCase):
         self._song('e', artist='', album='')
         self._song('k', artist='Known', album='Album')
         self._song('a', artist='Known')
+
+    def test_album_count_holds_unknown_once(self):
+        self.conn.execute("DELETE FROM songs")
+        for i in range(60):
+            self._song(f'{i:02}', artist='A', album=f'Album {i:02}')
+        self._song('n', artist='A')
+        r = browse_mod.browse_albums(limit=100)
+        self.assertEqual((len(r['items']), r['totalCount']), (62, 62))
+
+    def test_title_filter_ignores_case_beyond_ascii(self):
+        self.conn.execute("DELETE FROM songs")
+        self._song('a', title='Été indien', album='X')
+        self._song('b', title='Straße', album='X')
+        self._song('c', title='', album='X', file='/m/ÉTÉ.flac')
+        for text, want in (('été', 'ac'), ('ÉTÉ', 'ac'), ('STRASSE', 'b'), ('zz', '')):
+            with self.subTest(text):
+                r = browse_mod.browse_album_songs('X', filter=text)
+                self.assertEqual(''.join(sorted(i['uuid'] for i in r['items'])), want)
 
     def test_unknown_names(self):
         self._tagged()

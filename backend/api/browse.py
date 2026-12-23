@@ -263,10 +263,6 @@ def browse_albums(artist=None, category=None, genre=None, cursor=None, limit=100
     """, unknown_params)
     unknown_count = cur.fetchone()[0]
 
-    # If there are songs without albums, add to total album count
-    if unknown_count > 0:
-        total_album_count += 1
-
     # Use offset-based pagination
     offset = int(cursor) if cursor else 0
 
@@ -362,9 +358,9 @@ def browse_album_songs(album, artist=None, category=None, genre=None, cursor=Non
     base_conditions, base_params = filter_conditions(category, genre, artist, album)
 
     if filter:
-        # Titles, or the file name where there is none. Case is ASCII's only
-        base_conditions.append("instr(lower(COALESCE(NULLIF(title, ''), file)), lower(?)) > 0")
-        base_params.append(filter.strip())
+        # Titles, or the file name where there is none
+        base_conditions.append("instr(casefold(COALESCE(NULLIF(title, ''), file)), ?) > 0")
+        base_params.append(filter.strip().casefold())
 
     base_where = " AND ".join(base_conditions) if base_conditions else "1=1"
 
