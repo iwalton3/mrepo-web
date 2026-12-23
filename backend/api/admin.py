@@ -8,6 +8,7 @@ from datetime import datetime
 
 from ..app import api_method
 from ..db import get_db, row_to_dict, rows_to_list
+from ..music_search import prefix_range
 
 
 @api_method('rebuild_search_index', require='admin')
@@ -181,20 +182,19 @@ def admin_relocate_paths(old_prefix, new_prefix, dry_run=True, details=None):
         raise ValueError('Both old_prefix and new_prefix are required')
 
     # Count affected songs
-    cur.execute("""
-        SELECT COUNT(*) FROM songs WHERE file LIKE ?
-    """, (old_prefix + '%',))
+    under_old, params = prefix_range('file', old_prefix)
+    cur.execute(f"SELECT COUNT(*) FROM songs WHERE {under_old}", params)
     count = cur.fetchone()[0]
 
     if dry_run:
         return {'affected': count, 'dry_run': True}
 
     # Update paths
-    cur.execute("""
+    cur.execute(f"""
         UPDATE songs
         SET file = ? || SUBSTR(file, ?)
-        WHERE file LIKE ?
-    """, (new_prefix, len(old_prefix) + 1, old_prefix + '%'))
+        WHERE {under_old}
+    """, [new_prefix, len(old_prefix) + 1] + params)
 
     return {'updated': cur.rowcount, 'dry_run': False}
 

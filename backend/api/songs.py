@@ -8,7 +8,7 @@ import re
 
 from ..app import api_method
 from ..db import get_db, row_to_dict, rows_to_list
-from ..music_search import filter_conditions, like_prefix
+from ..music_search import filter_conditions, prefix_range
 
 
 @api_method('songs_list', require='user')
@@ -45,11 +45,10 @@ def songs_list(cursor=None, limit=50, sort='title', order='asc',
 
     # Add cursor condition
     if cursor:
-        if order == 'ASC':
-            conditions.append(f"({sort}, uuid) > ((SELECT {sort} FROM songs WHERE uuid = ?), ?)")
-        else:
-            conditions.append(f"({sort}, uuid) < ((SELECT {sort} FROM songs WHERE uuid = ?), ?)")
-        params.extend([cursor, cursor])
+        # Songs without a value come where ORDER BY has them: NULL is neither above nor below anything
+        place = f"{sort} IS NOT NULL, COALESCE({sort}, ''), uuid"
+        conditions.append(f"({place}) {'>' if order == 'ASC' else '<'} (SELECT {place} FROM songs WHERE uuid = ?)")
+        params.append(cursor)
         where_clause = " AND ".join(conditions)
 
     # Query with limit + 1 to check if more exist
@@ -715,23 +714,21 @@ def songs_by_path(path, cursor=None, limit=100, details=None):
     limit = min(int(limit), 1000)
     offset = int(cursor) if cursor else 0
 
-    pattern = like_prefix(path.rstrip('/') + '/')
+    in_folder, params = prefix_range('file', path.rstrip('/') + '/')
 
     # Get total count
-    cur.execute("""
-        SELECT COUNT(*) FROM songs WHERE file LIKE ? ESCAPE '\\'
-    """, (pattern,))
+    cur.execute(f"SELECT COUNT(*) FROM songs WHERE {in_folder}", params)
     total_count = cur.fetchone()[0]
 
-    cur.execute("""
+    cur.execute(f"""
         SELECT uuid, key, type, category, genre, artist, album, title, file,
                album_artist, track_number, disc_number, year, duration_seconds,
                bpm, seekable, replay_gain_track, replay_gain_album
         FROM songs
-        WHERE file LIKE ? ESCAPE '\\'
+        WHERE {in_folder}
         ORDER BY file
         LIMIT ? OFFSET ?
-    """, (pattern, limit + 1, offset))
+    """, params + [limit + 1, offset])
 
     rows = cur.fetchall()
     items = rows_to_list(rows[:limit])

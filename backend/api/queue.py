@@ -8,7 +8,7 @@ from datetime import datetime
 
 from ..app import api_method
 from ..db import get_db, rows_to_list
-from ..music_search import filter_conditions, like_prefix
+from ..music_search import filter_conditions, prefix_range
 
 
 # A row whose song has left the library stays in user_queue, hidden: foreign keys are off. Every
@@ -197,9 +197,8 @@ def queue_add_by_path(path, position=None, limit=1000, replace=False, details=No
 
     limit = min(int(limit), 5000)
 
-    cur.execute("""
-        SELECT uuid FROM songs WHERE file LIKE ? ESCAPE '\\' ORDER BY file LIMIT ?
-    """, (like_prefix(path.rstrip('/') + '/'), limit))
+    in_folder, params = prefix_range('file', path.rstrip('/') + '/')
+    cur.execute(f"SELECT uuid FROM songs WHERE {in_folder} ORDER BY file LIMIT ?", params + [limit])
 
     uuids = [row['uuid'] for row in cur.fetchall()]
 

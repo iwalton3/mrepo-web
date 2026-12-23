@@ -615,7 +615,7 @@ def _build_text_search(search: TextSearch) -> Tuple[str, List]:
 
 # Browse's groups of songs without an artist or album. A client sends these names back as filters.
 UNKNOWN_NAMES = {'artist': '[Unknown Artist]', 'album': '[Unknown Album]'}
-ALL_NAMES = ('[All Categories]', '[All Genres]', '[All Artists]', '[All Albums]')
+ALL_NAMES = {'category': '[All Categories]', 'genre': '[All Genres]', 'artist': '[All Artists]', 'album': '[All Albums]'}
 
 
 def _is_unknown(field: str) -> str:
@@ -626,7 +626,7 @@ def filter_conditions(category=None, genre=None, artist=None, album=None) -> Tup
     """The conditions and parameters for a set of Browse filters."""
     conditions, params = [], []
     for field, value in (('category', category), ('genre', genre), ('artist', artist), ('album', album)):
-        if not value or value in ALL_NAMES:
+        if not value or value == ALL_NAMES[field]:
             continue
         if value == UNKNOWN_NAMES.get(field):
             conditions.append(_is_unknown(field))
@@ -636,9 +636,10 @@ def filter_conditions(category=None, genre=None, artist=None, album=None) -> Tup
     return conditions, params
 
 
-def like_prefix(text: str) -> str:
-    """A pattern for LIKE ? ESCAPE '\\': everything that starts with `text`."""
-    return re.sub(r'([\\%_])', r'\\\1', text) + '%'
+def prefix_range(column: str, text: str) -> Tuple[str, List]:
+    """The condition and parameters for "starts with `text`". Not LIKE: that ignores case, so /Rock took
+    /rock along, reads _ and % as wildcards, and can not use the index."""
+    return f"{column} >= ? AND {column} < ?", [text, text + chr(0x10FFFF)]
 
 
 # Convenience function for direct use

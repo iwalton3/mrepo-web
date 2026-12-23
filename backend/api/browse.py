@@ -7,7 +7,7 @@ Uses offset-based pagination (cursor is offset as string).
 
 from ..app import api_method
 from ..db import get_db, row_to_dict, rows_to_list
-from ..music_search import filter_conditions, like_prefix
+from ..music_search import filter_conditions, prefix_range
 
 
 def _filtered_page(rows, text, offset, limit):
@@ -609,7 +609,7 @@ def browse_path(path='/', cursor=None, limit=100, sort=None, details=None, filte
         # Ensure path has leading / for absolute paths
         prefix = path + '/'
         prefix_len = len(prefix) + 1
-        pattern = like_prefix(prefix)
+        in_folder, params = prefix_range('file', prefix)
 
         # Get subdirectories with song counts
         cur.execute(f"""
@@ -621,25 +621,25 @@ def browse_path(path='/', cursor=None, limit=100, sort=None, details=None, filte
                 END as name,
                 COUNT(*) as song_count
             FROM songs
-            WHERE file LIKE ? ESCAPE '\\'
+            WHERE {in_folder}
               AND LENGTH(file) > ?
             GROUP BY name
             HAVING name IS NOT NULL AND name != ''
             ORDER BY {dir_order}
-        """, (prefix_len, prefix_len, prefix_len, pattern, len(prefix)))
+        """, (prefix_len, prefix_len, prefix_len, *params, len(prefix)))
 
         dir_rows = cur.fetchall()
         directories = [{'type': 'directory', 'name': row['name'], 'song_count': row['song_count']} for row in dir_rows]
 
         # Get files directly in this folder (files that start with prefix but have no more slashes)
-        cur.execute("""
+        cur.execute(f"""
             SELECT uuid, type, category, genre, artist, album, title, file,
                    album_artist, track_number, disc_number, year, duration_seconds,
                    seekable, replay_gain_track, replay_gain_album, key, bpm
             FROM songs
-            WHERE file LIKE ? ESCAPE '\\' AND file NOT LIKE ? ESCAPE '\\'
+            WHERE {in_folder} AND INSTR(SUBSTR(file, ?), '/') = 0
             ORDER BY title COLLATE NOCASE
-        """, (pattern, pattern + '/%'))
+        """, (*params, prefix_len))
 
         file_rows = cur.fetchall()
         files = [dict(row) | {'type': 'file', 'name': row['title'] or row['file'].rsplit('/', 1)[-1]} for row in file_rows]

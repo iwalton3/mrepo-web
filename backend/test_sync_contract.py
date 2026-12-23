@@ -39,6 +39,7 @@ from backend.api import playback as playback_mod  # noqa: E402
 from backend.api import history as history_mod  # noqa: E402
 from backend.api import songs as songs_mod  # noqa: E402
 from backend.api import browse as browse_mod  # noqa: E402
+from backend.api import admin as admin_mod  # noqa: E402
 from backend import music_search  # noqa: E402
 
 USER = 'contract-test-user'
@@ -46,7 +47,7 @@ DETAILS = {'user_id': USER}
 
 # Modules whose module-level get_db reference must be redirected to the scratch DB
 _PATCH_MODULES = [queue_mod, sync_mod, playlists_mod, preferences_mod,
-                  playback_mod, history_mod, songs_mod, browse_mod]
+                  playback_mod, history_mod, songs_mod, browse_mod, admin_mod]
 
 
 def _make_conn(db_path):
@@ -782,6 +783,28 @@ class SongGroupsContractTest(unittest.TestCase):
                 queue_mod.queue_add_by_filter(**filters, details=DETAILS)
                 self.assertEqual(''.join(sorted(self._queue_uuids())), want)
 
+    def test_all_names_count_in_their_own_field(self):
+        self._tagged()
+        self._song('c', category='[All Albums]')
+        self.assertEqual(songs_mod.songs_count(category='[All Albums]')['count'], 1)
+
+    def test_pages_hold_songs_without_a_value(self):
+        self.conn.execute("DELETE FROM songs")
+        for i in range(7):
+            self._song(f's{i}', **({} if i % 2 else {'album': f'Album {i}', 'year': 1990 + i}))
+        for sort in ('album', 'year'):
+            for order in ('asc', 'desc'):
+                with self.subTest(sort=sort, order=order):
+                    seen, cursor = [], None
+                    while True:
+                        r = songs_mod.songs_list(cursor=cursor, limit=2, sort=sort, order=order)
+                        seen += [i['uuid'] for i in r['items']]
+                        cursor = r['nextCursor']
+                        if not cursor:
+                            break
+                    self.assertEqual(seen, [i['uuid'] for i in songs_mod.songs_list(sort=sort, order=order)['items']])
+                    self.assertEqual(len(seen), 7)
+
     def test_unknown_names_in_a_search(self):
         # Radio sends a search text
         self._tagged()
@@ -796,10 +819,10 @@ class SongGroupsContractTest(unittest.TestCase):
     def test_folders_with_a_shared_prefix(self):
         self.conn.execute("DELETE FROM songs")
         for uuid, folder in (('r', 'Rock'), ('l', 'Rock Live'), ('p', '50% off'), ('q', '50 bits off'),
-                             ('u', 'a_b'), ('x', 'axb')):
+                             ('u', 'a_b'), ('x', 'axb'), ('c', 'rock')):
             self._song(uuid, file=f'/music/{folder}/{uuid}.flac', title=uuid)
         for folder, want in (('/music/Rock', 'r'), ('/music/Rock/', 'r'), ('/music/50% off', 'p'),
-                             ('/music/a_b', 'u'), ('/', 'lpqrux'), ('/music', 'lpqrux')):
+                             ('/music/a_b', 'u'), ('/music/rock', 'c'), ('/', 'clpqrux'), ('/music', 'clpqrux')):
             with self.subTest(folder):
                 r = songs_mod.songs_by_path(folder)
                 self.assertEqual((''.join(sorted(i['uuid'] for i in r['items'])), r['totalCount']),
@@ -809,6 +832,15 @@ class SongGroupsContractTest(unittest.TestCase):
                 self.assertEqual(''.join(sorted(self._queue_uuids())), want)
                 if len(want) == 1:
                     self.assertEqual([i['uuid'] for i in browse_mod.browse_path(folder)['items']], [want])
+
+    def test_moving_a_folder_leaves_its_namesakes(self):
+        self.conn.execute("DELETE FROM songs")
+        for uuid, folder in (('u', 'Ro_k'), ('r', 'Rock'), ('c', 'ro_k')):
+            self._song(uuid, file=f'/m/{folder}/{uuid}.flac')
+        for dry_run, key in ((True, 'affected'), (False, 'updated')):
+            self.assertEqual(admin_mod.admin_relocate_paths('/m/Ro_k/', '/new/', dry_run=dry_run, details=DETAILS)[key], 1)
+        self.assertEqual([r['file'] for r in self.conn.execute("SELECT file FROM songs ORDER BY uuid")],
+                         ['/m/ro_k/c.flac', '/m/Rock/r.flac', '/new/u.flac'])
 
 
 class QueueReorderDragContractTest(unittest.TestCase):
