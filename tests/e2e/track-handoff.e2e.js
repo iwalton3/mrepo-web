@@ -249,5 +249,27 @@ async function assertNoDeadWindow(w, what) {
         await assertNoDeadWindow(w, 'crossfade');
     });
 
+    await test.test('a fade whose song fails to load once: the next song still starts in time', async () => {
+        await setMode('setCrossfadeEnabled', true);
+        await setMode('setCrossfadeDuration', 4);
+        await playQueue(uuids);
+        const before = await state();
+        // Only the fade's own load fails: set aside the preload, and break the next address given out
+        await test.page.evaluate(async (store) => {
+            const { audioController: ac } = await import(store);
+            const el = ac.preloadAudio;
+            ac._preloadSeq++;
+            ac.preloadedSong = null;
+            const { set, get } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+            Object.defineProperty(el, 'src', { configurable: true, get, set() { delete el.src; set.call(el, '/no-such-song'); } });
+        }, STORE);
+        await startWatch();
+        await autoAdvance(before.uuid, { secondsBeforeEnd: 5 });
+        const w = await stopWatch();
+        await setMode('setCrossfadeEnabled', false);
+        await assertNoDeadWindow(w, 'failed fade');
+        await test.assertEqual((await state()).uuid, uuids[1]);
+    });
+
     await test.teardown();
 })();
