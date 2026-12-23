@@ -5092,6 +5092,7 @@ class AudioController {
         if (playNow && !canPlayAny(songUuids)) throw new Error(NONE_DOWNLOADED);
 
         const state = this.store.state;
+        const rows = state.tempQueueMode ? await this._fullSongs(songsArray) : songsArray;
         const [current] = await this._storedRows([state.queueIndex]);
         const at = next && state.queue.length > 0 ? current + 1 : null;
 
@@ -5099,12 +5100,12 @@ class AudioController {
             // Local only, no server sync
             const items = [...state.queue];
             const newIndex = at ?? items.length;
-            items.splice(newIndex, 0, ...songsArray);
+            items.splice(newIndex, 0, ...rows);
             state.queue.replace(items);
 
             if (playNow) {
                 state.queueIndex = newIndex;
-                await this.play(songsArray[0]);
+                await this.play(rows[0]);
             }
             await this._saveTempQueueState();
         } else {
@@ -5129,6 +5130,22 @@ class AudioController {
             this._preloadNext();
         }
         return songUuids.length;
+    }
+
+    /** A Files row says 'file' where the format belongs, and lacks the gain: put the full songs in their place. */
+    async _fullSongs(songs) {
+        const partial = songs.filter(s => !s.type || s.type === 'file').map(s => s.uuid);
+        if (partial.length === 0) return songs;
+        try {
+            const full = shouldUseOffline()
+                ? (await offlineDb.getSongsMetadata(partial)).filter(s => !s.unavailable)
+                : await songsApi.getBulk(partial);
+            const byUuid = new Map(full.map(s => [s.uuid, s]));
+            return songs.map(s => (!s.type || s.type === 'file') && byUuid.get(s.uuid) || s);
+        } catch (e) {
+            console.warn('Songs without their details:', e);
+            return songs;
+        }
     }
 
     /**

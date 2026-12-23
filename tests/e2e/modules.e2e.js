@@ -68,6 +68,34 @@ const waitFor = async (what, check) => {
         await waitFor('should play on from 20 s', (s) => s.time > 20.1 && !s.paused);
     });
 
+    await test.test('a module clicked in Files plays in the browser, also into the temporary queue', async () => {
+        const song = (await test.apiCall('songs_list', { limit: 10 })).result.items[4];
+        const sql = (text) => new (require('node:sqlite').DatabaseSync)(process.env.TEST_DB).exec(text);
+        sql(`UPDATE songs SET type = 'mod' WHERE uuid = '${song.uuid}'`);
+        try {
+            await play(0, 'module');  // points the engine at a module file
+            await test.goto(`/browse/path/${encodeURIComponent(song.file.replace(/^\/|\/[^/]*$/g, ''))}/`);
+            await test.page.waitForFunction((u) => document.querySelector('browse-page')?.getFilteredItems?.().some((r) => r?.uuid === u), { timeout: 8000 }, song.uuid);
+            await test.page.evaluate(async (uuid) => {
+                const { player } = await import('/stores/player-store.js');
+                await player.enterTempQueueMode();
+                const page = document.querySelector('browse-page');
+                const rows = page.getFilteredItems();
+                const row = rows.find((r) => r?.uuid === uuid);
+                if (row.type !== 'file') throw new Error(`a Files row has type ${row.type}`);
+                await player.addToQueue([row, rows.find((r) => r?.uuid && r.uuid !== uuid), row], true);
+            }, song.uuid);
+            const s = await waitFor('should play', (s) => s.time > 0.1);
+            const queue = await test.page.evaluate(async () => (await import('/stores/player-store.js')).playerStore.state.queue.map((r) => `${r.type} ${r.uuid}`));
+            await test.assert(s.engine, 'by the engine, not the transcode');
+            await test.assertEqual(queue[0], `mod ${song.uuid}`);
+            await test.assertEqual(queue[2], `mod ${song.uuid}`, 'order and duplicates stay');
+        } finally {
+            await test.page.evaluate(async () => (await import('/stores/player-store.js')).player.exitTempQueueMode());
+            sql(`UPDATE songs SET type = '${song.type}' WHERE uuid = '${song.uuid}'`);
+        }
+    });
+
     await test.test('a module on show since the page loaded seeks too', async () => {
         await test.page.reload({ waitUntil: 'networkidle2' });
         await test.page.waitForFunction(async () => (await import('/modules/engine.js')).engineReady(), { timeout: 20000 });
