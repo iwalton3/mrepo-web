@@ -29,7 +29,7 @@ vendored `cl-*` controls. Each `index.html` must link it and must not define tok
 - `index.html` - title, icons, per-repo import map, public `config.js`,
   the `theme.css` link and the inline script after it that applies the saved theme
 - `profile.js` - THE divergence seam: per-repo endpoints AND feature
-  adapters. Now exposes: `endpoints` (apiBase/audioUrl/basePath - the
+  adapters. Now exposes: `endpoints` (apiBase/audioUrl/moduleUrl/basePath - the
   RPC transport endpoint and stream URLs), `radio` (AI-radio capability
   gate; non-null on both - public via its embedding AI service, private
   via CLAP/`radio_algorithm`), `ai` (AI-SEARCH adapter - normalized

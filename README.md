@@ -432,4 +432,6 @@ Frontend dependencies (all bundled in minified form in this repo) are all MIT li
 - [Butterchurn Presets](https://github.com/jberg/butterchurn-presets)
 - [VDX web framework](https://github.com/iwalton3/vdx-web)
 
+Tracker modules are played with [libxmp](https://github.com/libxmp/libxmp), also MIT. Its source is in `third_party/modviz/`, with what is needed to rebuild the bundled `modviz.wasm`.
+
 Butterchurn was built using the default configuration in docker and committed into the repo for your convenience and to avoid build issues in the future.

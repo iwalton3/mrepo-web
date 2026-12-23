@@ -2,8 +2,10 @@
  * Tracker modules played by the browser itself. The service worker renders them with libxmp as a
  * WAV stream (xmp-stream.js), so to the player they are ordinary files: seekable, with an exact
  * length, through the same elements, EQ and crossfade. Without a service worker (plain http,
- * private windows) nothing here applies and the server's MP3 transcode is used as before.
+ * private windows), and for a module libxmp cannot read, the server's MP3 transcode is used.
  */
+import { profile } from '#profile';
+
 // What mod-viz checks libxmp against. Rarer formats stay with the server's transcode.
 const FORMATS = new Set(['mod', 'xm', 's3m', 'it']);
 const RATE = 44100;
@@ -11,6 +13,7 @@ const KEEP = 4;  // streams whose channel states are kept: playing, preloaded, a
 
 const page = Math.random().toString(36).slice(2, 8);  // frames are broadcast to every tab
 const streams = new Map();  // id -> [{at, len, time, state}], in order
+const failed = new Set();   // uuids that did not play; the server's transcode until reload
 let count = 0;
 let ready = false;
 
@@ -55,17 +58,27 @@ function lowerBound(list, at) {
     return lo;
 }
 
-/** Where to play a song from: null means "as before". */
+const plays = (uuid, type) => ready && isModule(type) && !failed.has(uuid);
+const moduleUrl = (uuid, type) => profile.endpoints.moduleUrl(uuid, type.toLowerCase().replace(/^\./, ''));
+
+/** Where to play a song from: null means the server's own stream. */
 export function moduleStreamUrl(uuid, type) {
-    if (!ready || !isModule(type)) return null;
+    if (!plays(uuid, type)) return null;
     const id = `${page}-${++count}`;
     streams.set(id, []);
     for (const old of [...streams.keys()].slice(0, -KEEP)) streams.delete(old);
-    return `xmp.wav?${new URLSearchParams({ src: `stream/module/${uuid}`, id })}`;
+    return `xmp.wav?${new URLSearchParams({ src: moduleUrl(uuid, type), id })}`;
 }
 
 /** The scanner marks modules unseekable, which is true of the transcode only. */
-export const withEngine = (song) => ready && isModule(song?.type) ? { ...song, seekable: 1 } : song;
+export const withEngine = (song) => song && plays(song.uuid, song.type) ? { ...song, seekable: 1 } : song;
+
+/** `audio` could not play this song. True when it was the engine's stream: worth playing again. */
+export function moduleFailed(uuid, audio) {
+    if (failed.has(uuid) || !/\/xmp\.wav\?/.test(audio.src)) return false;
+    failed.add(uuid);
+    return true;
+}
 
 /** Channel state at `seconds` into what `audio` is playing: { f, prev, frac }, or null. */
 export function frameAt(audio, seconds) {
@@ -82,11 +95,11 @@ export function frameAt(audio, seconds) {
 let wasm = null;
 
 /** Names and sample waves, read in the page by its own copy of libxmp. */
-export async function loadModule(uuid) {
+export async function loadModule(uuid, type) {
     await import('./xmp.js');
     const base = import.meta.url;
     wasm ??= fetch(new URL('modviz.wasm', base)).then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b));
-    const res = await fetch(`stream/module/${uuid}`);
+    const res = await fetch(moduleUrl(uuid, type));
     if (!res.ok) throw new Error(`Could not load the module (${res.status}).`);
     const xmp = await globalThis.Xmp.create(await wasm);
     const err = xmp.load(new Uint8Array(await res.arrayBuffer()));

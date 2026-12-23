@@ -48,6 +48,13 @@ export const profile = {
         },
 
         /**
+         * The tracker module itself, for modules/engine.js to play. Same origin.
+         */
+        moduleUrl(uuid) {
+            return `${STREAM_BASE}module/${uuid}`;
+        },
+
+        /**
          * Base path for app-relative static assets (e.g. vendored libraries).
          */
         basePath: BASE_PATH

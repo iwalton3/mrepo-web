@@ -11,7 +11,7 @@
 
 import { createStore, versionedList } from 'vdx/framework.js';
 import { notify } from './notify.js';
-import { withEngine } from '../modules/engine.js';
+import { withEngine, moduleFailed } from '../modules/engine.js';
 import { getStreamUrl, history, queue as queueApi, playback, sca, radio, preferences, songs as songsApi, playlists as playlistsApi, getDeviceId, getCurrentQueueSeq } from '../offline/offline-api.js';
 import { getAudioUrl } from '../offline/offline-audio.js';
 import { profile } from '#profile';
@@ -1199,6 +1199,11 @@ class AudioController {
 
     _handleError(e) {
         console.error('Audio error:', e);
+        const failing = this.store.state.currentSong;
+        if (failing && moduleFailed(failing.uuid, this.audio)) {
+            this.play({ ...failing, seekable: 0 });  // the transcode is not
+            return;
+        }
         this.store.state.isLoading = false;
 
         // Track consecutive errors to prevent infinite skip loops
@@ -1399,8 +1404,12 @@ class AudioController {
                 }
             }).catch(e => console.error('Failed to record history:', e));
         } catch (error) {
+            // The error event may have started the transcode already; that play() owns the state now
+            if (op !== this._advanceSeq) return;
+            // A preloaded module had its error event before it was the active element
+            if (newAudio.error && moduleFailed(song.uuid, newAudio)) return this.play(song, skipCount, op);
             console.error('Playback failed:', error);
-            if (op === this._advanceSeq && !finishing) oldAudio.pause();
+            if (!finishing) oldAudio.pause();
             this.store.state.error = 'Playback failed';
             this.store.state.isPlaying = false;
             this.store.state.isPaused = true;

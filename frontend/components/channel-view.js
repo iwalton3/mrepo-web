@@ -55,7 +55,7 @@ export class ChannelView extends Component {
         }
         this.state.message = '';
         try {
-            const module = await loadModule(uuid);
+            const module = await loadModule(uuid, type);
             if (this._uuid === uuid) this._module = module;
         } catch (e) {
             if (this._uuid === uuid) this.state.message = e.message;
