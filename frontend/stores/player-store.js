@@ -75,6 +75,8 @@ const PRELOAD_LEAD_S = 30;
 const HANDOFF_LEAD_S = 0.3;
 // Within this of its end the old element is left to finish rather than silenced
 const HANDOFF_FINISH_S = 0.5;
+// A song that has come round, or was skipped, until the next one is heard: hardly audible, but not silent
+const LOOP_VOLUME = 0.05;
 
 /**
  * Load audio effects settings from localStorage.
@@ -379,9 +381,6 @@ export const playerStore = createStore({
  *
  * Wraps HTML5 Audio element with Media Session API support.
  */
-/** For a song that has come round: hardly heard, but not silent. */
-const LOOP_VOLUME = 0.05;
-
 class AudioController {
     constructor(store) {
         this.store = store;
@@ -394,7 +393,7 @@ class AudioController {
         this._audioSources = [null, null];          // MediaElementSourceNodes (only used in dual mode)
         this._replayGainNodes = [null, null];       // GainNodes for per-source ReplayGain (dual mode only)
         this._fadeGains = [null, null];             // GainNodes for crossfade volume
-        this._mixerGain = null;                     // Combines both sources (null when crossfade disabled)
+        this._mixerGain = null;                     // Combines both sources (null without the pipeline)
         this._primaryIndex = 0;                     // Which element is "primary" (0 or 1)
         this._dualPipelineActive = false;           // true once the Web Audio pipeline is built
 
@@ -633,8 +632,8 @@ class AudioController {
     }
 
     /**
-     * Build the audio pipeline on startup. Both elements always play through it, effects or not: with one
-     * way to play there is one way to change songs. Called after the server load attempt, successful or not.
+     * Build the audio pipeline on startup if something needs it: crossfade or an effect. Without one, both
+     * elements play straight to the output. Called after the server load attempt, successful or not.
      */
     async _initAudioPipelineOnStartup() {
         const s = this.store.state;
@@ -1205,7 +1204,6 @@ class AudioController {
             return;
         }
 
-        // Play next (not user-initiated, don't cancel crossfade)
         await this.next({ userInitiated: false });
     }
 
@@ -1251,7 +1249,7 @@ class AudioController {
         this.next({ userInitiated: false }).catch(err => {
             console.error('Failed to skip after error:', err);
             this.store.state.error = 'Failed to play audio';
-            this.store.state.isPlaying = false;
+            this._nothingFollows();
         });
     }
 
@@ -2651,15 +2649,6 @@ class AudioController {
     }
 
     /**
-     * @deprecated Use _ensureAudioPipeline() instead.
-     * Kept for compatibility - just calls the async version fire-and-forget.
-     */
-    _autoInitEQ() {
-        if (this._audioContext) return;
-        this._ensureAudioPipeline().catch(e => console.error('Failed to initialize audio pipeline:', e));
-    }
-
-    /**
      * Calculate preamp for parametric EQ bands based on combined frequency response peak.
      * Creates a temporary AudioContext if needed.
      */
@@ -2821,54 +2810,6 @@ class AudioController {
     }
 
     /**
-     * Safely reset a gain node's value, handling active curves.
-     * The Web Audio API's setValueCurveAtTime creates a "hold" on the parameter
-     * that prevents other events from being added. This method works around that
-     * by disconnecting and reconnecting the gain node if needed.
-     * @param {GainNode} gainNode - The gain node to reset
-     * @param {number} targetValue - Target gain value (0 or 1)
-     */
-    _safeResetGain(gainNode, targetValue) {
-        if (!gainNode || !this._audioContext) return;
-
-        try {
-            // Cancel all scheduled events
-            gainNode.gain.cancelScheduledValues(0);
-            // Try setValueAtTime first (fastest)
-            gainNode.gain.setValueAtTime(targetValue, this._audioContext.currentTime);
-        } catch (e1) {
-            // If that fails, try setTargetAtTime (can sometimes work during curves)
-            try {
-                gainNode.gain.setTargetAtTime(targetValue, this._audioContext.currentTime, 0.001);
-            } catch (e2) {
-                // Last resort: directly set the value property
-                // This works but may cause a click/pop
-                try {
-                    gainNode.gain.value = targetValue;
-                } catch (e3) {
-                    // If even that fails, recreate the gain node connection
-                    console.warn('_safeResetGain: all methods failed, recreating gain node');
-                    this._recreateGainNode(gainNode, targetValue);
-                }
-            }
-        }
-    }
-
-    /**
-     * Recreate a gain node's connections to reset it completely.
-     * Used as a last resort when gain automation is stuck.
-     */
-    _recreateGainNode(oldGainNode, targetValue) {
-        if (!this._audioContext || !this._dualPipelineActive) return;
-
-        // Find which index this gain node is
-        const index = this._fadeGains.indexOf(oldGainNode);
-        if (index === -1) return;
-
-        this._forceRecreateGainAtIndex(index, targetValue);
-    }
-
-    /**
      * Force-recreate a gain node at the specified index.
      * This bypasses all AudioParam manipulation and creates a fresh node.
      * Use when an active setValueCurveAtTime has locked the AudioParam.
@@ -3013,58 +2954,6 @@ class AudioController {
 
         // Simple mode - use the source node
         return this._eqSourceNode || null;
-    }
-
-    /**
-     * Tear down the dual pipeline and return to simple mode.
-     * Called when crossfade is disabled.
-     */
-    _teardownDualPipeline() {
-        if (!this._dualPipelineActive) return;
-
-        // Disconnect and clear secondary source
-        const secondaryIndex = 1 - this._primaryIndex;
-        if (this._audioSources[secondaryIndex]) {
-            try { this._audioSources[secondaryIndex].disconnect(); } catch (e) {}
-            this._audioSources[secondaryIndex] = null;
-        }
-
-        // Stop and clear secondary audio element
-        if (this._audioElements[secondaryIndex]) {
-            this._audioElements[secondaryIndex].pause();
-            this._audioElements[secondaryIndex].src = '';
-        }
-
-        // Disconnect ReplayGain nodes, fade gains and mixer
-        if (this._replayGainNodes[0]) {
-            try { this._replayGainNodes[0].disconnect(); } catch (e) {}
-        }
-        if (this._replayGainNodes[1]) {
-            try { this._replayGainNodes[1].disconnect(); } catch (e) {}
-        }
-        if (this._fadeGains[0]) {
-            try { this._fadeGains[0].disconnect(); } catch (e) {}
-        }
-        if (this._fadeGains[1]) {
-            try { this._fadeGains[1].disconnect(); } catch (e) {}
-        }
-        if (this._mixerGain) {
-            try { this._mixerGain.disconnect(); } catch (e) {}
-        }
-
-        // Clear references
-        this._replayGainNodes = [null, null];
-        this._fadeGains = [null, null];
-        this._mixerGain = null;
-        this._dualPipelineActive = false;
-
-        // Restore HTML5 volume control (simple mode uses audio.volume)
-        this._applyReplayGain();
-
-        // Ensure primary source is disconnected from old fade gain
-        if (this._audioSources[this._primaryIndex]) {
-            try { this._audioSources[this._primaryIndex].disconnect(); } catch (e) {}
-        }
     }
 
     /**
@@ -4051,62 +3940,6 @@ class AudioController {
         this._saveAudioFXSettings();
     }
 
-    /**
-     * Reconnect the audio pipeline to the current audio element.
-     * Used after crossfade swaps audio elements.
-     */
-    _reconnectAudioSource() {
-        if (!this._audioContext) return;
-
-        try {
-            // Disconnect old source
-            if (this._eqSourceNode) {
-                try { this._eqSourceNode.disconnect(); } catch (e) {}
-            }
-
-            // Create new source from current audio element
-            this._eqSourceNode = this._audioContext.createMediaElementSource(this.audio);
-
-            // Store on audio element for visualizer reuse
-            this.audio._visualizerContext = this._audioContext;
-            this.audio._visualizerSource = this._eqSourceNode;
-
-            // Reset crossfeed internal connections (will be rebuilt on next connect)
-            this._crossfeedInternalConnected = false;
-
-            // Rebuild the chain based on current EQ mode
-            if (this._isParametricMode && this._parametricBands) {
-                // Parametric EQ mode - rebuild with stored bands
-                this.setParametricEQ(this._parametricBands, this._parametricPreamp || 0);
-            } else if (this._eqFilters && this._eqFilters.length > 0) {
-                // Graphic EQ mode - reconnect with loudness before filters
-                let lastNode = this._connectLoudness(this._eqSourceNode);
-                for (const filter of this._eqFilters) {
-                    lastNode.connect(filter);
-                    lastNode = filter;
-                }
-                // Insert crossfeed and connect to output
-                if (this._eqPreampGain) {
-                    lastNode.connect(this._eqPreampGain);
-                    lastNode = this._connectCrossfeed(this._eqPreampGain) || this._eqPreampGain;
-                } else {
-                    lastNode = this._connectCrossfeed(lastNode) || lastNode;
-                }
-                // Insert noise into chain
-                lastNode = this._connectNoise(lastNode);
-                lastNode.connect(this._eqOutputNode);
-            } else {
-                // No EQ - connect source through loudness, crossfeed, and noise
-                const loudnessOut = this._connectLoudness(this._eqSourceNode);
-                const crossfeedOut = this._connectCrossfeed(loudnessOut) || loudnessOut;
-                const noiseOut = this._connectNoise(crossfeedOut);
-                noiseOut.connect(this._eqOutputNode);
-            }
-        } catch (e) {
-            console.error('Failed to reconnect audio source:', e);
-        }
-    }
-
     // ==================== SLEEP TIMER METHODS ====================
 
     /**
@@ -4612,7 +4445,7 @@ class AudioController {
                 steps++;
             }
             if (found === -1) {
-                this.store.state.isPlaying = false;
+                this._nothingFollows();
                 this.store.state.error = 'No songs available offline';
                 return;
             }
@@ -5667,8 +5500,7 @@ class AudioController {
 
             // Reset playback state
             this.store.state.tempQueueMode = false;
-            this.store.state.isPlaying = false;
-            this.store.state.isPaused = false;
+            this._settle();
             this.store.state.isLoading = false;
             this.store.state.currentTime = 0;
 
@@ -5830,8 +5662,7 @@ class AudioController {
     }
 
     _isFinishing(el) {
-        if (el.paused || el.ended || !isFinite(el.duration)) return false;
-        return (el.duration - el.currentTime) / (el.playbackRate || 1) <= HANDOFF_FINISH_S;
+        return !el.paused && !el.ended && isFinite(el.duration) && this._left(el) <= HANDOFF_FINISH_S;
     }
 
     /** Seconds until a song's end, at the speed it plays. */
@@ -5906,9 +5737,7 @@ class AudioController {
             if (!audioUrl || token !== this._preloadSeq || this.preloadAudio !== el) return;
 
             // A finished handoff leaves its gain up; crossfade fades in from 0
-            if (this._dualPipelineActive) {
-                this._safeResetGain(this._fadeGains[this._audioElements.indexOf(el)], 0);
-            }
+            if (this._dualPipelineActive) this._setFade(this._audioElements.indexOf(el), 0);
             this._load(el, audioUrl);
             this.preloadedSong = nextSong;
         } finally {
