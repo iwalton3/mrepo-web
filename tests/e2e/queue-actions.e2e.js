@@ -34,6 +34,21 @@ const menu = async (index, label) => {
     await test.page.evaluate((l) => [...document.querySelectorAll('.context-menu .menu-item')].find((e) => e.textContent.trim() === l).click(), label);
 };
 
+const store = (page = test.page) => page.evaluate(async () => {
+    const { playerStore, audioController } = await import('/stores/player-store.js');
+    const s = playerStore.state;
+    return { queue: s.queue.map((x) => x.uuid), index: s.queueIndex, song: s.currentSong?.uuid, playing: !audioController.audio.paused };
+});
+
+/** Two tabs of one browser, each on its own page. */
+const secondTab = async (route) => {
+    const page = await test.browser.newPage();
+    await page.setViewport({ width: 1280, height: 800 });
+    await page.goto(process.env.TEST_URL + '/#' + route, { waitUntil: 'networkidle2' });
+    await test.wait(500);
+    return page;
+};
+
 (async () => {
     await test.setup();
     await test.page.setViewport({ width: 1280, height: 800 });
@@ -123,6 +138,129 @@ const menu = async (index, label) => {
             await test.assertEqual(blocked, '', `${viewport.width}px`);
         }
         await test.page.setViewport({ width: 1280, height: 800 });
+    });
+
+    await test.test('two pages press Play All at once: the queue is one of the two, whole', async () => {
+        const all = (await test.apiCall('songs_list', { limit: 200 })).result.items;
+        const artists = [...new Set(all.map((s) => s.artist).filter(Boolean))].slice(0, 2);
+        const of = (a) => all.filter((s) => s.artist === a).map((s) => s.uuid).sort().join();
+        await fill(songs.slice(0, 5));
+        await open(`/browse/?artist=${encodeURIComponent(artists[0])}`);
+        const other = await secondTab(`/browse/?artist=${encodeURIComponent(artists[1])}`);
+        const pages = [test.page, other];
+        for (const page of pages) {
+            await page.evaluate(() => {
+                const real = window.fetch;
+                // Each answer waits too, until the server has had both requests
+                const gate = new Promise((r) => { window.letGo = r; });
+                window.fetch = async (url, options) => {
+                    const answer = await real(url, options);
+                    if (/queue_add_by/.test(options?.body || '')) { window.held = true; await gate; }
+                    return answer;
+                };
+                document.querySelector('.actions cl-button[title="Play All"] button').click();
+            });
+        }
+        for (const page of pages) await page.waitForFunction(() => window.held, { timeout: 8000, polling: 100 });  // a background tab has no frames
+        await Promise.all(pages.map((page) => page.evaluate(() => window.letGo())));
+        for (const page of pages) {
+            await page.waitForFunction(async () => (await import('/stores/player-store.js')).playerStore.state.isPlaying,
+                { timeout: 8000, polling: 100 }).catch(() => {});  // what is in the queue says more
+        }
+        const now = (await queue()).sort().join();
+        const shown = await Promise.all(pages.map(store));
+        await other.close();
+        await test.assert(artists.some((a) => of(a) === now), `the queue holds ${now.split(',').length} songs, not one artist's`);
+        for (const i of [0, 1]) await test.assertEqual(shown[i].queue.sort().join(), of(artists[i]), 'each page plays what it asked for');
+    });
+
+    await test.test('Play All needs no second request', async () => {
+        await fill(songs.slice(0, 5));
+        const before = await queue();
+        await open('/browse/');
+        await failing('queue_list|queue_remove');
+        await press('Play All');
+        await test.wait(2500);
+        await test.page.evaluate(() => window.restoreFetch());
+        const now = await queue();
+        const kept = now.join() === before.join();
+        await test.assert(kept || !before.every((u, i) => now[i] === u), 'the old songs and the new ones are both in the queue');
+        await test.assertEqual((await store()).queue.join(), now.join(), 'the page shows what the server has');
+    });
+
+    await test.test('Play All with no answer does not say what it cannot know', async () => {
+        await fill(songs.slice(0, 5));
+        await open('/browse/');
+        await test.page.evaluate(() => {
+            const real = window.fetch;
+            // The request arrives; its answer does not. Then the network is gone for a moment
+            let gone = false;
+            window.fetch = async (url, options) => {
+                if (gone) throw new TypeError('Failed to fetch');
+                if (/queue_add_by/.test(options?.body || '')) {
+                    await real(url, options);
+                    gone = true;
+                    setTimeout(() => { gone = false; }, 1500);
+                    throw new TypeError('Failed to fetch');
+                }
+                return real(url, options);
+            };
+        });
+        await press('Play All');
+        await waitToast('No answer from the server');
+        await test.assert(!/has not changed/.test(await toasts()), await toasts());
+        await test.wait(1600);  // the network is back
+        const now = await queue();
+        await test.assert(now.length > 5, 'the server did replace the queue');
+        await test.page.waitForFunction(async (n) => (await import('/stores/player-store.js')).playerStore.state.queue.length === n,
+            { timeout: 10000 }, now.length);
+    });
+
+    await test.test('an empty result leaves the queue', async () => {
+        await fill(songs.slice(0, 5));
+        await open('/');
+        const n = await test.page.evaluate(async () =>
+            (await import('/stores/player-store.js')).player.addByFilter({ artist: 'nobody at all' }, { replace: true }));
+        await test.assertEqual(n, 0);
+        const want = songs.slice(0, 5).map((s) => s.uuid).join();
+        await test.assertEqual((await store()).queue.join(), want);
+        await test.assertEqual((await queue()).join(), want);
+    });
+
+    await test.test('Shuffle All that fails puts shuffle and repeat back', async () => {
+        await fill(songs.slice(0, 5));
+        await open('/browse/');
+        await test.page.evaluate(async () => (await import('/stores/player-store.js')).player.setRepeatMode('all'));
+        await failing('queue_add_by');
+        await press('Shuffle');
+        await waitToast('Your queue has not changed');
+        await test.wait(300);
+        const mode = await test.page.evaluate(async () => {
+            const { state } = (await import('/stores/player-store.js')).playerStore;
+            return [state.shuffle, state.repeatMode].join();
+        });
+        await test.page.evaluate(() => window.restoreFetch());
+        const stored = (await test.apiCall('queue_list')).result.playMode;
+        await test.page.evaluate(async () => (await import('/stores/player-store.js')).player.setRepeatMode('none'));
+        await test.assertEqual(mode, 'false,all');
+        await test.assertEqual(stored, 'repeat_all');
+    });
+
+    await test.test('a replaced temporary queue starts at its first row, also after a reload', async () => {
+        await fill(songs.slice(0, 2));
+        await open('/');
+        await test.page.evaluate(async (list) => {
+            const { player } = await import('/stores/player-store.js');
+            await player.enterTempQueueMode();
+            await player.addToQueue(list);
+            await player.playAtIndex(3);
+            await player.addByFilter({ artist: list[0].artist }, { replace: true });
+        }, songs.slice(0, 6));
+        await test.page.reload({ waitUntil: 'networkidle2' });
+        await test.wait(800);
+        const { index } = await store();
+        await test.page.evaluate(async () => (await import('/stores/player-store.js')).player.exitTempQueueMode());
+        await test.assertEqual(index, 0);
     });
 
     await test.test('the radio filter takes names with spaces', async () => {

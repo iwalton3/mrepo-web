@@ -200,6 +200,88 @@ async function withOfflineFallback(onlineCall, offlineCall) {
 // Queue API (offline-aware)
 // =============================================================================
 
+/** The error of an action that needs a downloaded song and has none; it changed nothing. */
+export const NONE_DOWNLOADED = 'None of these songs are downloaded';
+
+/** Whether playing `songUuids` can work now: always when online, else one of them must be downloaded. */
+export function canPlayAny(songUuids) {
+    return !shouldUseOffline() || songUuids.some(uuid => offlineStore.state.offlineSongUuids.has(uuid));
+}
+
+/** Keep the queue that came with the server's answer. Returns the answer, with the queue in any case. */
+async function withQueue(result) {
+    if (result.error) return result;
+    if (Array.isArray(result.items)) {
+        await offlineDb.saveQueueCache({ ...result, lastSyncedAt: Date.now() });
+        return result;
+    }
+    // An older server answers with the counts only
+    return { ...await queue.list({ limit: 10000 }), ...result };
+}
+
+/** Queue rows for `songUuids`; a song without stored metadata is its uuid alone, restored when online. */
+async function rowsFor(songUuids) {
+    const stored = await offlineDb.getSongsMetadata(songUuids);
+    return songUuids.map((uuid, i) => stored[i]?.unavailable ? { uuid } : stored[i]);
+}
+
+/**
+ * Change the queue offline: the write for the next sync, then the stored copy, which may not exist yet.
+ * `change` gets the stored queue; the current row stays the current one unless `change` moves it.
+ */
+async function changeOffline(operation, payload, change) {
+    // The temp queue is never synced
+    const queued = !playerStore.state.tempQueueMode;
+    if (queued) await queueWrite('queue', operation, payload);
+    const cached = await offlineDb.getQueueCache() || { items: [], queueIndex: 0 };
+    const current = cached.items[cached.queueIndex];
+    await change(cached);
+    const index = cached.items.indexOf(current);
+    if (index >= 0) cached.queueIndex = index;
+    cached.queueIndex = Math.max(0, Math.min(cached.queueIndex, cached.items.length - 1));
+    await offlineDb.saveQueueCache(cached);
+    return { success: true, queued, items: cached.items, queueIndex: cached.queueIndex, queueLength: cached.items.length };
+}
+
+async function addOffline(songUuids, position = null) {
+    if (songUuids.length === 0) return { success: true, added: 0 };
+    const rows = await rowsFor(songUuids);
+    const result = await changeOffline('add', { songUuids, position }, cached => {
+        cached.items.splice(position ?? cached.items.length, 0, ...rows);
+    });
+    return { ...result, added: songUuids.length };
+}
+
+async function replaceOffline(songUuids) {
+    if (songUuids.length === 0) return { success: true, added: 0 };
+    if (!canPlayAny(songUuids)) return { added: 0, error: NONE_DOWNLOADED };
+    const rows = await rowsFor(songUuids);
+    const result = await changeOffline('replace', { songUuids }, cached => {
+        cached.items = rows;
+        cached.queueIndex = 0;
+    });
+    return { ...result, added: songUuids.length };
+}
+
+const addOrReplaceOffline = (songUuids, position, replace) =>
+    replace ? replaceOffline(songUuids) : addOffline(songUuids, position);
+
+/** The songs of a playlist as far as they are known here, also those that are not downloaded. */
+async function playlistUuidsOffline(playlistId) {
+    const stringId = String(playlistId);
+    // Not on the server yet; the ID is no number
+    if (stringId.startsWith('pending-')) {
+        return await offlineDb.getSetting(`pending-playlist-songs:${stringId}`) || [];
+    }
+    const numericId = parseInt(stringId, 10);
+    if (numericId === offlineStore.state.favoritesPlaylistId) {
+        return [...await offlineDb.getFavorites()];
+    }
+    const downloaded = await offlineDb.getOfflinePlaylist(numericId);
+    if (downloaded?.songUuids?.length > 0) return [...downloaded.songUuids];
+    return ((await playlists.getSongs(playlistId)).items || []).map(s => s.uuid);
+}
+
 export const queue = {
     /**
      * Get queue - returns cached if offline
@@ -267,52 +349,9 @@ export const queue = {
      * Add songs to queue
      */
     async add(songUuids, position = null) {
-        const offlineHandler = async () => {
-            // Update local cache
-            const cached = await offlineDb.getQueueCache();
-            if (cached) {
-                // Get song metadata from cache
-                const metadata = await offlineDb.getSongsMetadata(songUuids);
-                const metadataMap = new Map(metadata.map(m => [m.uuid, m]));
-
-                // Create items for ALL UUIDs - use metadata where available,
-                // UUID-only objects where not (will be restored when back online)
-                const newItems = songUuids.map(uuid =>
-                    metadataMap.get(uuid) || { uuid }
-                );
-
-                // Ensure all items with full metadata are saved to songMetadata store
-                // This enforces the invariant: if a song is in the queue, its metadata must be cached
-                for (const item of newItems) {
-                    if (item.uuid && item.title && !item.unavailable) {
-                        await offlineDb.saveSongMetadata(item);
-                    }
-                }
-
-                if (position !== null) {
-                    cached.items.splice(position, 0, ...newItems);
-                } else {
-                    cached.items.push(...newItems);
-                }
-                await offlineDb.saveQueueCache(cached);
-            }
-
-            // Queue for sync (skip if in temp queue mode - temp queue is never synced)
-            if (!playerStore.state.tempQueueMode) {
-                await queueWrite('queue', 'add', { songUuids, position });
-            }
-            return { success: true, queued: !playerStore.state.tempQueueMode };
-        };
-
         return withOfflineFallback(
-            async () => {
-                const result = await api.queue.add(songUuids, position);
-                // Refresh cache - request the full queue (server default limit is
-                // 100), otherwise we'd cache a truncated prefix (C9).
-                await this.list({ limit: 10000 });
-                return result;
-            },
-            offlineHandler
+            async () => withQueue(await api.queue.add(songUuids, position)),
+            () => addOffline(songUuids, position)
         );
     },
 
@@ -502,61 +541,20 @@ export const queue = {
         );
     },
 
-    /**
-     * Add songs from a playlist to queue
-     * In offline mode, adds ALL song UUIDs (including unavailable ones)
-     * so the full queue is available when back online
-     * @param {number|string} playlistId
-     * @param {number|null} position - Position to insert at (null = end)
-     * @param {boolean} shuffle - Whether to shuffle the added songs
-     */
-    async addByPlaylist(playlistId, position = null, shuffle = false) {
-        if (shouldUseOffline()) {
-            const stringId = String(playlistId);
+    // The add...By calls: `replace` puts the songs in place of the whole queue, or changes nothing.
+    // They all answer {added} and, unless nothing was added, the queue as list() does.
 
-            // Handle pending playlists (they have non-numeric IDs like 'pending-123')
-            if (stringId.startsWith('pending-')) {
-                const key = `pending-playlist-songs:${stringId}`;
-                const songUuids = await offlineDb.getSetting(key) || [];
-                if (songUuids.length > 0) {
-                    return this.add(songUuids, position);
-                }
-                return { success: false, reason: 'No songs in pending playlist' };
+    /** Add a playlist's songs. */
+    async addByPlaylist(playlistId, position = null, shuffle = false, replace = false) {
+        if (!shouldUseOffline()) return withQueue(await api.queue.addByPlaylist(playlistId, position, shuffle, replace));
+        const uuids = await playlistUuidsOffline(playlistId);
+        if (shuffle) {
+            for (let i = uuids.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [uuids[i], uuids[j]] = [uuids[j], uuids[i]];
             }
-
-            const numericId = typeof playlistId === 'string' ? parseInt(playlistId, 10) : playlistId;
-
-            // Check if this is the Favorites playlist
-            const favoritesId = offlineStore.state.favoritesPlaylistId;
-            if (numericId === favoritesId) {
-                const favoriteUuids = await offlineDb.getFavorites();
-                const uuidArray = Array.from(favoriteUuids);
-                if (uuidArray.length > 0) {
-                    return this.add(uuidArray, position);
-                }
-                return { success: false, reason: 'No favorites saved' };
-            }
-
-            // Check if this is an offline (downloaded) playlist
-            const offlinePlaylist = await offlineDb.getOfflinePlaylist(numericId);
-            if (offlinePlaylist && offlinePlaylist.songUuids?.length > 0) {
-                // Add ALL UUIDs from the playlist, not just ones with cached metadata
-                // This ensures the full queue is available when back online
-                return this.add(offlinePlaylist.songUuids, position);
-            }
-
-            // For non-downloaded playlists, try to get whatever metadata we have cached
-            const result = await playlists.getSongs(playlistId);
-            if (result.items && result.items.length > 0) {
-                const uuids = result.items.map(s => s.uuid);
-                return this.add(uuids, position);
-            }
-            return { success: false, reason: 'No songs available offline' };
         }
-
-        const result = await api.queue.addByPlaylist(playlistId, position, shuffle);
-        await this.list({ limit: 10000 });
-        return result;
+        return addOrReplaceOffline(uuids, position, replace);
     },
 
     /**
@@ -626,53 +624,21 @@ export const queue = {
         return api.queue.sort(sortBy, order);
     },
 
-    // Add songs by filesystem path - offline aware
-    async addByPath(path, position = null) {
-        if (shouldUseOffline()) {
-            // Get all cached song metadata
-            const metadata = await offlineDb.getAllSongMetadata();
-
-            // Filter to songs whose filepath starts with the given path
-            const matching = metadata.filter(song => {
-                const filepath = song.filepath || '';
-                // Normalize paths for comparison
-                const normalPath = path.endsWith('/') ? path : path + '/';
-                return filepath === path || filepath.startsWith(normalPath);
-            });
-
-            if (matching.length === 0) {
-                return { success: true, added: 0 };
-            }
-
-            const uuids = matching.map(s => s.uuid);
-            return queue.add(uuids, position);
-        }
-        return api.queue.addByPath(path, position);
+    /** Add the songs of a folder. */
+    async addByPath(path, position = null, replace = false) {
+        if (!shouldUseOffline()) return withQueue(await api.queue.addByPath(path, position, replace));
+        const folder = path.endsWith('/') ? path : path + '/';
+        const matching = (await offlineDb.getAllSongMetadata())
+            .filter(song => (song.filepath || '').startsWith(folder));
+        return addOrReplaceOffline(matching.map(s => s.uuid), position, replace);
     },
 
-    // Add songs by filter (hierarchy) - offline aware
-    async addByFilter(filters, position = null) {
-        if (shouldUseOffline()) {
-            // Get all cached song metadata
-            const metadata = await offlineDb.getAllSongMetadata();
-
-            // Filter to songs matching the hierarchy filters
-            const matching = metadata.filter(song => {
-                if (filters.category && song.category !== filters.category) return false;
-                if (filters.genre && song.genre !== filters.genre) return false;
-                if (filters.artist && song.artist !== filters.artist) return false;
-                if (filters.album && song.album !== filters.album) return false;
-                return true;
-            });
-
-            if (matching.length === 0) {
-                return { success: true, added: 0 };
-            }
-
-            const uuids = matching.map(s => s.uuid);
-            return queue.add(uuids, position);
-        }
-        return api.queue.addByFilter({ ...filters, position });
+    /** Add the songs that match Browse's filters. */
+    async addByFilter(filters, position = null, replace = false) {
+        if (!shouldUseOffline()) return withQueue(await api.queue.addByFilter(filters, position, replace));
+        const matching = (await offlineDb.getAllSongMetadata()).filter(song =>
+            ['category', 'genre', 'artist', 'album'].every(field => !filters[field] || song[field] === filters[field]));
+        return addOrReplaceOffline(matching.map(s => s.uuid), position, replace);
     },
 
     // Save queue as playlist - offline aware

@@ -130,6 +130,9 @@ async function processQueueWrite(operation, payload) {
         case 'add':
             ensureOk(await api.queue.add(payload.songUuids, payload.position));
             break;
+        case 'replace':
+            ensureOk(await api.queue.add(payload.songUuids, null, true));
+            break;
         case 'remove':
             ensureOk(await api.queue.remove(payload.positions));
             break;
@@ -351,6 +354,7 @@ function toOpType(type, operation) {
     // Map local format to server format
     const mapping = {
         'queue.add': 'queue.add',
+        'queue.replace': 'queue.replace',
         'queue.remove': 'queue.remove',
         'queue.clear': 'queue.clear',
         'queue.setIndex': 'queue.setIndex',

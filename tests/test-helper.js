@@ -86,7 +86,9 @@ class TestHelper {
 
     // ==================== Test Execution ====================
 
+    /** TEST_ONLY=<regexp> runs the tests whose name matches. */
     async test(name, fn) {
+        if (process.env.TEST_ONLY && !new RegExp(process.env.TEST_ONLY).test(name)) return;
         this.currentTest = name;
         // Clear errors for each test
         this.consoleErrors = [];

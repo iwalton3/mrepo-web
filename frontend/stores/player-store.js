@@ -12,7 +12,7 @@
 import { createStore, versionedList } from 'vdx/framework.js';
 import { notify } from './notify.js';
 import { withEngine, moduleFailed } from '../modules/engine.js';
-import { getStreamUrl, history, queue as queueApi, playback, sca, radio, preferences, songs as songsApi, playlists as playlistsApi, getDeviceId, getCurrentQueueSeq } from '../offline/offline-api.js';
+import { getStreamUrl, history, queue as queueApi, playback, sca, radio, preferences, songs as songsApi, playlists as playlistsApi, getDeviceId, getCurrentQueueSeq, canPlayAny, NONE_DOWNLOADED, shouldUseOffline } from '../offline/offline-api.js';
 import { getAudioUrl } from '../offline/offline-audio.js';
 import { profile } from '#profile';
 import offlineStore from '../offline/offline-store.js';
@@ -1309,10 +1309,12 @@ class AudioController {
                     }
                 }
 
-                // No available songs found
+                // Nothing can play, so the old song must not go on under this queue. Only here: a song
+                // that will start needs the old one to run until then (see the hand-over below)
+                this._cancelCrossfade();
+                this.stop();
                 this.store.state.error = 'No songs available offline';
                 this.store.state.isLoading = false;
-                this.store.state.currentSong = null;
                 return;
             }
         } else {
@@ -5050,12 +5052,14 @@ class AudioController {
     /**
      * Add songs to the queue: at the end, or right after the current song (`next`).
      * `playNow` starts the first of them. Returns how many; throws if they were not added.
+     * Offline, `playNow` needs one of them downloaded, else nothing changes.
      */
     async addToQueue(songs, playNow = false, { next = false } = {}) {
         const songsArray = Array.isArray(songs) ? songs : [songs];
         const songUuids = songsArray.map(s => s.uuid);
         if (songUuids.some(u => !u)) throw new Error('addToQueue: some songs have no uuid');
         if (songsArray.length === 0) return 0;
+        if (playNow && !canPlayAny(songUuids)) throw new Error(NONE_DOWNLOADED);
 
         const state = this.store.state;
         const at = next && state.queue.length > 0 ? state.queueIndex + 1 : null;
@@ -5075,18 +5079,15 @@ class AudioController {
         } else {
             const result = await queueApi.add(songUuids, at);
             if (result.error) throw new Error(result.error);
-
-            // Reload queue from server to get correct positions
-            const queueResult = await queueApi.list({ limit: 10000 });
-            if (queueResult.error) throw new Error(queueResult.error);
-            state.queue.replace(queueResult.items || []);
+            if (!result.added) throw new Error('the songs are not in the library');
+            state.queue.replace(result.items);
 
             if (playNow) {
                 // findLastIndex to handle duplicates - newly added songs are at the end
                 const newIndex = state.queue.findLastIndex(s => s.uuid === songUuids[0]);
                 if (newIndex < 0) throw new Error('the added song is not in the queue');
                 state.queueIndex = newIndex;
-                await queueApi.setIndex(newIndex);
+                this._persistQueueIndex(newIndex);
                 await this.play(state.queue[newIndex]);
             }
         }
@@ -5103,11 +5104,11 @@ class AudioController {
      * Songs from one place into the queue: appended, or in place of what is there (`replace`).
      * Starts playing if the queue was empty or was replaced. Returns how many; throws if it failed.
      *
-     * A replaced queue is emptied only after its successor has arrived, so failing to load leaves
-     * the queue as it was.
+     * Replacing is one step, on the server and offline: a failure leaves the queue as it was. So does
+     * replacing it offline with songs of which none is downloaded.
      *
      * @param {Function} fetchSongs - () => the songs, for the temp queue
-     * @param {Function} addOnServer - () => the server's answer to adding them at the end
+     * @param {Function} addOnServer - () => the server's answer to adding them
      */
     async _addFrom(fetchSongs, addOnServer, replace) {
         const state = this.store.state;
@@ -5118,25 +5119,16 @@ class AudioController {
             const songs = await fetchSongs();
             added = songs.length;
             if (added === 0) return 0;
+            if (replace && !canPlayAny(songs.map(s => s.uuid))) throw new Error(NONE_DOWNLOADED);
             state.queue.replace(replace ? songs : [...state.queue, ...songs]);
+            if (replace) state.queueIndex = 0;
             await this._saveTempQueueState();
         } else {
             const result = await addOnServer();
             if (result.error) throw new Error(result.error);
-            let list = await queueApi.list({ limit: 10000 });
-            if (list.error) throw new Error(list.error);
-            added = result.added ?? Math.max(0, (list.items || []).length - state.queue.length);
-            if (added === 0) return 0;
-            if (replace) {
-                const old = list.items.slice(0, list.items.length - added);
-                if (old.length > 0) {
-                    const removed = await queueApi.remove(old.map((song, i) => song.position ?? i));
-                    if (removed.error) throw new Error(removed.error);
-                    list = await queueApi.list({ limit: 10000 });
-                    if (list.error) throw new Error(list.error);
-                }
-            }
-            state.queue.replace(list.items || []);
+            added = result.added;
+            if (!added) return 0;
+            state.queue.replace(result.items);
         }
 
         if (replace) {
@@ -5149,7 +5141,7 @@ class AudioController {
 
     /** Add every song under a folder. See _addFrom. */
     addByPath(path, { replace = false } = {}) {
-        return this._addFrom(() => this._fetchAllSongsByPath(path), () => queueApi.addByPath(path), replace);
+        return this._addFrom(() => this._fetchAllSongsByPath(path), () => queueApi.addByPath(path, null, replace), replace);
     }
 
     /**
@@ -5172,7 +5164,7 @@ class AudioController {
 
     /** Add every song that matches the filters. See _addFrom. */
     addByFilter(filters, { replace = false } = {}) {
-        return this._addFrom(() => this._fetchAllSongsByFilter(filters), () => queueApi.addByFilter(filters), replace);
+        return this._addFrom(() => this._fetchAllSongsByFilter(filters), () => queueApi.addByFilter(filters, null, replace), replace);
     }
 
     /**
@@ -5198,7 +5190,7 @@ class AudioController {
         return this._addFrom(async () => {
             const songs = await this._fetchAllPlaylistSongs(playlistId);
             return shuffle ? this._shuffleArray([...songs]) : songs;
-        }, () => queueApi.addByPlaylist(playlistId, null, shuffle), replace);
+        }, () => queueApi.addByPlaylist(playlistId, null, shuffle, replace), replace);
     }
 
     /**
@@ -5248,9 +5240,7 @@ class AudioController {
 
             // Only sync to server if not in temp queue mode
             // (temp queue state is already saved by the caller before _autoplayQueue)
-            if (!this.store.state.tempQueueMode) {
-                await queueApi.setIndex(0);
-            }
+            if (!this.store.state.tempQueueMode) this._persistQueueIndex(0);
 
             // Use play() which handles offline skipping
             await this.play(song);
@@ -5360,6 +5350,28 @@ class AudioController {
             }
         } catch (e) {
             console.error('Failed to refresh queue:', e);
+        }
+    }
+
+    /** After a request without an answer: take the server's queue once it can be reached. */
+    async refreshWhenReachable() {
+        if (this._awaitingServer) return;
+        this._awaitingServer = true;
+        try {
+            for (let wait = 1000; ; wait = Math.min(wait * 2, 30000)) {
+                await new Promise(resolve => setTimeout(resolve, wait));
+                // Offline mode has its own way back (sync-manager)
+                if (this.store.state.tempQueueMode || shouldUseOffline()) return;
+                try {
+                    await playback.getState();
+                } catch (e) {
+                    if (e.name === 'TypeError') continue;
+                    return;
+                }
+                return await this.refreshQueue();
+            }
+        } finally {
+            this._awaitingServer = false;
         }
     }
 
@@ -6471,7 +6483,11 @@ async function told(action, failure, success) {
         return result;
     } catch (e) {
         console.error(failure, e);
-        notify(failure, 'error');
+        if (e.message === NONE_DOWNLOADED) notify(NONE_DOWNLOADED, 'warn');
+        else if (e.name === 'TypeError') {  // fetch's: the server may have done it or not
+            notify('No answer from the server', 'error');
+            audioController.refreshWhenReachable();
+        } else notify(failure, 'error');
         return null;
     }
 }

@@ -473,32 +473,35 @@ export const queue = {
         return apiCall('queue_list', { cursor, limit });
     },
 
+    // `replace`: in place of the whole queue, in one step. Sent only when set, so that ordinary
+    // adds work with a server that does not know it.
+
     /**
      * Add songs to the queue by UUID.
      */
-    async add(songUuids, position = null) {
-        return apiCall('queue_add', { song_uuids: songUuids, position });
+    async add(songUuids, position = null, replace = false) {
+        return apiCall('queue_add', { song_uuids: songUuids, position, ...(replace && { replace }) });
     },
 
     /**
      * Add all songs from a VFS path to the queue.
      */
-    async addByPath(path, position = null, limit = 5000) {
-        return apiCall('queue_add_by_path', { path, position, limit });
+    async addByPath(path, position = null, replace = false, limit = 5000) {
+        return apiCall('queue_add_by_path', { path, position, limit, ...(replace && { replace }) });
     },
 
     /**
      * Add songs matching hierarchy filters to the queue.
      */
-    async addByFilter({ category, genre, artist, album, position = null, limit = 5000 } = {}) {
-        return apiCall('queue_add_by_filter', { category, genre, artist, album, position, limit });
+    async addByFilter({ category, genre, artist, album } = {}, position = null, replace = false, limit = 5000) {
+        return apiCall('queue_add_by_filter', { category, genre, artist, album, position, limit, ...(replace && { replace }) });
     },
 
     /**
      * Add all songs from a playlist to the queue (server-side).
      */
-    async addByPlaylist(playlistId, position = null, shuffle = false) {
-        return apiCall('queue_add_by_playlist', { playlist_id: playlistId, position, shuffle });
+    async addByPlaylist(playlistId, position = null, shuffle = false, replace = false) {
+        return apiCall('queue_add_by_playlist', { playlist_id: playlistId, position, shuffle, ...(replace && { replace }) });
     },
 
     /**

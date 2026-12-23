@@ -625,8 +625,13 @@ export class BrowsePage extends Component {
         return this._queueAction('shuffle', async () => {
             // Shuffle first (await: it persists play_mode, and filling the queue right after
             // must not race that write)
+            const { shuffle, repeatMode } = player.state;
             await player.setShuffle(true);
-            await this._addCurrentToQueue({ replace: true });
+            const added = await this._addCurrentToQueue({ replace: true });
+            if (added || shuffle) return;
+            // The queue is the old one: so is its mode
+            if (repeatMode === 'none') await player.setShuffle(false);
+            else await player.setRepeatMode(repeatMode);
         });
     }
 
