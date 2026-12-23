@@ -788,9 +788,12 @@ async function run(browser, user, songs, steps) {
             await page.goto(URL + '/#/history/', { waitUntil: 'load' });
             await page.waitForFunction(async () => (await import('/stores/player-store.js')).player.state.queueLoaded, { timeout: 15000 });
             await page.evaluate(`(async (songs) => { ${scope} await (${step})(); })(${JSON.stringify(songs)})`).catch(async (e) => {
-                // With too many browsers at once the machine gives some of them no audio output
+                // With too many browsers at once the machine gives some of them no audio output: the songs fail
+                // with AUDIO_RENDERER_ERROR, or the clock stands still
                 e.noAudio = await page.evaluate(async () => {
-                    const context = (await import('/stores/player-store.js')).audioController._audioContext, at = context?.currentTime;
+                    const { audioController: ac } = await import('/stores/player-store.js');
+                    if (ac._audioElements.some((el) => /AUDIO_RENDERER_ERROR/.test(el.error?.message))) return true;
+                    const context = ac._audioContext, at = context?.currentTime;
                     await new Promise((r) => setTimeout(r, 400));
                     return context?.state === 'running' && context.currentTime === at;
                 }).catch(() => false);
