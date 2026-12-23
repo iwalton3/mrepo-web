@@ -12,6 +12,7 @@ import { player } from '../stores/player-store.js';
 import offlineStore, { computeOfflineFilterSets } from '../offline/offline-store.js';
 import { downloadSong, deleteSong, canCacheOffline } from '../offline/offline-audio.js';
 import { showSongInfoModal } from './song-info-modal.js';
+import { appToast } from '../stores/notify.js';
 
 // AI status cache - checked once per session
 let aiAvailable = null;
@@ -244,7 +245,7 @@ export class SongContextMenu extends Component {
     }
 
     _toast(severity, summary, detail) {
-        document.querySelector('cl-toast')?.show({ severity, summary, detail });
+        appToast()?.show({ severity, summary, detail });
     }
 
     async handleAddToPlaylist(playlist, e) {

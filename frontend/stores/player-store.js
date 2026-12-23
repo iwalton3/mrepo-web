@@ -24,6 +24,7 @@ import {
 } from './noise-dsp.js';
 import { LOUDNESS_FILTERS, loudnessGainsForSettings, loudnessResponseDb } from './loudness-dsp.js';
 import { setBiquadQ } from './biquad-q.js';
+import { appToast } from '../stores/notify.js';
 
 /**
  * Convert decibels to linear gain multiplier.
@@ -5785,7 +5786,7 @@ class AudioController {
 
             // Show warning if AI can't use the seed songs
             if (result.aiWarning) {
-                const toast = document.querySelector('cl-toast');
+                const toast = appToast();
                 if (toast) {
                     toast.show({ severity: 'warning', summary: 'AI Radio', detail: result.aiWarning, life: 8000 });
                 }
@@ -5836,7 +5837,7 @@ class AudioController {
 
             // Show warning if AI can't use the seed songs
             if (result.aiWarning) {
-                const toast = document.querySelector('cl-toast');
+                const toast = appToast();
                 if (toast) {
                     toast.show({ severity: 'warning', summary: 'AI Radio', detail: result.aiWarning, life: 8000 });
                 }

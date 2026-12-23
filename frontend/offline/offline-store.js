@@ -7,6 +7,7 @@
 
 import { createStore } from 'vdx/framework.js';
 import * as offlineDb from './offline-db.js';
+import { appToast } from '../stores/notify.js';
 
 // Track the version that was running when page loaded (for update detection)
 let initialRunningVersion = null;
@@ -544,7 +545,7 @@ export async function computeOfflineFilterSets() {
 export async function forceReloadWithUpdate() {
     // Check if we're actually online - can't update while offline
     if (!navigator.onLine) {
-        const toast = document.querySelector('cl-toast');
+        const toast = appToast();
         if (toast) toast.show({ severity: 'error', summary: 'Offline', detail: 'Cannot update while offline. Please connect to the internet first.' });
         return;
     }

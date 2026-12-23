@@ -15,7 +15,7 @@ import { createWindowing } from 'vdx/windowing.js';
 import { browse, playlists, songs as songsApi } from '../offline/offline-api.js';
 import { quoteFilterValue as q } from '../api/music-api.js';
 import { player } from '../stores/player-store.js';
-import { notify } from '../stores/notify.js';
+import { notify, appToast } from '../stores/notify.js';
 import { profile } from '#profile';
 import '../components/vfs-folder-manager.js';
 import offlineStore, { setDownloadProgress, computeOfflineFilterSets, formatBytes } from '../offline/offline-store.js';
@@ -999,7 +999,7 @@ export class BrowsePage extends Component {
             }
 
             if (songs.length === 0) {
-                const toast = document.querySelector('cl-toast');
+                const toast = appToast();
                 if (toast) toast.show({ severity: 'info', summary: 'Info', detail: 'No songs to add' });
                 return;
             }
@@ -1012,7 +1012,7 @@ export class BrowsePage extends Component {
             this.state.selectedSongs = [];
         } catch (e) {
             console.error('Failed to add songs to playlist:', e);
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) toast.show({ severity: 'error', summary: 'Error', detail: 'Failed to add songs to playlist' });
         } finally {
             this.state.addingToPlaylist = false;
@@ -1130,7 +1130,7 @@ export class BrowsePage extends Component {
         );
 
         if (notOffline.length === 0) {
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) toast.show({ severity: 'info', summary: 'Info', detail: 'All selected songs are already downloaded' });
             return;
         }
@@ -1155,7 +1155,7 @@ export class BrowsePage extends Component {
             .filter(s => canCacheOffline(s.type));
 
         if (downloadable.length === 0) {
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) toast.show({ severity: 'info', summary: 'Info', detail: 'No downloadable songs selected (transcode-only formats)' });
             return;
         }

@@ -19,6 +19,7 @@ import { notifyPlaylistsChanged } from '../offline/offline-api.js';
 import * as offlineDb from '../offline/offline-db.js';
 import 'vdxui/overlay/dialog.js';
 import 'vdxui/button/button.js';
+import { appToast } from '../stores/notify.js';
 
 export class OfflineSettings extends Component {
     static stores = { offline: offlineStore }
@@ -314,7 +315,7 @@ export class OfflineSettings extends Component {
         this.state.isClearing = true;
         try {
             const result = await cleanupOrphanedFiles();
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (result.removedCount > 0) {
                 if (toast) toast.show({ severity: 'success', summary: 'Cleanup Complete', detail: `Cleaned up ${result.removedCount} orphaned files, freed ${formatBytes(result.freedBytes)}` });
             } else {
@@ -328,7 +329,7 @@ export class OfflineSettings extends Component {
 
     async handleRefreshPlaylistMetadata(playlist) {
         if (!navigator.onLine) {
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) toast.show({ severity: 'error', summary: 'Offline', detail: 'Cannot refresh metadata while offline' });
             return;
         }
@@ -358,7 +359,7 @@ export class OfflineSettings extends Component {
 
     async handleRefreshAllMetadata() {
         if (!navigator.onLine) {
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) toast.show({ severity: 'error', summary: 'Offline', detail: 'Cannot refresh metadata while offline' });
             return;
         }
@@ -404,7 +405,7 @@ export class OfflineSettings extends Component {
             // Refresh storage estimate to show updated quota
             await refreshDiskUsage();
 
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (granted) {
                 if (toast) toast.show({ severity: 'success', summary: 'Storage Granted', detail: 'Persistent storage granted! Your offline data will be preserved.' });
             } else {

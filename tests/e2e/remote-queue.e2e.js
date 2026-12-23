@@ -140,7 +140,6 @@ async function setupQueue(uuids) {
     // ---- Remove ------------------------------------------------------------
     await test.test('remove via the row menu updates the server queue', async () => {
         await setupQueue(U);
-        await test.wait(800);  // the new queue scrolls to its song, and scrolling closes menus
         await test.click('.queue-item[data-index="2"] .row-menu');
         await test.page.waitForSelector('.context-menu', { visible: true });
         await test.page.evaluate(() => [...document.querySelectorAll('.context-menu .menu-item')]

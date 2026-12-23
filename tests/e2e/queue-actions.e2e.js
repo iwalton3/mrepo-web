@@ -102,6 +102,29 @@ const menu = async (index, label) => {
         await test.assertEqual((await queue()).join(), [songs[0], songs[1], songs[3]].map((s) => s.uuid).join());
     });
 
+    await test.test('a message does not get in the way of the rows', async () => {
+        await fill(songs.slice(0, 12));
+        for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844, isMobile: true, hasTouch: true }]) {
+            await test.page.setViewport(viewport);
+            await open('/');
+            const blocked = await test.page.evaluate(async () => {
+                (await import('/stores/notify.js')).notify('Added 1,234 songs to the queue', 'success');
+                await new Promise((r) => setTimeout(r, 500));
+                const seen = document.querySelector('.toast-message').getBoundingClientRect();
+                const dock = document.querySelector('.bottom-bar').getBoundingClientRect();
+                if (seen.bottom > dock.top) return 'it covers the player';
+                return [...document.querySelectorAll('.queue-item .row-menu, .queue-action-btn')].filter((b) => {
+                    const r = b.getBoundingClientRect();
+                    if (!r.width || r.bottom > dock.top) return false;
+                    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                    return !b.contains(hit);
+                }).map((b) => b.title).join();
+            });
+            await test.assertEqual(blocked, '', `${viewport.width}px`);
+        }
+        await test.page.setViewport({ width: 1280, height: 800 });
+    });
+
     await test.test('the radio filter takes names with spaces', async () => {
         await open('/radio/');
         const sent = await test.page.evaluate(async () => {

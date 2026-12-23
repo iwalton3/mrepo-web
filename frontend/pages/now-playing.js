@@ -25,6 +25,7 @@ import '../components/player-readout.js';
 import 'vdxui/form/slider.js';
 import 'vdxui/button/button.js';
 import 'vdxui/overlay/dialog.js';
+import { appToast } from '../stores/notify.js';
 
 const FAVORITES_PLAYLIST_NAME = 'Favorites';
 
@@ -646,7 +647,7 @@ export class NowPlayingPage extends Component {
             const msg = result.queued
                 ? `Playlist "${result.name}" will be created when online.`
                 : `Playlist "${result.name}" created!`;
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) toast.show({ severity: 'success', summary: 'Playlist Saved', detail: msg });
         } catch (e) {
             this.state.saveError = e.message || 'Failed to save playlist';
@@ -737,7 +738,7 @@ export class NowPlayingPage extends Component {
             // count() reactive, so no manual _win.refresh() is needed.
 
             this.state.showExtendDialog = false;
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast && !this.stores.player.tempQueueMode) {  // addToQueue has said so there
                 toast.show({
                     severity: 'success',
@@ -872,7 +873,7 @@ export class NowPlayingPage extends Component {
             }
         } catch (e) {
             console.error('Failed to add to playlist:', e);
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) toast.show({ severity: 'error', summary: 'Error', detail: 'Failed to add to playlist' });
         } finally {
             this.state.addingToPlaylist = false;

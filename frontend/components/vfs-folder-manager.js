@@ -22,6 +22,7 @@
 
 import { defineComponent, html, when, each, Component } from 'vdx/framework.js';
 import { profile } from '#profile';
+import { appToast } from '../stores/notify.js';
 
 export class VfsFolderManager extends Component {
     constructor(props) {
@@ -75,12 +76,12 @@ export class VfsFolderManager extends Component {
                 this.closeMoveDialog();
                 this._notifyChanged();
             } else {
-                const toast = document.querySelector('cl-toast');
+                const toast = appToast();
                 if (toast) toast.show({ severity: 'error', summary: 'Error', detail: (result && result.error) || 'Failed to move folder' });
             }
         } catch (e) {
             console.error('Failed to move folder:', e);
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) toast.show({ severity: 'error', summary: 'Error', detail: 'Failed to move folder' });
         } finally {
             this.state.isLoading = false;

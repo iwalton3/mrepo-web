@@ -292,7 +292,7 @@ export class MusicApp extends Component {
                 </div>
             </music-shell>
 
-            <cl-toast position="top-right"></cl-toast>
+            <cl-toast position="bottom-center"></cl-toast>
         `;
     }
 

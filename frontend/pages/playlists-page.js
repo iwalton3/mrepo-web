@@ -16,7 +16,7 @@ import { profile } from '#profile';
 import offlineStore, { shouldShowOfflineWarnings, setDownloadProgress, computeOfflineFilterSets, shouldUseOffline } from '../offline/offline-store.js';
 import { downloadSong, canCacheOffline } from '../offline/offline-audio.js';
 import { player } from '../stores/player-store.js';
-import { notify } from '../stores/notify.js';
+import { notify, appToast } from '../stores/notify.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum } from '../components/song-context-menu.js';
 import '../components/scroll-to-top.js';
 import '../components/playlist-download-btn.js';
@@ -363,7 +363,7 @@ export class PlaylistsPage extends Component {
         );
 
         if (notOffline.length === 0) {
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) toast.show({ severity: 'info', summary: 'Info', detail: 'All selected songs are already downloaded' });
             return;
         }
@@ -388,7 +388,7 @@ export class PlaylistsPage extends Component {
             .filter(s => canCacheOffline(s.type));
 
         if (downloadable.length === 0) {
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) toast.show({ severity: 'info', summary: 'Info', detail: 'No downloadable songs selected (transcode-only formats)' });
             return;
         }
@@ -787,7 +787,7 @@ export class PlaylistsPage extends Component {
             this.state.currentPlaylist.name = name;
             this.state.showRenameDialog = false;
             await this.loadPlaylists(true);
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) {
                 toast.show({ severity: 'success', summary: 'Renamed', detail: `Playlist renamed to "${name}"` });
             }
@@ -825,7 +825,7 @@ export class PlaylistsPage extends Component {
             const result = await playlistsApi.clone(this.state.currentPlaylist.id, name);
             this.state.showCloneDialog = false;
             await this.loadPlaylists(true);
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) {
                 toast.show({ severity: 'success', summary: 'Cloned', detail: `Created "${result.name}"` });
             }
@@ -859,7 +859,7 @@ export class PlaylistsPage extends Component {
             // Success - close dialog and reload playlist
             this.state.showExtendDialog = false;
             const addedCount = result.added?.length || result.added_count || 0;
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) {
                 toast.show({
                     severity: 'success',
@@ -887,7 +887,7 @@ export class PlaylistsPage extends Component {
         const basePath = window.location.pathname.replace(/\/$/, '');
         const url = `${window.location.origin}${basePath}/#/share/${this.state.shareToken}/`;
         navigator.clipboard.writeText(url).then(() => {
-            const toast = document.querySelector('cl-toast');
+            const toast = appToast();
             if (toast) toast.show({ severity: 'success', summary: 'Copied', detail: 'Link copied to clipboard!' });
         });
     }
@@ -897,7 +897,7 @@ export class PlaylistsPage extends Component {
         try {
             const result = await playlistsApi.clone(this.state.currentPlaylist.id);
             if (!result.error) {
-                const toast = document.querySelector('cl-toast');
+                const toast = appToast();
                 if (toast) toast.show({ severity: 'success', summary: 'Cloned', detail: `Playlist cloned as "${result.name}"` });
                 this.loadPlaylists();
             }

@@ -18,6 +18,7 @@ import offlineStore, {
     setLastQueueSyncTime
 } from './offline-store.js';
 import { notifyPlaylistsChanged } from './offline-api.js';
+import { appToast } from '../stores/notify.js';
 
 const MAX_RETRIES = 3;
 
@@ -28,7 +29,7 @@ let syncLockPromise = null;
  * Show a toast notification using the app's cl-toast component
  */
 function showSyncToast(summary, detail, severity = 'error') {
-    const toast = document.querySelector('cl-toast');
+    const toast = appToast();
     if (toast) {
         toast.show({
             severity,

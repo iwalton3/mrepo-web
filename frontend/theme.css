@@ -311,6 +311,12 @@ input[type="range"] { accent-color: var(--primary-400); }
 :root .cl-dialog { min-width: min(400px, 90vw); border-radius: var(--radius-lg); }
 :root .cl-button.danger.outlined { color: var(--danger-400); border-color: var(--danger-400); }
 
+/* Messages sit just above the player and let clicks through: they must not cover, or block, the
+   buttons at the ends of the rows. Only their close button takes a click. */
+:root .cl-toast-container.bottom-center { bottom: var(--toast-bottom, 0px); }
+:root .toast-message { pointer-events: none; }
+:root .toast-message button { pointer-events: auto; }
+
 /* Native controls share one look; pages only place them */
 :root :is(.selection-checkbox, .select-checkbox, .form-row.checkbox input) {
     appearance: none;
