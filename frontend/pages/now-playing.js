@@ -358,7 +358,7 @@ export class NowPlayingPage extends Component {
         const indices = [...this.state.selectedIndices];
         if (indices.length === 0) return;
 
-        await player.removeFromQueueBatch(indices);
+        if (!await player.removeFromQueueBatch(indices)) return;  // it failed and has said so
         this.clearSelection();
         this.state.selectionMode = false;
     }

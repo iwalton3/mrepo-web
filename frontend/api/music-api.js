@@ -505,10 +505,11 @@ export const queue = {
     },
 
     /**
-     * Remove songs at specified positions.
+     * Remove rows: [{position, uuid}]. A song that has moved is found; one that is gone is
+     * skipped and counted in skippedItems.
      */
-    async remove(positions) {
-        return apiCall('queue_remove', { positions });
+    async remove(items) {
+        return apiCall('queue_remove', { items });
     },
 
     /**

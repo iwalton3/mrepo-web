@@ -230,6 +230,7 @@ async function runLane2(results) {
 
     const suiteEnv = {
         TEST_URL: provisioned.url,
+        TEST_DB: provisioned.dbPath,
         TEST_ADMIN_NAME: provisioned.adminCreds.username,
         TEST_ADMIN_PASS: provisioned.adminCreds.password,
         TEST_USER_NAME: provisioned.userCreds.username,

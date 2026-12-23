@@ -225,6 +225,9 @@ async function rowsFor(songUuids) {
     return songUuids.map((uuid, i) => stored[i]?.unavailable ? { uuid } : stored[i]);
 }
 
+// A position is a row number in the whole queue, from 0, here and on the server. The current row
+// follows the server's rules: an insert at or above it, or a removal above it, moves it along.
+
 /**
  * Change the queue offline: the write for the next sync, then the stored copy, which may not exist yet.
  * `change` gets the stored queue; the current row stays the current one unless `change` moves it.
@@ -356,39 +359,23 @@ export const queue = {
     },
 
     /**
-     * Remove songs from queue
+     * Remove rows: [{position, uuid}]
      */
-    async remove(positions) {
-        const offlineHandler = async () => {
-            const cached = await offlineDb.getQueueCache();
-            // Record {position, uuid} pairs BEFORE mutating the cache so the
-            // server can verify each removal against its (possibly diverged)
-            // queue at sync time instead of trusting raw positions
-            const items = cached
-                ? positions.map(pos => ({ position: pos, uuid: cached.items[pos]?.uuid }))
-                : positions.map(pos => ({ position: pos }));
-            if (cached) {
-                // Remove from highest position first to maintain indices
-                const sortedPositions = [...positions].sort((a, b) => b - a);
-                for (const pos of sortedPositions) {
-                    cached.items.splice(pos, 1);
-                }
-                await offlineDb.saveQueueCache(cached);
-            }
-            // Skip queueWrite in temp queue mode
-            if (!playerStore.state.tempQueueMode) {
-                await queueWrite('queue', 'remove', { positions, items });
-            }
-            return { success: true, queued: !playerStore.state.tempQueueMode };
-        };
-
+    async remove(items) {
         return withOfflineFallback(
             async () => {
-                const result = await api.queue.remove(positions);
+                const result = await api.queue.remove(items);
                 await this.list({ limit: 10000 });
                 return result;
             },
-            offlineHandler
+            () => {
+                const positions = items.map(i => i.position);
+                return changeOffline('remove', { positions, items }, cached => {
+                    // For when the current row itself goes: the row that takes its place is current
+                    cached.queueIndex -= positions.filter(p => p < cached.queueIndex).length;
+                    cached.items = cached.items.filter((_, i) => !positions.includes(i));
+                });
+            }
         );
     },
 
@@ -468,20 +455,11 @@ export const queue = {
      */
     async reorder(fromPos, toPos) {
         const offlineHandler = async () => {
-            const cached = await offlineDb.getQueueCache();
-            // Capture the moved song's uuid before mutating so the server can
-            // verify/relocate it if the queue diverged while offline
-            const uuid = cached?.items[fromPos]?.uuid;
-            if (cached) {
-                const [item] = cached.items.splice(fromPos, 1);
-                cached.items.splice(toPos, 0, item);
-                await offlineDb.saveQueueCache(cached);
-            }
-            // Skip queueWrite in temp queue mode
-            if (!playerStore.state.tempQueueMode) {
-                await queueWrite('queue', 'reorder', { fromPos, toPos, uuid });
-            }
-            return { success: true, queued: !playerStore.state.tempQueueMode };
+            // The server finds the song by uuid if the queue changed meanwhile
+            const uuid = (await offlineDb.getQueueCache())?.items[fromPos]?.uuid;
+            return changeOffline('reorder', { fromPos, toPos, uuid }, cached => {
+                cached.items.splice(toPos, 0, ...cached.items.splice(fromPos, 1));
+            });
         };
 
         return withOfflineFallback(
@@ -499,37 +477,15 @@ export const queue = {
      */
     async reorderBatch(fromPositions, toPosition) {
         const offlineHandler = async () => {
-            const cached = await offlineDb.getQueueCache();
-            // Capture uuids before mutating for server-side verification
-            const uuids = cached
-                ? fromPositions.map(pos => cached.items[pos]?.uuid)
-                : undefined;
-            if (cached) {
-                // Sort positions ascending to maintain relative order
-                const sortedPositions = [...fromPositions].sort((a, b) => a - b);
-                const items = sortedPositions.map(pos => cached.items[pos]);
-
-                // Remove from highest first to preserve indices
-                for (const pos of [...sortedPositions].reverse()) {
-                    cached.items.splice(pos, 1);
-                }
-
-                // Calculate adjusted target
-                let adjustedTarget = toPosition;
-                for (const pos of sortedPositions) {
-                    if (pos < toPosition) adjustedTarget--;
-                }
-                adjustedTarget = Math.max(0, Math.min(adjustedTarget, cached.items.length));
-
-                // Insert all items at target
-                cached.items.splice(adjustedTarget, 0, ...items);
-                await offlineDb.saveQueueCache(cached);
-            }
-            // Skip queueWrite in temp queue mode
-            if (!playerStore.state.tempQueueMode) {
-                await queueWrite('queue', 'reorderBatch', { fromPositions, toPosition, uuids });
-            }
-            return { success: true, queued: !playerStore.state.tempQueueMode };
+            const stored = (await offlineDb.getQueueCache())?.items;
+            const uuids = stored && fromPositions.map(pos => stored[pos]?.uuid);
+            return changeOffline('reorderBatch', { fromPositions, toPosition, uuids }, cached => {
+                const moved = new Set(fromPositions);
+                const rows = cached.items.filter((_, i) => moved.has(i));
+                const target = toPosition - fromPositions.filter(p => p < toPosition).length;
+                cached.items = cached.items.filter((_, i) => !moved.has(i));
+                cached.items.splice(target, 0, ...rows);
+            });
         };
 
         return withOfflineFallback(

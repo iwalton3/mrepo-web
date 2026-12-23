@@ -864,7 +864,7 @@ class AudioController {
 
                 // If we have pending changes and position differs, sync to server
                 if (havePendingChanges && oldQueueIndex !== result.queueIndex) {
-                    queueApi.setIndex(this.store.state.queueIndex).catch(e =>
+                    this._setServerIndex(this.store.state.queueIndex).catch(e =>
                         console.error('Failed to sync queue index after focus:', e)
                     );
                 }
@@ -1235,6 +1235,36 @@ class AudioController {
     }
 
     /**
+     * Row numbers in the stored queue for rows on screen, -1 for a row that is not in it. Offline the
+     * screen can show only the downloaded songs (reloadQueue), so the numbers differ; the nth row of a
+     * song on screen is its nth row in the queue.
+     */
+    async _storedRows(rows) {
+        if (!shouldUseOffline() || this.store.state.tempQueueMode) return rows;
+        const shown = this.store.state.queue.map(s => s.uuid);
+        const stored = (await queueApi.list()).items.map(s => s.uuid);
+        if (stored.length === shown.length) return rows;
+        return rows.map(row => {
+            let index = -1;
+            for (let i = 0; i <= row; i++) {
+                if (shown[i] === shown[row]) index = stored.indexOf(shown[row], index + 1);
+            }
+            return index;
+        });
+    }
+
+    async _setServerIndex(index) {
+        const [row] = await this._storedRows([index]);
+        return queueApi.setIndex(row >= 0 ? row : index);
+    }
+
+    /** Show the queue that came with an answer. Offline it is the whole queue, with its own index. */
+    _showQueue(result) {
+        this.store.state.queue.replace(result.items);
+        if (shouldUseOffline()) this.store.state.queueIndex = result.queueIndex;
+    }
+
+    /**
      * Persist the queue index to the server (or the temp-queue store when in
      * temp mode). Fire-and-forget - playback must not block on the network.
      */
@@ -1242,7 +1272,7 @@ class AudioController {
         if (this.store.state.tempQueueMode) {
             this._saveTempQueueState().catch(e => console.error('Failed to save temp queue state:', e));
         } else {
-            queueApi.setIndex(index).catch(e => console.error('Failed to sync queue index:', e));
+            this._setServerIndex(index).catch(e => console.error('Failed to sync queue index:', e));
         }
     }
 
@@ -4358,7 +4388,7 @@ class AudioController {
         if (this.store.state.tempQueueMode) {
             this._saveTempQueueState().catch(e => console.error('Failed to save temp queue state:', e));
         } else {
-            queueApi.setIndex(nextIndex).catch(e => console.error('Failed to sync queue index:', e));
+            this._setServerIndex(nextIndex).catch(e => console.error('Failed to sync queue index:', e));
         }
 
         // Preload the next track
@@ -4861,7 +4891,7 @@ class AudioController {
         // (_checkHandoff), which a round trip would overrun.
         const synced = (this.store.state.tempQueueMode
             ? this._saveTempQueueState()
-            : queueApi.setIndex(nextIndex)
+            : this._setServerIndex(nextIndex)
         ).catch(e => console.error('Failed to sync queue index:', e));
         if (userInitiated) {
             await synced;
@@ -5016,7 +5046,7 @@ class AudioController {
             await this._saveTempQueueState();
         } else {
             try {
-                await queueApi.setIndex(prevIndex);
+                await this._setServerIndex(prevIndex);
             } catch (e) {
                 console.error('Failed to sync queue index:', e);
             }
@@ -5062,7 +5092,8 @@ class AudioController {
         if (playNow && !canPlayAny(songUuids)) throw new Error(NONE_DOWNLOADED);
 
         const state = this.store.state;
-        const at = next && state.queue.length > 0 ? state.queueIndex + 1 : null;
+        const [current] = await this._storedRows([state.queueIndex]);
+        const at = next && state.queue.length > 0 ? current + 1 : null;
 
         if (state.tempQueueMode) {
             // Local only, no server sync
@@ -5080,7 +5111,7 @@ class AudioController {
             const result = await queueApi.add(songUuids, at);
             if (result.error) throw new Error(result.error);
             if (!result.added) throw new Error('the songs are not in the library');
-            state.queue.replace(result.items);
+            this._showQueue(result);
 
             if (playNow) {
                 // findLastIndex to handle duplicates - newly added songs are at the end
@@ -5128,7 +5159,7 @@ class AudioController {
             if (result.error) throw new Error(result.error);
             added = result.added;
             if (!added) return 0;
-            state.queue.replace(result.items);
+            this._showQueue(result);
         }
 
         if (replace) {
@@ -5340,7 +5371,7 @@ class AudioController {
 
                     // If we have pending changes and position differs, sync to server
                     if (havePendingChanges && this.store.state.queueIndex !== serverIndex) {
-                        queueApi.setIndex(this.store.state.queueIndex).catch(e =>
+                        this._setServerIndex(this.store.state.queueIndex).catch(e =>
                             console.error('Failed to sync queue index after refresh:', e)
                         );
                     }
@@ -5396,7 +5427,7 @@ class AudioController {
             } else {
                 // Sync index to server
                 try {
-                    await queueApi.setIndex(index);
+                    await this._setServerIndex(index);
                 } catch (e) {
                     console.error('Failed to sync queue index:', e);
                 }
@@ -5410,94 +5441,39 @@ class AudioController {
     }
 
     /**
-     * Remove song from queue.
+     * Remove rows from the queue. Resolves to how many of them were gone already; throws if it failed.
+     * @param {number[]} indices
      */
-    async removeFromQueue(index) {
-        const { queue, queueIndex } = this.store.state;
-
-        if (index < 0 || index >= queue.length) return;
+    async removeFromQueue(indices) {
+        const state = this.store.state;
+        const { queue, queueIndex } = state;
+        const rows = [...new Set(indices)].filter(i => i >= 0 && i < queue.length);
+        if (rows.length === 0) return 0;
 
         // Temp queue mode: remove locally only
-        if (this.store.state.tempQueueMode) {
-            const newQueue = [...queue];
-            newQueue.splice(index, 1);
-            this.store.state.queue.replace(newQueue);
-
-            // Adjust queueIndex if needed
-            if (index < queueIndex) {
-                this.store.state.queueIndex = queueIndex - 1;
-            } else if (index === queueIndex && queueIndex >= newQueue.length) {
-                this.store.state.queueIndex = Math.max(0, newQueue.length - 1);
-            }
-
+        if (state.tempQueueMode) {
+            const left = queue.filter((_, i) => !rows.includes(i));
+            state.queue.replace(left);
+            // If the current row went, the row that takes its place is current
+            const index = queueIndex - rows.filter(i => i < queueIndex).length;
+            state.queueIndex = Math.max(0, Math.min(index, left.length - 1));
             await this._saveTempQueueState();
-            return;
+            return 0;
         }
 
-        // Get the position from the song (server uses position, not index)
-        const song = queue[index];
-        const position = song.position ?? index;
+        // With their uuids: another device may have changed the queue since it was shown
+        const uuids = rows.map(i => queue[i].uuid);
+        const items = (await this._storedRows(rows))
+            .map((position, i) => ({ position, uuid: uuids[i] }))
+            .filter(i => i.position >= 0);
+        const removed = await queueApi.remove(items);
+        if (removed.error) throw new Error(removed.error);
 
-        await queueApi.remove([position]);
-
-        // Reload queue from server
         const result = await queueApi.list({ limit: 10000 });
-        this.store.state.queue.replace(result.items || []);
-        this.store.state.queueIndex = result.queueIndex || 0;
-    }
-
-    /**
-     * Remove multiple songs from queue (batch delete).
-     * @param {number[]} indices - Array of indices to remove
-     */
-    async removeFromQueueBatch(indices) {
-        if (!indices || indices.length === 0) return;
-
-        const { queue, queueIndex } = this.store.state;
-
-        // Validate indices
-        const validIndices = indices.filter(i => i >= 0 && i < queue.length);
-        if (validIndices.length === 0) return;
-
-        // Sort descending so we remove from end first (maintains indices)
-        const sortedIndices = [...validIndices].sort((a, b) => b - a);
-
-        // Temp queue mode: remove locally only
-        if (this.store.state.tempQueueMode) {
-            const newQueue = [...queue];
-            for (const idx of sortedIndices) {
-                newQueue.splice(idx, 1);
-            }
-            this.store.state.queue.replace(newQueue);
-
-            // Adjust queueIndex - count how many removed items were before current
-            const removedBefore = validIndices.filter(i => i < queueIndex).length;
-            const currentRemoved = validIndices.includes(queueIndex);
-
-            if (currentRemoved) {
-                // Current song was removed, stay at same index or end
-                this.store.state.queueIndex = Math.min(queueIndex - removedBefore, Math.max(0, newQueue.length - 1));
-            } else {
-                this.store.state.queueIndex = queueIndex - removedBefore;
-            }
-
-            await this._saveTempQueueState();
-            return;
-        }
-
-        // Server mode: get positions and call API
-        const positions = validIndices.map(i => queue[i].position ?? i);
-
-        try {
-            await queueApi.remove(positions);
-
-            // Reload queue from server
-            const result = await queueApi.list({ limit: 10000 });
-            this.store.state.queue.replace(result.items || []);
-            this.store.state.queueIndex = result.queueIndex || 0;
-        } catch (e) {
-            console.error('Failed to batch remove from queue:', e);
-        }
+        if (result.error) throw new Error(result.error);
+        state.queue.replace(result.items || []);
+        state.queueIndex = result.queueIndex || 0;
+        return (removed.skippedItems || 0) + rows.length - items.length;
     }
 
     /**
@@ -5530,16 +5506,11 @@ class AudioController {
             return;
         }
 
-        // Get positions (server uses position field, not array index).
-        // toIndex is the final destination index, identical to the temp-queue
-        // splice semantics (newQueue.splice(fromIndex,1); splice(toIndex,0,moved)).
-        // The backend performs remove-then-insert (pop(from_pos)/insert(to_pos)),
-        // so the target index is passed through directly. Do NOT subtract one for
-        // downward moves: handleDrop already applied the post-removal shift
-        // (gap > from ? gap - 1 : gap), and double-adjusting collapses a
-        // move-down-by-one to reorder(p, p), which every backend treats as a no-op.
-        const fromPos = queue[fromIndex].position ?? fromIndex;
-        const toPos = queue[toIndex]?.position ?? toIndex;
+        // toIndex is the final row, as in the temp-queue splice above, and as the
+        // backend's pop(from)/insert(to) takes it. Do NOT subtract one for downward
+        // moves: handleDrop already did (gap > from ? gap - 1 : gap).
+        const [fromPos, toPos] = await this._storedRows([fromIndex, toIndex]);
+        if (fromPos < 0 || toPos < 0) return this.reloadQueue();
 
         try {
             await queueApi.reorder(fromPos, toPos);
@@ -5571,6 +5542,9 @@ class AudioController {
 
         // Sort ascending to maintain relative order
         const sortedIndices = [...validIndices].sort((a, b) => a - b);
+
+        // Before the rows on screen move
+        const [toPos, ...fromPos] = await this._storedRows([toIndex, ...sortedIndices]);
 
         // Extract items to move (in order)
         const itemsToMove = sortedIndices.map(i => queue[i]);
@@ -5618,7 +5592,7 @@ class AudioController {
 
         // Server mode: use batch reorder API
         try {
-            await queueApi.reorderBatch(sortedIndices, toIndex);
+            await queueApi.reorderBatch(fromPos, toPos);
         } catch (e) {
             console.error('Failed to batch reorder queue:', e);
             // Reload from server on error to resync state
@@ -5821,7 +5795,7 @@ class AudioController {
             this.store.state.queueIndex = 0;
 
             if (result.queue && result.queue.length > 0) {
-                await queueApi.setIndex(0);
+                await this._setServerIndex(0);
                 await this.play(result.queue[0]);
             }
         } catch (e) {
@@ -5872,7 +5846,7 @@ class AudioController {
             this.store.state.queueIndex = 0;
 
             if (result.queue && result.queue.length > 0) {
-                await queueApi.setIndex(0);
+                await this._setServerIndex(0);
                 await this.play(result.queue[0]);
             }
         } catch (e) {
@@ -5932,7 +5906,7 @@ class AudioController {
             if (fullQueue && fullQueue.length > 0) {
                 this.store.state.queue.replace(fullQueue);
                 this.store.state.queueIndex = 0;
-                // No need to call queueApi.setIndex - backend already set it
+                // No need to call setIndex - backend already set it
                 await this.play(fullQueue[0]);
             }
         } catch (e) {
@@ -6191,7 +6165,7 @@ class AudioController {
             if (savedQueue && savedQueue.queueIndex !== undefined) {
                 try {
                     // Use the clamped index actually in effect, not the raw saved one.
-                    await queueApi.setIndex(this.store.state.queueIndex);
+                    await this._setServerIndex(this.store.state.queueIndex);
                 } catch (e) {
                     console.warn('[TempQueue] Failed to sync restored position to server:', e);
                 }
@@ -6534,8 +6508,11 @@ export const player = {
     addByPlaylist: (id, shuffle, options) => addFrom(() => audioController.addByPlaylist(id, shuffle, options), options),
     clearQueue: () => told(() => audioController.clearQueue(), 'Could not clear the queue'),
     playAtIndex: (i) => audioController.playAtIndex(i),
-    removeFromQueue: (i) => told(() => audioController.removeFromQueue(i), 'Could not remove that from the queue'),
-    removeFromQueueBatch: (indices) => audioController.removeFromQueueBatch(indices),
+    removeFromQueue: (i) => player.removeFromQueueBatch([i]),
+    removeFromQueueBatch: (indices) => told(async () => {
+        if (await audioController.removeFromQueue(indices) > 0) notify('That was no longer in the queue');
+        return true;
+    }, 'Could not remove that from the queue'),
     reorderQueue: (from, to) => audioController.reorderQueue(from, to),
     reorderQueueBatch: (indices, to) => audioController.reorderQueueBatch(indices, to),
     toggleShuffle: () => audioController.toggleShuffle(),

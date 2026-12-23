@@ -134,7 +134,7 @@ async function processQueueWrite(operation, payload) {
             ensureOk(await api.queue.add(payload.songUuids, null, true));
             break;
         case 'remove':
-            ensureOk(await api.queue.remove(payload.positions));
+            ensureOk(await api.queue.remove(payload.items));
             break;
         case 'clear':
             ensureOk(await api.queue.clear());

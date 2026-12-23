@@ -216,6 +216,40 @@ const secondTab = async (route) => {
             { timeout: 10000 }, now.length);
     });
 
+    await test.test('two pages remove a row each: the two chosen songs go', async () => {
+        await fill(songs.slice(0, 5));
+        await open('/');
+        const other = await secondTab('/');
+        const remove = (page, index) => page.evaluate(async (i) => (await import('/stores/player-store.js')).player.removeFromQueue(i), index);
+        await remove(test.page, 1);
+        await remove(other, 2);  // its list still has all five
+        await test.assertEqual((await queue()).join(), [songs[0], songs[3], songs[4]].map((s) => s.uuid).join());
+        await test.assertEqual((await store(other)).queue.join(), (await queue()).join());
+
+        // Gone already: it says so
+        await remove(test.page, 1);
+        await other.close();
+        await waitToast('no longer in the queue');
+        await test.assertEqual((await queue()).length, 3);
+    });
+
+    await test.test('a song deleted from the library does not shift the rows', async () => {
+        await fill(songs.slice(0, 5));
+        await test.apiCall('queue_set_index', { index: 2 });
+        const sql = (text) => new (require('node:sqlite').DatabaseSync)(process.env.TEST_DB, { enableForeignKeyConstraints: false }).exec(text);
+        sql(`UPDATE songs SET uuid = 'away' WHERE uuid = '${songs[0].uuid}'`);
+        try {
+            await open('/');
+            await test.assertEqual((await store()).index, 1);
+            await test.page.evaluate(async (s) => (await import('/stores/player-store.js')).player.playNext(s), songs[6]);
+            await test.assertEqual((await queue()).join(), [1, 2, 6, 3, 4].map((i) => songs[i].uuid).join());
+            await test.page.evaluate(async () => (await import('/stores/player-store.js')).player.removeFromQueue(0));
+            await test.assertEqual((await queue()).join(), [2, 6, 3, 4].map((i) => songs[i].uuid).join());
+        } finally {
+            sql(`UPDATE songs SET uuid = '${songs[0].uuid}' WHERE uuid = 'away'`);
+        }
+    });
+
     await test.test('an empty result leaves the queue', async () => {
         await fill(songs.slice(0, 5));
         await open('/');

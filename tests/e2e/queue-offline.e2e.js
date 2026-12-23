@@ -87,6 +87,40 @@ const player = (method, ...args) => test.page.evaluate(async (m, a) => (await im
         await synced();
     });
 
+    await test.test('Play Next, then remove the row below it: that song goes', async () => {
+        await start([A, B, C]);
+        await player('playNext', D);
+        await test.assertEqual((await store()).queue.join(), ids([A, D, B, C]));
+        await player('removeFromQueue', 2);
+        await test.assertEqual((await store()).queue.join(), ids([A, D, C]));
+        await synced();
+        await test.assertEqual((await serverQueue()).join(), ids([A, D, C]));
+    });
+
+    await test.test('rows on screen are the stored ones, also when only downloaded songs show', async () => {
+        const [X, Y] = notHere;
+        const shown = async () => {
+            await player('reloadQueue');
+            return (await store()).queue.join();
+        };
+        await start([X, A, B, Y, C, A], 1);
+        await test.assertEqual(await shown(), ids([A, B, C, A]));
+        await player('removeFromQueue', 2);
+        await test.assertEqual(await shown(), ids([A, B, A]), 'the third row shown, C, goes');
+        await player('playAtIndex', 2);  // the second A
+        await test.assertEqual((await store()).queue.length, 3);
+        await player('playNext', C);
+        await player('removeFromQueue', 0);  // X, as the whole queue shows after a change
+        await test.assertEqual((await store()).queue.join(), ids([A, B, Y, A, C]));
+        await test.assertEqual((await store()).index, 3);
+        await shown();
+        await player('reorderQueue', 1, 0);  // B above A
+        await synced();
+        await test.assertEqual((await serverQueue()).join(), ids([B, A, Y, A, C]));
+        const { queueIndex } = (await test.apiCall('queue_list')).result;
+        await test.assertEqual(queueIndex, 3, 'the second A is current on the server');
+    });
+
     for (const temp of [false, true]) {
         const which = temp ? 'temporary queue' : 'queue';
         for (const [what, act] of [
