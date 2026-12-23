@@ -422,6 +422,136 @@ const cases = {
         const next = 'update, record B';
         is(got, { plain: next, crossfade: next, late: next, 'late crossfade': next, 'repeat one': 'update, record A' }, 'requests at the end of A');
     },
+    'history: an advance that fails is tried again, and the song is recorded once': async () => {
+        await go([A, B, C]);
+        await wait(600);
+        const calls = [], real = window.fetch, name = ac._playNow ? '_playNow' : 'play', playNow = ac[name];
+        window.fetch = (url, options) => { const [, what] = /"method":"history_(record|update)"/.exec(options?.body || '') || []; if (what) calls.push(what); return real(url, options); };
+        let tries = 0;
+        ac[name] = function (...args) { if (tries++ < 3) throw new Error('made to fail'); return playNow.apply(this, args); };
+        const swallow = (e) => { if (/made to fail/.test(e.reason?.message)) e.preventDefault(); };
+        window.addEventListener('unhandledrejection', swallow);
+        end(1.5);
+        await until('the fourth try', () => tries > 3);
+        await plays(B);
+        is(calls.join(), 'update,record', 'requests');
+    },
+
+    // ---- the queue moves, by this device or by another
+
+    'S5 a row is removed during a fade: the playing song stays marked': async () => {
+        await go([A, B, C, D], 4);
+        await wait(300);
+        await fadeToB(4);
+        await player.removeFromQueue(2);
+        await wait(150);
+        is(nm(s.queue[s.queueIndex].uuid), 'B', 'the marked row');
+        await plays(B);
+    },
+    'S5 a row before the playing one has gone elsewhere, then a song is added': async () => {
+        await go([A, B, C]);
+        player.playAtIndex(1);
+        await plays(B);
+        await elsewhere('queue_remove', { items: [{ position: 0, uuid: A.uuid }] });
+        await player.addToQueue(D);
+        is(s.queue.map((x) => nm(x.uuid)).join(''), 'BCD', 'the queue');
+        is(nm(s.queue[s.queueIndex].uuid), 'B', 'the marked row');
+    },
+    'S6 paused, another device moves on: that song is shown, and played': async () => {
+        await go([A, B, C, D]);
+        player.pause();
+        await wait(400);
+        await elsewhere('queue_set_index', { index: 2, device_id: 'other', seq: 1 });
+        await ac._refreshQueueOnFocus();
+        is(nm(s.currentSong.uuid), 'C', 'shown');
+        await silent(300);
+        await player.resume();
+        await plays(C);
+    },
+    'paused: an answer asked for before Next and Pause does not take this song away': async () => {
+        await go([A, B, C]);
+        await preloaded();
+        await elsewhere('queue_set_index', { index: 0, device_id: 'other', seq: 1 });
+        const real = window.fetch;
+        let letGo;
+        window.fetch = async (url, options) => { const answer = await real(url, options); if (/"queue_list"/.test(options?.body || '')) await new Promise((r) => { letGo = r; }); return answer; };
+        const read = ac._refreshQueueOnFocus();
+        await until('the read', () => letGo);
+        player.next();
+        await wait(50);
+        player.pause();
+        await wait(600);
+        letGo();
+        await read;
+        is(nm(s.currentSong.uuid), 'B', 'shown');
+        window.fetch = real;
+        await player.resume();
+        await plays(B);
+    },
+    'paused: a read waits for the row that is being saved': async () => {
+        await go([A, B, C]);
+        await preloaded();
+        await elsewhere('queue_set_index', { index: 0, device_id: 'other', seq: 1 });
+        const letGo = hold(/"queue_set_index"/);
+        player.next();
+        await wait(50);
+        player.pause();
+        const read = ac._refreshQueueOnFocus();
+        await wait(500);
+        letGo();
+        await read;
+        is(nm(s.currentSong.uuid), 'B', 'shown');
+        await player.resume();
+        await plays(B);
+    },
+    'paused, and the song on show is removed: the next one is shown, and played': async () => {
+        await go([A, B, C]);
+        player.pause();
+        await wait(200);
+        await player.removeFromQueue(0);
+        await wait(300);
+        is(nm(s.currentSong?.uuid), 'B', 'shown');
+        await player.resume();
+        await plays(B);
+    },
+    'L2 paused, its song is no longer in the queue, another one is added: it stays': async () => {
+        await go([A, B, C]);
+        await player.removeFromQueue(0);
+        await wait(300);
+        player.pause();
+        await wait(200);
+        await player.addToQueue(D);
+        await wait(300);
+        is(nm(s.currentSong?.uuid), 'A', 'shown');
+        await player.resume();
+        await until('A goes on', () => on(ac.audio) && ac.audio.src.includes(A.uuid));
+    },
+    'P2 the playing song is removed, one is left after it: that one is next': async () => {
+        await go([A, B, C]);
+        player.playAtIndex(1);
+        await plays(B);
+        await player.removeFromQueue(1);
+        await wait(300);
+        end(1.5);
+        await plays(C);
+    },
+    'P2 the playing song is removed, and was the last: nothing follows': async () => {
+        await go([A, B]);
+        player.playAtIndex(1);
+        await plays(B);
+        await player.removeFromQueue(1);
+        await wait(300);
+        end(1.5);
+        await wait(2000);
+        await silent(1000);
+    },
+    'P2 another device replaces the queue while this one plays: its first song is next': async () => {
+        await go([A, B]);
+        await elsewhere('queue_add', { song_uuids: [E.uuid, F.uuid], replace: true });
+        await ac.refreshQueue();
+        end(1.5);
+        await plays(E);
+    },
 };
 
 async function run(browser, user, songs, steps) {

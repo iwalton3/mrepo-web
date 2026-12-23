@@ -425,6 +425,8 @@ class AudioController {
 
         // Crossfade state
         this._fade = null;    // {seconds, timer}: the song that starts fades in. No timer yet: it is not heard yet
+        this._indexSaved = null;  // The save of the current row that is on its way
+        this._around = [];    // uuids of the rows before and after the current one, see _rowAfter()
         this._silent = null;  // 'user' or 'system': who paused. Nothing starts until it is cleared; see _settle()
 
         // Loudness compensation state
@@ -787,83 +789,12 @@ class AudioController {
         }
 
         try {
-            // Get our device ID and local sequence BEFORE calling list()
-            const myDeviceId = getDeviceId();
-            const myLocalSeq = getCurrentQueueSeq();
-
+            await this._indexSaved;  // else the answer does not know of it
+            const asked = getCurrentQueueSeq();
             const result = await queueApi.list({ limit: 10000 });
             if (result.error) return;
-
-            const wasPlaying = this.store.state.isPlaying;
-            const currentUuid = this.store.state.currentSong?.uuid;
-
-            // Update queue items
-            this.store.state.queue.replace(result.items || []);
+            this._showQueue(result, asked);
             this.store.state.scaEnabled = result.scaEnabled || false;
-
-            const oldQueueIndex = this.store.state.queueIndex;
-            const queue = this.store.state.queue;
-
-            // Device-based conflict resolution:
-            // - If we're the active device and our local seq is higher: preserve local (pending changes)
-            // - If we're the active device and seq matches: use server (synced)
-            // - If different device is active: accept server (another device was used)
-            const serverDeviceId = result.activeDeviceId;
-            const serverSeq = result.activeDeviceSeq || 0;
-            const isMyDevice = serverDeviceId === myDeviceId;
-            const havePendingChanges = isMyDevice && myLocalSeq > serverSeq;
-
-            // Preserve local position if: we have a current song AND
-            // (we're playing OR we have pending changes on this device)
-            const shouldPreserveLocal = currentUuid && (wasPlaying || havePendingChanges);
-
-            if (shouldPreserveLocal) {
-                // First check if song at current position still matches - handles duplicates correctly
-                if (queue[oldQueueIndex]?.uuid === currentUuid) {
-                    // Position still valid, keep it
-                    this.store.state.queueIndex = oldQueueIndex;
-                } else {
-                    // Song at current position changed - find nearest occurrence
-                    let nearestIndex = -1;
-                    let nearestDistance = Infinity;
-
-                    for (let i = 0; i < queue.length; i++) {
-                        if (queue[i].uuid === currentUuid) {
-                            const distance = Math.abs(i - oldQueueIndex);
-                            if (distance < nearestDistance) {
-                                nearestDistance = distance;
-                                nearestIndex = i;
-                            }
-                        }
-                    }
-
-                    if (nearestIndex >= 0) {
-                        this.store.state.queueIndex = nearestIndex;
-                    } else {
-                        // Current song no longer in queue - use server's index
-                        // (clamped). We're in the shouldPreserveLocal branch,
-                        // which usually means audio is LIVE - replacing
-                        // currentSong would show one song while another plays,
-                        // so only adopt the server's song when not playing.
-                        this.store.state.queueIndex = queue.length > 0
-                            ? Math.max(0, Math.min(result.queueIndex || 0, queue.length - 1))
-                            : 0;
-                        if (!wasPlaying) {
-                            this.store.state.currentSong = queue[this.store.state.queueIndex] || null;
-                        }
-                    }
-                }
-
-                // If we have pending changes and position differs, sync to server
-                if (havePendingChanges && oldQueueIndex !== result.queueIndex) {
-                    this._setServerIndex(this.store.state.queueIndex).catch(e =>
-                        console.error('Failed to sync queue index after focus:', e)
-                    );
-                }
-            } else {
-                // Server is authoritative - use server's index
-                this.store.state.queueIndex = result.queueIndex || 0;
-            }
 
             // Update play mode
             const playMode = result.playMode || 'sequential';
@@ -881,18 +812,6 @@ class AudioController {
                 this.store.state.repeatMode = 'none';
             }
 
-            // Only update currentSong if not currently playing
-            // (don't interrupt active playback)
-            if (!wasPlaying && this.store.state.queue.length > 0) {
-                const serverSong = this.store.state.queue[this.store.state.queueIndex];
-                if (serverSong && serverSong.uuid !== currentUuid) {
-                    this.store.state.currentSong = withEngine({ ...serverSong });
-                    // Clear saved time since we're on a different song
-                    this.store.state.currentTime = 0;
-                    this._applyReplayGain();
-                    this._updateMediaSessionMetadata(serverSong);
-                }
-            }
         } catch (e) {
             console.error('Failed to refresh queue on focus:', e);
         }
@@ -1005,26 +924,7 @@ class AudioController {
             return;
         }
 
-        const wasPlaying = this.store.state.isPlaying;
-        const currentUuid = this.store.state.currentSong?.uuid;
-        const oldIndex = this.store.state.queueIndex;
-
-        // Update queue with restored items (full metadata)
-        this.store.state.queue.replace(items);
-
-        // Adopt the server index, but clamped into range, and never yank the
-        // position out from under live playback - if this device is playing,
-        // re-anchor to the playing song like _refreshQueueOnFocus does
-        // (another device's seq may have won on the server while offline)
-        const clamped = items.length > 0
-            ? Math.max(0, Math.min(queueIndex !== undefined ? queueIndex : oldIndex, items.length - 1))
-            : 0;
-        if (wasPlaying && currentUuid) {
-            const anchored = this._findNearestOccurrence(items, currentUuid, oldIndex);
-            this.store.state.queueIndex = anchored >= 0 ? anchored : clamped;
-        } else {
-            this.store.state.queueIndex = clamped;
-        }
+        this._showQueue({ items, queueIndex }, getCurrentQueueSeq());
 
         // Update currentSong metadata if it was incomplete
         const currentSong = this.store.state.currentSong;
@@ -1166,6 +1066,8 @@ class AudioController {
                 const row = this._findNearestOccurrence(queue, currentSong.uuid, state.queueIndex);
                 if (row >= 0) state.queueIndex = row;
             }
+            const i = state.queueIndex;
+            if (queue[i]?.uuid === currentSong.uuid) this._around = [queue[i - 1]?.uuid, queue[i + 1]?.uuid];
         }
 
         if (state.isPlaying !== plays || state.isPaused !== (!plays && !!currentSong)) {
@@ -1308,6 +1210,7 @@ class AudioController {
     }
 
     _handleError(e) {
+        if (!this.audio.getAttribute('src')) return;  // emptied
         if (this._advanceActive > 0) return;  // play() deals with it
         console.error('Audio error:', e);
         const failing = this.store.state.currentSong;
@@ -1376,10 +1279,38 @@ class AudioController {
         return queueApi.setIndex(row >= 0 ? row : index);
     }
 
-    /** Show the queue that came with an answer. Offline it is the whole queue, with its own index. */
-    _showQueue(result) {
-        this.store.state.queue.replace(result.items);
-        if (shouldUseOffline()) this.store.state.queueIndex = result.queueIndex;
+    /**
+     * Show a queue that has come in. The song on show keeps its row. Only a read (`asked`: this device's
+     * number when it began) can bring another song, and only to a paused player whose user has chosen no row since.
+     */
+    _showQueue({ items = [], queueIndex = 0, activeDeviceId, activeDeviceSeq = 0 }, asked = null) {
+        const { state } = this.store, uuid = state.currentSong?.uuid, at = state.queueIndex;
+        const mine = getCurrentQueueSeq();
+        const follows = asked !== null && this.audio.paused && this._advanceActive === 0
+            && asked === mine && !(activeDeviceId === getDeviceId() && mine > activeDeviceSeq);
+        const gone = uuid && state.queue[at]?.uuid === uuid && !items.some(s => s.uuid === uuid);  // with this very answer
+        state.queue.replace(items);
+        let row = Math.max(0, Math.min(queueIndex, items.length - 1));
+        // If its row is gone, _rowAfter() knows what comes next
+        if (!follows && uuid && items[row]?.uuid !== uuid) {
+            const found = this._findNearestOccurrence(items, uuid, at);
+            if (found >= 0) row = found;
+        }
+        state.queueIndex = row;
+        if ((follows || gone) && this.audio.paused && this._advanceActive === 0 && state.queue[row]?.uuid !== uuid) this._showSong(state.queue[row]);
+    }
+
+    /** Show another song, paused. resume() loads it. */
+    _showSong(song) {
+        if (!song) return this.stop();
+        const { state } = this.store;
+        state.currentSong = withEngine({ ...song });
+        state.currentTime = 0;
+        state.duration = song.duration_seconds || 0;
+        this.audio.src = '';
+        this.audio._over = this.audio.loop = false;
+        this._applyReplayGain();
+        this._updateMediaSessionMetadata(song);
     }
 
     /**
@@ -1390,7 +1321,7 @@ class AudioController {
         if (this.store.state.tempQueueMode) {
             this._saveTempQueueState().catch(e => console.error('Failed to save temp queue state:', e));
         } else {
-            this._setServerIndex(index).catch(e => console.error('Failed to sync queue index:', e));
+            this._indexSaved = this._setServerIndex(index).catch(e => console.error('Failed to sync queue index:', e));
         }
     }
 
@@ -4469,7 +4400,7 @@ class AudioController {
             nextIndex = availableIndices[Math.floor(Math.random() * availableIndices.length)];
         } else {
             // Normal sequential mode
-            nextIndex = queueIndex + 1;
+            nextIndex = this._rowAfter();
         }
 
         if (nextIndex >= queue.length) {
@@ -4959,75 +4890,10 @@ class AudioController {
      */
     async refreshQueue() {
         try {
-            // Get our device ID and local sequence BEFORE calling list()
-            const myDeviceId = getDeviceId();
-            const myLocalSeq = getCurrentQueueSeq();
-
+            await this._indexSaved;
+            const asked = getCurrentQueueSeq();
             const result = await queueApi.list({ limit: 10000 });
-            if (!result.error) {
-                const currentUuid = this.store.state.currentSong?.uuid;
-                const oldQueueIndex = this.store.state.queueIndex;
-                const serverIndex = result.queueIndex || 0;
-
-                this.store.state.queue.replace(result.items || []);
-
-                // Device-based conflict resolution
-                const serverDeviceId = result.activeDeviceId;
-                const serverSeq = result.activeDeviceSeq || 0;
-                const isMyDevice = serverDeviceId === myDeviceId;
-                const havePendingChanges = isMyDevice && myLocalSeq > serverSeq;
-
-                // Preserve local position if we have a current song and have pending changes
-                const shouldPreserveLocal = currentUuid && havePendingChanges;
-
-                if (shouldPreserveLocal || currentUuid) {
-                    const queue = this.store.state.queue;
-                    const checkIndex = shouldPreserveLocal ? oldQueueIndex : serverIndex;
-
-                    if (queue[checkIndex]?.uuid === currentUuid) {
-                        // Position is valid - use it
-                        this.store.state.queueIndex = checkIndex;
-                    } else {
-                        // Find nearest occurrence of current song
-                        let nearestIndex = -1;
-                        let nearestDistance = Infinity;
-
-                        for (let i = 0; i < queue.length; i++) {
-                            if (queue[i].uuid === currentUuid) {
-                                const distance = Math.abs(i - checkIndex);
-                                if (distance < nearestDistance) {
-                                    nearestDistance = distance;
-                                    nearestIndex = i;
-                                }
-                            }
-                        }
-
-                        if (nearestIndex >= 0) {
-                            this.store.state.queueIndex = nearestIndex;
-                        } else {
-                            // Song not in queue - use server's index (clamped)
-                            this.store.state.queueIndex = queue.length > 0
-                                ? Math.max(0, Math.min(serverIndex, queue.length - 1))
-                                : 0;
-                            // Never replace currentSong while audio is live -
-                            // the UI/metadata would show a different song than
-                            // the one actually playing
-                            if (!this.store.state.isPlaying) {
-                                this.store.state.currentSong = queue[this.store.state.queueIndex] || null;
-                            }
-                        }
-                    }
-
-                    // If we have pending changes and position differs, sync to server
-                    if (havePendingChanges && this.store.state.queueIndex !== serverIndex) {
-                        this._setServerIndex(this.store.state.queueIndex).catch(e =>
-                            console.error('Failed to sync queue index after refresh:', e)
-                        );
-                    }
-                } else {
-                    this.store.state.queueIndex = serverIndex;
-                }
-            }
+            if (!result.error) this._showQueue(result, asked);
         } catch (e) {
             console.error('Failed to refresh queue:', e);
         }
@@ -5090,11 +4956,7 @@ class AudioController {
 
         // Temp queue mode: remove locally only
         if (state.tempQueueMode) {
-            const left = queue.filter((_, i) => !rows.includes(i));
-            state.queue.replace(left);
-            // If the current row went, the row that takes its place is current
-            const index = queueIndex - rows.filter(i => i < queueIndex).length;
-            state.queueIndex = Math.max(0, Math.min(index, left.length - 1));
+            this._showQueue({ items: queue.filter((_, i) => !rows.includes(i)), queueIndex: queueIndex - rows.filter(i => i < queueIndex).length });
             await this._saveTempQueueState();
             return 0;
         }
@@ -5109,8 +4971,7 @@ class AudioController {
 
         const result = await queueApi.list({ limit: 10000 });
         if (result.error) throw new Error(result.error);
-        state.queue.replace(result.items || []);
-        state.queueIndex = result.queueIndex || 0;
+        this._showQueue(result);
         return (removed.skippedItems || 0) + rows.length - items.length;
     }
 
@@ -5155,8 +5016,7 @@ class AudioController {
 
             // Reload queue from server to get updated positions
             const result = await queueApi.list({ limit: 10000 });
-            this.store.state.queue.replace(result.items || []);
-            this.store.state.queueIndex = result.queueIndex ?? queueIndex;
+            this._showQueue(result);
         } catch (e) {
             console.error('Failed to reorder queue:', e);
         }
@@ -5301,8 +5161,7 @@ class AudioController {
         // this matters most for temp-queue mode, which returns early.)
         const sortCurrentUuid = this.store.state.currentSong?.uuid;
         const sortNewIndex = sortCurrentUuid ? sorted.findIndex(s => s.uuid === sortCurrentUuid) : -1;
-        this.store.state.queue.replace(sorted);
-        this.store.state.queueIndex = sortNewIndex >= 0 ? sortNewIndex : 0;
+        this._showQueue({ items: sorted, queueIndex: Math.max(sortNewIndex, 0) });
 
         // Temp queue mode: save locally
         if (this.store.state.tempQueueMode) {
@@ -5893,6 +5752,19 @@ class AudioController {
     }
 
     /**
+     * The row after the current song, or the queue's length. If the song has left the queue, what came after
+     * it follows; in another queue altogether, that queue's own current row.
+     */
+    _rowAfter() {
+        const { queue, queueIndex, currentSong } = this.store.state;
+        if (!currentSong || !queue[queueIndex] || queue[queueIndex].uuid === currentSong.uuid) return queueIndex + 1;
+        const [before, after] = this._around;
+        if (!after) return queue[queueIndex].uuid === before ? queue.length : queueIndex;
+        const row = this._findNearestOccurrence(queue, after, queueIndex);
+        return row >= 0 ? row : queueIndex;
+    }
+
+    /**
      * The queue index an automatic advance will play next, or -1 (end of the
      * queue, or nothing playable). Mirrors next(); a shuffle choice is made
      * here once and kept for next() to use, so the preload is the song played.
@@ -5919,7 +5791,7 @@ class AudioController {
             return index;
         }
 
-        let i = queueIndex + 1;
+        let i = this._rowAfter();
         for (let steps = 0; steps < queue.length; steps++, i++) {
             if (i >= queue.length) {
                 if (repeatMode !== 'all') return -1;
@@ -6068,10 +5940,7 @@ class AudioController {
                 }
             }
 
-            this.store.state.queue.replace(items);
-            this.store.state.queueIndex = items.length > 0
-                ? Math.min(newIndex, items.length - 1)
-                : 0;
+            this._showQueue({ ...result, items, queueIndex: newIndex });
             this.store.state.scaEnabled = result.scaEnabled || false;
         } catch (e) {
             console.error('Failed to reload queue:', e);
