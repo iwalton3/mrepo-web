@@ -771,7 +771,15 @@ async function run(browser, user, songs, steps) {
             await page.goto('about:blank');
             await page.goto(URL + '/#/history/', { waitUntil: 'load' });
             await page.waitForFunction(async () => (await import('/stores/player-store.js')).player.state.queueLoaded, { timeout: 15000 });
-            await page.evaluate(`(async (songs) => { ${scope} await (${step})(); })(${JSON.stringify(songs)})`);
+            await page.evaluate(`(async (songs) => { ${scope} await (${step})(); })(${JSON.stringify(songs)})`).catch(async (e) => {
+                // With too many browsers at once the machine gives some of them no audio output
+                e.noAudio = await page.evaluate(async () => {
+                    const context = (await import('/stores/player-store.js')).audioController._audioContext, at = context?.currentTime;
+                    await new Promise((r) => setTimeout(r, 400));
+                    return context?.state === 'running' && context.currentTime === at;
+                }).catch(() => false);
+                throw e;
+            });
         }
         if (errors.length) throw new Error(`page errors: ${errors.join(' | ')}`);
     } finally {
@@ -791,8 +799,17 @@ async function run(browser, user, songs, steps) {
     const work = Array.from({ length: Math.min(BROWSERS, names.length) }, async (_, i) => {
         const user = { username: `rules${i}`, password: 'playback-rules' };
         await test.apiCall('users_create', user);
-        const browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox', '--mute-audio', '--autoplay-policy=no-user-gesture-required'], executablePath: process.env.RULES_BROWSER || undefined });
-        for (let name; (name = left.shift());) await run(browser, user, songs, cases[name]).then(() => tell[name](null), (e) => tell[name](e));
+        const launch = () => puppeteer.launch({ headless: 'new', args: ['--no-sandbox', '--mute-audio', '--autoplay-policy=no-user-gesture-required'], executablePath: process.env.RULES_BROWSER || undefined });
+        let browser = await launch();
+        for (let name; (name = left.shift());) {
+            for (let tries = 1; ; tries++) {
+                const e = await run(browser, user, songs, cases[name]).then(() => null, (e) => e);
+                if (!e?.noAudio || tries === 3) { tell[name](e); break; }
+                console.log(`${name}: no audio output, once more in another browser`);
+                await browser.close();
+                browser = await launch();
+            }
+        }
         await browser.close();
     });
     for (const name of names) await test.test(name, async () => { const e = await done[name]; if (e) throw e; });
