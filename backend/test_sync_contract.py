@@ -37,13 +37,16 @@ from backend.api import playlists as playlists_mod  # noqa: E402
 from backend.api import preferences as preferences_mod  # noqa: E402
 from backend.api import playback as playback_mod  # noqa: E402
 from backend.api import history as history_mod  # noqa: E402
+from backend.api import songs as songs_mod  # noqa: E402
+from backend.api import browse as browse_mod  # noqa: E402
+from backend import music_search  # noqa: E402
 
 USER = 'contract-test-user'
 DETAILS = {'user_id': USER}
 
 # Modules whose module-level get_db reference must be redirected to the scratch DB
 _PATCH_MODULES = [queue_mod, sync_mod, playlists_mod, preferences_mod,
-                  playback_mod, history_mod]
+                  playback_mod, history_mod, songs_mod, browse_mod]
 
 
 def _make_conn(db_path):
@@ -721,6 +724,72 @@ class QueueRemoveChosenSongTest(unittest.TestCase):
         r = queue_mod.queue_remove([0, 2, 9], details=DETAILS)
         self.assertEqual(self._queue_uuids(), [self.songs[1], self.songs[3]])
         self.assertEqual(r['removed'], 2)
+
+
+class SongGroupsContractTest(unittest.TestCase):
+    """The groups Browse shows ([Unknown Album], a folder) hold the same songs wherever they are used."""
+
+    setUp = SyncContractTest.setUp
+    tearDown = SyncContractTest.tearDown
+    _queue_uuids = SyncContractTest._queue_uuids
+
+    def _song(self, uuid, **columns):
+        columns = {'uuid': uuid, 'file': f'/m/{uuid}.flac', **columns}
+        self.conn.execute(f"INSERT INTO songs ({','.join(columns)}) VALUES ({','.join('?' * len(columns))})",
+                          list(columns.values()))
+
+    def _tagged(self):
+        """n: no tags, e: empty tags, k: tagged, a: an artist without an album."""
+        self.conn.execute("DELETE FROM songs")
+        self._song('n')
+        self._song('e', artist='', album='')
+        self._song('k', artist='Known', album='Album')
+        self._song('a', artist='Known')
+
+    def test_unknown_names(self):
+        self._tagged()
+        for want, filters in (
+                ('aen', {'album': '[Unknown Album]'}),
+                ('en', {'artist': '[Unknown Artist]'}),
+                ('en', {'artist': '[Unknown Artist]', 'album': '[All Albums]'}),
+                ('a', {'artist': 'Known', 'album': '[Unknown Album]'}),
+                ('aekn', {'artist': '[All Artists]', 'genre': '[All Genres]'})):
+            with self.subTest(**filters):
+                for listed in (songs_mod.songs_by_filter(**filters), songs_mod.songs_list(**filters)):
+                    self.assertEqual(''.join(sorted(i['uuid'] for i in listed['items'])), want)
+                    self.assertEqual(listed['totalCount'], len(want))
+                self.assertEqual(songs_mod.songs_count(**filters)['count'], len(want))
+                queue_mod.queue_clear(details=DETAILS)
+                queue_mod.queue_add_by_filter(**filters, details=DETAILS)
+                self.assertEqual(''.join(sorted(self._queue_uuids())), want)
+
+    def test_unknown_names_in_a_search(self):
+        # Radio sends a search text
+        self._tagged()
+        for query, want in (('l:eq:"[Unknown Album]"', 'aen'), ('a:eq:"[Unknown Artist]"', 'en'),
+                            ('l:ne:"[Unknown Album]"', 'k'), ('NOT a:eq:"[Unknown Artist]"', 'ak'),
+                            ('a:eq:Known AND l:eq:"[Unknown Album]"', 'a')):
+            with self.subTest(query):
+                where, params = music_search.build_sql(music_search.parse_query(query))
+                rows = self.conn.execute(f"SELECT uuid FROM songs WHERE {where} ORDER BY uuid", params)
+                self.assertEqual(''.join(r['uuid'] for r in rows), want)
+
+    def test_folders_with_a_shared_prefix(self):
+        self.conn.execute("DELETE FROM songs")
+        for uuid, folder in (('r', 'Rock'), ('l', 'Rock Live'), ('p', '50% off'), ('q', '50 bits off'),
+                             ('u', 'a_b'), ('x', 'axb')):
+            self._song(uuid, file=f'/music/{folder}/{uuid}.flac', title=uuid)
+        for folder, want in (('/music/Rock', 'r'), ('/music/Rock/', 'r'), ('/music/50% off', 'p'),
+                             ('/music/a_b', 'u'), ('/', 'lpqrux'), ('/music', 'lpqrux')):
+            with self.subTest(folder):
+                r = songs_mod.songs_by_path(folder)
+                self.assertEqual((''.join(sorted(i['uuid'] for i in r['items'])), r['totalCount']),
+                                 (want, len(want)))
+                queue_mod.queue_clear(details=DETAILS)
+                queue_mod.queue_add_by_path(folder, details=DETAILS)
+                self.assertEqual(''.join(sorted(self._queue_uuids())), want)
+                if len(want) == 1:
+                    self.assertEqual([i['uuid'] for i in browse_mod.browse_path(folder)['items']], [want])
 
 
 class QueueReorderDragContractTest(unittest.TestCase):

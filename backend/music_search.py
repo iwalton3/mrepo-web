@@ -571,6 +571,9 @@ def _build_field_condition(cond: FieldCondition,
         # Use SUBSTR to get filename
         return f"SUBSTR(file, LENGTH(file) - LENGTH(REPLACE(file, '/', '')) + 1) {sql_op} ? COLLATE NOCASE", [value]
 
+    if sql_op in ('=', '!=') and cond.value == UNKNOWN_NAMES.get(db_field):
+        return ('' if sql_op == '=' else 'NOT ') + _is_unknown(db_field), []
+
     # Handle LIKE operators - add wildcards (case-insensitive)
     if sql_op == 'LIKE':
         return f"{db_field} LIKE ? COLLATE NOCASE", [f'%{cond.value}%']
@@ -608,6 +611,34 @@ def _build_text_search(search: TextSearch) -> Tuple[str, List]:
     params = [f'%{search.value}%'] * len(fields)
 
     return f"({' OR '.join(conditions)})", params
+
+
+# Browse's groups of songs without an artist or album. A client sends these names back as filters.
+UNKNOWN_NAMES = {'artist': '[Unknown Artist]', 'album': '[Unknown Album]'}
+ALL_NAMES = ('[All Categories]', '[All Genres]', '[All Artists]', '[All Albums]')
+
+
+def _is_unknown(field: str) -> str:
+    return f"({field} IS NULL OR {field} = '')"
+
+
+def filter_conditions(category=None, genre=None, artist=None, album=None) -> Tuple[List[str], List]:
+    """The conditions and parameters for a set of Browse filters."""
+    conditions, params = [], []
+    for field, value in (('category', category), ('genre', genre), ('artist', artist), ('album', album)):
+        if not value or value in ALL_NAMES:
+            continue
+        if value == UNKNOWN_NAMES.get(field):
+            conditions.append(_is_unknown(field))
+        else:
+            conditions.append(f"{field} = ?")
+            params.append(value)
+    return conditions, params
+
+
+def like_prefix(text: str) -> str:
+    """A pattern for LIKE ? ESCAPE '\\': everything that starts with `text`."""
+    return re.sub(r'([\\%_])', r'\\\1', text) + '%'
 
 
 # Convenience function for direct use

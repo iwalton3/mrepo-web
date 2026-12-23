@@ -8,6 +8,7 @@ import re
 
 from ..app import api_method
 from ..db import get_db, row_to_dict, rows_to_list
+from ..music_search import filter_conditions, like_prefix
 
 
 @api_method('songs_list', require='user')
@@ -34,21 +35,7 @@ def songs_list(cursor=None, limit=50, sort='title', order='asc',
     cur = conn.cursor()
 
     # Build WHERE clause
-    conditions = []
-    params = []
-
-    if category:
-        conditions.append("category = ?")
-        params.append(category)
-    if genre:
-        conditions.append("genre = ?")
-        params.append(genre)
-    if artist:
-        conditions.append("artist = ?")
-        params.append(artist)
-    if album:
-        conditions.append("album = ?")
-        params.append(album)
+    conditions, params = filter_conditions(category, genre, artist, album)
 
     where_clause = " AND ".join(conditions) if conditions else "1=1"
 
@@ -711,21 +698,7 @@ def songs_count(category=None, genre=None, artist=None, album=None):
     conn = get_db()
     cur = conn.cursor()
 
-    conditions = []
-    params = []
-
-    if category:
-        conditions.append("category = ?")
-        params.append(category)
-    if genre:
-        conditions.append("genre = ?")
-        params.append(genre)
-    if artist:
-        conditions.append("artist = ?")
-        params.append(artist)
-    if album:
-        conditions.append("album = ?")
-        params.append(album)
+    conditions, params = filter_conditions(category, genre, artist, album)
 
     where_clause = " AND ".join(conditions) if conditions else "1=1"
 
@@ -735,17 +708,19 @@ def songs_count(category=None, genre=None, artist=None, album=None):
 
 @api_method('songs_by_path', require='user')
 def songs_by_path(path, cursor=None, limit=100, details=None):
-    """Get songs by file path prefix with pagination."""
+    """Get the songs of a folder, subfolders included, with pagination."""
     conn = get_db()
     cur = conn.cursor()
 
     limit = min(int(limit), 1000)
     offset = int(cursor) if cursor else 0
 
+    pattern = like_prefix(path.rstrip('/') + '/')
+
     # Get total count
     cur.execute("""
-        SELECT COUNT(*) FROM songs WHERE file LIKE ?
-    """, (path + '%',))
+        SELECT COUNT(*) FROM songs WHERE file LIKE ? ESCAPE '\\'
+    """, (pattern,))
     total_count = cur.fetchone()[0]
 
     cur.execute("""
@@ -753,10 +728,10 @@ def songs_by_path(path, cursor=None, limit=100, details=None):
                album_artist, track_number, disc_number, year, duration_seconds,
                bpm, seekable, replay_gain_track, replay_gain_album
         FROM songs
-        WHERE file LIKE ?
+        WHERE file LIKE ? ESCAPE '\\'
         ORDER BY file
         LIMIT ? OFFSET ?
-    """, (path + '%', limit + 1, offset))
+    """, (pattern, limit + 1, offset))
 
     rows = cur.fetchall()
     items = rows_to_list(rows[:limit])
@@ -781,21 +756,7 @@ def songs_by_filter(category=None, genre=None, artist=None, album=None,
     limit = min(int(limit), 1000)
     offset = int(cursor) if cursor else 0
 
-    conditions = []
-    params = []
-
-    if category:
-        conditions.append("category = ?")
-        params.append(category)
-    if genre:
-        conditions.append("genre = ?")
-        params.append(genre)
-    if artist:
-        conditions.append("artist = ?")
-        params.append(artist)
-    if album:
-        conditions.append("album = ?")
-        params.append(album)
+    conditions, params = filter_conditions(category, genre, artist, album)
 
     where_clause = " AND ".join(conditions) if conditions else "1=1"
 

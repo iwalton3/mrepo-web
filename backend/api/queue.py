@@ -8,6 +8,7 @@ from datetime import datetime
 
 from ..app import api_method
 from ..db import get_db, rows_to_list
+from ..music_search import filter_conditions, like_prefix
 
 
 # A row whose song has left the library stays in user_queue, hidden: foreign keys are off. Every
@@ -190,15 +191,15 @@ def queue_add(song_uuids, position=None, replace=False, details=None, _conn=None
 
 @api_method('queue_add_by_path', require='user')
 def queue_add_by_path(path, position=None, limit=1000, replace=False, details=None):
-    """Add songs by file path to the queue."""
+    """Add the songs of a folder, subfolders included, to the queue."""
     conn = get_db()
     cur = conn.cursor()
 
     limit = min(int(limit), 5000)
 
     cur.execute("""
-        SELECT uuid FROM songs WHERE file LIKE ? ORDER BY file LIMIT ?
-    """, (path + '%', limit))
+        SELECT uuid FROM songs WHERE file LIKE ? ESCAPE '\\' ORDER BY file LIMIT ?
+    """, (like_prefix(path.rstrip('/') + '/'), limit))
 
     uuids = [row['uuid'] for row in cur.fetchall()]
 
@@ -214,21 +215,7 @@ def queue_add_by_filter(category=None, genre=None, artist=None, album=None,
 
     limit = min(int(limit), 5000)
 
-    conditions = []
-    params = []
-
-    if category:
-        conditions.append("category = ?")
-        params.append(category)
-    if genre:
-        conditions.append("genre = ?")
-        params.append(genre)
-    if artist:
-        conditions.append("artist = ?")
-        params.append(artist)
-    if album:
-        conditions.append("album = ?")
-        params.append(album)
+    conditions, params = filter_conditions(category, genre, artist, album)
 
     where_clause = " AND ".join(conditions) if conditions else "1=1"
     order_by = "artist, album, disc_number, track_number"

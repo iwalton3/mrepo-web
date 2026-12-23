@@ -7,6 +7,7 @@ Uses offset-based pagination (cursor is offset as string).
 
 from ..app import api_method
 from ..db import get_db, row_to_dict, rows_to_list
+from ..music_search import filter_conditions, like_prefix
 
 
 def _filtered_page(rows, text, offset, limit):
@@ -134,17 +135,8 @@ def browse_artists(category=None, genre=None, cursor=None, limit=100, min_songs=
     conn = get_db()
     cur = conn.cursor()
 
-    conditions = ["artist IS NOT NULL AND artist != ''"]
-    params = []
-
-    if category:
-        conditions.append("category = ?")
-        params.append(category)
-    if genre:
-        conditions.append("genre = ?")
-        params.append(genre)
-
-    where_clause = " AND ".join(conditions)
+    conditions, params = filter_conditions(category, genre)
+    where_clause = " AND ".join(["artist IS NOT NULL AND artist != ''"] + conditions)
 
     # Use parameterized HAVING clause for safety
     min_songs_val = int(min_songs) if min_songs is not None and int(min_songs) > 0 else None
@@ -167,14 +159,7 @@ def browse_artists(category=None, genre=None, cursor=None, limit=100, min_songs=
     total_song_count = cur.fetchone()[0]
 
     # Count songs without artist (for [Unknown Artist] entry)
-    unknown_conditions = ["(artist IS NULL OR artist = '')"]
-    unknown_params = []
-    if category:
-        unknown_conditions.append("category = ?")
-        unknown_params.append(category)
-    if genre:
-        unknown_conditions.append("genre = ?")
-        unknown_params.append(genre)
+    unknown_conditions, unknown_params = filter_conditions(category, genre, '[Unknown Artist]')
     unknown_where = " AND ".join(unknown_conditions)
 
     cur.execute(f"""
@@ -251,23 +236,8 @@ def browse_albums(artist=None, category=None, genre=None, cursor=None, limit=100
     conn = get_db()
     cur = conn.cursor()
 
-    conditions = ["album IS NOT NULL AND album != ''"]
-    params = []
-
-    # Handle special artist values
-    if artist == '[Unknown Artist]':
-        conditions.append("(artist IS NULL OR artist = '')")
-    elif artist:
-        conditions.append("artist = ?")
-        params.append(artist)
-    if category:
-        conditions.append("category = ?")
-        params.append(category)
-    if genre:
-        conditions.append("genre = ?")
-        params.append(genre)
-
-    where_clause = " AND ".join(conditions)
+    conditions, params = filter_conditions(category, genre, artist)
+    where_clause = " AND ".join(["album IS NOT NULL AND album != ''"] + conditions)
 
     # Get total album count
     cur.execute(f"""
@@ -285,19 +255,7 @@ def browse_albums(artist=None, category=None, genre=None, cursor=None, limit=100
     total_song_count = cur.fetchone()[0]
 
     # Check for songs without albums (unknown album)
-    unknown_conditions = ["(album IS NULL OR album = '')"]
-    unknown_params = []
-    if artist == '[Unknown Artist]':
-        unknown_conditions.append("(artist IS NULL OR artist = '')")
-    elif artist:
-        unknown_conditions.append("artist = ?")
-        unknown_params.append(artist)
-    if category:
-        unknown_conditions.append("category = ?")
-        unknown_params.append(category)
-    if genre:
-        unknown_conditions.append("genre = ?")
-        unknown_params.append(genre)
+    unknown_conditions, unknown_params = filter_conditions(category, genre, artist, '[Unknown Album]')
     unknown_where = " AND ".join(unknown_conditions)
 
     cur.execute(f"""
@@ -401,29 +359,7 @@ def browse_album_songs(album, artist=None, category=None, genre=None, cursor=Non
     conn = get_db()
     cur = conn.cursor()
 
-    # Handle special album values
-    if album == '[Unknown Album]':
-        base_conditions = ["(album IS NULL OR album = '')"]
-        base_params = []
-    elif album == '[All Albums]' or album is None:
-        base_conditions = []
-        base_params = []
-    else:
-        base_conditions = ["album = ?"]
-        base_params = [album]
-
-    # Handle special artist values
-    if artist == '[Unknown Artist]':
-        base_conditions.append("(artist IS NULL OR artist = '')")
-    elif artist:
-        base_conditions.append("artist = ?")
-        base_params.append(artist)
-    if category:
-        base_conditions.append("category = ?")
-        base_params.append(category)
-    if genre:
-        base_conditions.append("genre = ?")
-        base_params.append(genre)
+    base_conditions, base_params = filter_conditions(category, genre, artist, album)
 
     if filter:
         # Titles, or the file name where there is none. Case is ASCII's only
@@ -503,17 +439,8 @@ def browse_album_artists(category=None, genre=None, cursor=None, limit=100, min_
     conn = get_db()
     cur = conn.cursor()
 
-    conditions = ["album_artist IS NOT NULL AND album_artist != ''"]
-    params = []
-
-    if category:
-        conditions.append("category = ?")
-        params.append(category)
-    if genre:
-        conditions.append("genre = ?")
-        params.append(genre)
-
-    where_clause = " AND ".join(conditions)
+    conditions, params = filter_conditions(category, genre)
+    where_clause = " AND ".join(["album_artist IS NOT NULL AND album_artist != ''"] + conditions)
 
     # Use parameterized HAVING clause for safety
     min_songs_val = int(min_songs) if min_songs is not None and int(min_songs) > 0 else None
@@ -686,6 +613,7 @@ def browse_path(path='/', cursor=None, limit=100, sort=None, details=None, filte
         # Ensure path has leading / for absolute paths
         prefix = path + '/'
         prefix_len = len(prefix) + 1
+        pattern = like_prefix(prefix)
 
         # Get subdirectories with song counts
         cur.execute(f"""
@@ -697,12 +625,12 @@ def browse_path(path='/', cursor=None, limit=100, sort=None, details=None, filte
                 END as name,
                 COUNT(*) as song_count
             FROM songs
-            WHERE file LIKE ?
+            WHERE file LIKE ? ESCAPE '\\'
               AND LENGTH(file) > ?
             GROUP BY name
             HAVING name IS NOT NULL AND name != ''
             ORDER BY {dir_order}
-        """, (prefix_len, prefix_len, prefix_len, prefix + '%', len(prefix)))
+        """, (prefix_len, prefix_len, prefix_len, pattern, len(prefix)))
 
         dir_rows = cur.fetchall()
         directories = [{'type': 'directory', 'name': row['name'], 'song_count': row['song_count']} for row in dir_rows]
@@ -713,9 +641,9 @@ def browse_path(path='/', cursor=None, limit=100, sort=None, details=None, filte
                    album_artist, track_number, disc_number, year, duration_seconds,
                    seekable, replay_gain_track, replay_gain_album, key, bpm
             FROM songs
-            WHERE file LIKE ? AND file NOT LIKE ?
+            WHERE file LIKE ? ESCAPE '\\' AND file NOT LIKE ? ESCAPE '\\'
             ORDER BY title COLLATE NOCASE
-        """, (prefix + '%', prefix + '%/%'))
+        """, (pattern, pattern + '/%'))
 
         file_rows = cur.fetchall()
         files = [dict(row) | {'type': 'file', 'name': row['title'] or row['file'].rsplit('/', 1)[-1]} for row in file_rows]
