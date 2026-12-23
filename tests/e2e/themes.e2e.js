@@ -34,6 +34,34 @@ const audio = () => test.page.evaluate(async () => {
     };
 });
 
+/** Text against the bar behind it, as painted: the bar's middle row of pixels, text hidden. */
+const contrast = async (id, bar, text) => {
+    const { box, color } = await test.page.evaluate((bar, text) => {
+        const t = document.querySelector(text), r = document.querySelector(bar).getBoundingClientRect();
+        const c = document.createElement('canvas').getContext('2d');
+        c.fillStyle = getComputedStyle(t).color;
+        c.fillRect(0, 0, 1, 1);
+        const color = [...c.getImageData(0, 0, 1, 1).data];
+        t.style.visibility = 'hidden';
+        return { color, box: { x: r.x, y: r.y + r.height / 2 - 8, width: 40, height: 16 } };
+    }, bar, text);
+    const png = await test.page.screenshot({ clip: box, encoding: 'base64' });
+    const ratio = await test.page.evaluate(async (png, color) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${png}`;
+        await img.decode();
+        const c = document.createElement('canvas').getContext('2d');
+        c.drawImage(img, 0, 0);
+        const px = c.getImageData(0, 0, img.width, img.height).data;
+        const back = [0, 1, 2].map((k) => { let s = 0; for (let i = k; i < px.length; i += 4) s += px[i]; return s / (px.length / 4); });
+        const lum = (rgb) => rgb.slice(0, 3).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+            .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+        const [a, b] = [lum(color), lum(back)].sort((x, y) => y - x);
+        return (a + 0.05) / (b + 0.05);
+    }, png, color);
+    return ratio < 4 ? [`${id} ${text} ${ratio.toFixed(1)}`] : [];
+};
+
 const toggle = () => test.page.evaluate(async () => {
     const mod = await import('/stores/player-store.js');
     await mod.player.togglePlayPause();
@@ -228,6 +256,22 @@ const watchMeter = (n = 8) => test.page.evaluate(async (count) => {
         await test.assert(result.ok, `the rebuild threw: ${result.error}`);
         await test.assert(!result.paused, 'the song should still be playing');
         await toggle();
+    });
+
+    await test.test('the player bar is readable in every theme, with nothing in it', async () => {
+        await test.page.setViewport(DESKTOP);
+        const faint = [];
+        for (const id of THEMES) {
+            await reloadWith(id, null);
+            await test.goto('/browse/');
+            await test.page.evaluate(async () => {
+                const { playerStore } = await import('/stores/player-store.js');
+                playerStore.state.currentSong = null;
+            });
+            await test.page.waitForSelector('.mini-player.empty');
+            faint.push(...await contrast(id, '.mini-player.empty', '.empty-message'));
+        }
+        await test.assertEqual(faint.join(', '), '');
     });
 
     await test.test('touch devices: meters start off, so playback stays plain', async () => {

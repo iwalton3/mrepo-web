@@ -94,7 +94,7 @@ export class MiniPlayer extends Component {
 
         if (!song) {
             return html`
-                <div class="mini-player empty">
+                <div class="mini-player player-bar empty">
                     <div class="empty-message">No song playing</div>
                 </div>
             `;
