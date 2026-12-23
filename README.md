@@ -4,6 +4,8 @@ This is a fully-featured PWA music app, supporting extremely large music librari
 
 It builds on a decade of me managing a music collection and being really frustrated with less than ideal systems such as mpd, Plex music support, Jellyfin music support, local application, a bespoke command line music player, and several more minimal webapps. I've tried to build on top of other systems but they always felt like they came short in some area.
 
+![Now Playing, Browse, the visualizer and Settings on a desktop, and the player on a phone](docs/screenshots/player.png)
+
 ## Features
 
 - **Infinite scroll without spinners/pages!** - Scroll through your entire music library seamlessly on your phone or desktop without your browser crashing or being interrupted by spinners!
@@ -19,8 +21,16 @@ It builds on a decade of me managing a music collection and being really frustra
 - **Auto Sleep Timer** - Intelligently stop background music playback after your bedtime on mobile, just set how long to play and it does the rest.
 - **History** - Keep a history of what you play and make arbitrary "recap" playlists whenever you want with your most played songs.
 - **Infinite Jukebox** - Create a permalink for a specific song that loops forever, seamlessly where possible.
-- **Transcoding** - Limited support is available for playing formats which don't support mobile/web playback, such as xm/mod/s3m/it.
+- **Tracker Modules** - mod, xm, s3m and it files play in the browser itself, seekable, with a view of each channel. Rarer module formats are transcoded by the server.
 - **Metadata Scanner** - Scans and indexes your music metadata for performant library support. Uses sqlite.
+
+### Themes
+
+Pick one in Settings. These are the skins; the default is in the pictures above.
+
+![The Llama, Alloy, Gel, Obsidian, Hi-Fi and Pocket themes, each on a desktop and a phone](docs/screenshots/themes.png)
+
+<sub>Music in the screenshots: Tunguska Electronic Music Society and other artists on Jamendo.</sub>
 
 ### Non-Features
 
