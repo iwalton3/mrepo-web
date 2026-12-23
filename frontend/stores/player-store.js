@@ -12,7 +12,7 @@
 import { createStore, versionedList } from 'vdx/framework.js';
 import { notify } from './notify.js';
 import { withEngine, moduleFailed, setElements } from '../modules/engine.js';
-import { getStreamUrl, history, queue as queueApi, playback, sca, radio, preferences, songs as songsApi, playlists as playlistsApi, getDeviceId, getCurrentQueueSeq, canPlayAny, NONE_DOWNLOADED, shouldUseOffline } from '../offline/offline-api.js';
+import { getStreamUrl, history, queue as queueApi, playback, sca, radio, ai, auth, preferences, songs as songsApi, playlists as playlistsApi, getDeviceId, getCurrentQueueSeq, canPlayAny, sortSongs, NONE_DOWNLOADED, shouldUseOffline } from '../offline/offline-api.js';
 import { getAudioUrl } from '../offline/offline-audio.js';
 import { profile } from '#profile';
 import offlineStore from '../offline/offline-store.js';
@@ -425,6 +425,9 @@ class AudioController {
         // Crossfade state
         this._fade = null;    // {seconds, timer}: the song that starts fades in. No timer yet: it is not heard yet
         this._indexSaved = null;  // The save of the current row that is on its way
+        this._changes = 0;    // Changes of the queue on their way, and whether any of them overlapped, see _change()
+        this._overlap = false;
+        this._changeEvents = 0;  // Goes up when a change begins and when it ends
         this._around = [];    // uuids of the rows before and after the current one, see _rowAfter()
         this._pressed = 0;    // Counts the presses that choose a song, see _press()
         this._silent = null;  // 'user' or 'system': who paused. Nothing starts until it is cleared; see _settle()
@@ -789,10 +792,8 @@ class AudioController {
         }
 
         try {
-            await this._indexSaved;  // else the answer does not know of it
-            const asked = getCurrentQueueSeq();
-            const result = await queueApi.list({ limit: 10000 });
-            if (result.error) return;
+            const [result, asked] = await this._readQueue();
+            if (!result) return;
             this._showQueue(result, asked);
             this.store.state.scaEnabled = result.scaEnabled || false;
 
@@ -1273,9 +1274,47 @@ class AudioController {
         });
     }
 
-    async _setServerIndex(index) {
+    async _setServerIndex(index, uuid = this.store.state.queue[index]?.uuid) {
         const [row] = await this._storedRows([index]);
-        return queueApi.setIndex(row >= 0 ? row : index);
+        return queueApi.setIndex(row >= 0 ? row : index, uuid);
+    }
+
+    /**
+     * Every change of the queue goes through here: it asks for it, and shows the queue that comes back. Throws
+     * if it was refused. If two overlap nobody knows whose answer is the newer: neither is shown, and the queue
+     * is read once the last one is in. Resolves to the answer, whose queue is on screen only if none did.
+     */
+    async _change(request) {
+        if (++this._changes > 1) this._overlap = true;
+        this._changeEvents++;
+        let result = null;
+        try {
+            result = await request();
+            if (result.error) throw new Error(result.error);
+            if (!this._overlap && result.items) this._showQueue(result);
+            return result;
+        } finally {
+            this._changes--;
+            this._changeEvents++;
+            // No items: it is not known here how the queue looks now, see withQueue(). No result: it failed
+            if (this._changes === 0 && (this._overlap || !result?.items)) {
+                this._overlap = false;
+                this.refreshWhenReachable();
+            }
+        }
+    }
+
+    /**
+     * The queue, and this device's number when it was asked for. [null] if that failed, if the queue was
+     * changed from here meanwhile, or if it is only the stored copy and a queue is on screen. (Working
+     * offline the stored copy is the queue, and not marked.)
+     */
+    async _readQueue() {
+        await this._indexSaved;  // else the answer does not know of it
+        const asked = getCurrentQueueSeq(), before = this._changeEvents;
+        const result = await queueApi.list({ limit: 10000 });
+        const old = this._changeEvents !== before || result.fromCache && this.store.state.queue.length > 0;
+        return result.error || old ? [null] : [result, asked];
     }
 
     /**
@@ -1316,11 +1355,11 @@ class AudioController {
      * Persist the queue index to the server (or the temp-queue store when in
      * temp mode). Fire-and-forget - playback must not block on the network.
      */
-    _persistQueueIndex(index) {
+    _persistQueueIndex(index, uuid) {
         if (this.store.state.tempQueueMode) {
             this._saveTempQueueState().catch(e => console.error('Failed to save temp queue state:', e));
         } else {
-            this._indexSaved = this._setServerIndex(index).catch(e => console.error('Failed to sync queue index:', e));
+            this._indexSaved = this._setServerIndex(index, uuid).catch(e => console.error('Failed to sync queue index:', e));
         }
     }
 
@@ -4497,7 +4536,7 @@ class AudioController {
 
     /**
      * Add songs to the queue: at the end, or right after the current song (`next`).
-     * `playNow` starts the first of them. Returns how many; throws if they were not added.
+     * `playNow` starts the first of them. Returns how many were added, as the library may lack some; throws if none was.
      * Offline, `playNow` needs one of them downloaded, else nothing changes.
      */
     async addToQueue(songs, playNow = false, { next = false } = {}) {
@@ -4512,6 +4551,7 @@ class AudioController {
         const rows = state.tempQueueMode ? await this._fullSongs(songsArray) : songsArray;
         const [current] = await this._storedRows([state.queueIndex]);
         const at = next && state.queue.length > 0 ? current + 1 : null;
+        let added = rows.length, first = rows[0];
 
         if (state.tempQueueMode) {
             // Local only, no server sync
@@ -4526,27 +4566,27 @@ class AudioController {
             }
             await this._saveTempQueueState();
         } else {
-            const result = await queueApi.add(songUuids, at);
-            if (result.error) throw new Error(result.error);
+            const result = await this._change(() => queueApi.add(songUuids, at));
             if (!result.added) throw new Error('the songs are not in the library');
-            this._showQueue(result);
+            added = result.added;
+            const known = new Map(result.rows.map(s => [s.uuid, s]));
+            first = known.get(songUuids.find(uuid => known.has(uuid)));
 
             if (playNow && press === this._pressed) {
-                // findLastIndex to handle duplicates - newly added songs are at the end
-                const newIndex = state.queue.findLastIndex(s => s.uuid === songUuids[0]);
-                if (newIndex < 0) throw new Error('the added song is not in the queue');
-                state.queueIndex = newIndex;
-                this._persistQueueIndex(newIndex);
-                await this.play(state.queue[newIndex]);
+                // They are the last rows. If the queue is not on screen yet, _settle() finds the row in it
+                const row = result.queueLength - added;
+                if (state.queue[row]?.uuid === first.uuid) state.queueIndex = row;
+                this._persistQueueIndex(row, first.uuid);
+                await this.play(first);
             }
         }
 
         if (at !== null) {
             // Shuffle keeps its next song chosen ahead; make it this one
-            if (state.shuffle) this._shufflePick = { index: at, uuid: songUuids[0] };
+            if (state.shuffle) this._shufflePick = { index: at, uuid: first.uuid };
             this._preloadNext();
         }
-        return songUuids.length;
+        return added;
     }
 
     /** A Files row says 'file' where the format belongs, and lacks the gain: put the full songs in their place. */
@@ -4579,7 +4619,7 @@ class AudioController {
         const state = this.store.state;
         const wasEmpty = state.queue.length === 0;
         const press = (wasEmpty || replace) && this._press();
-        let added;
+        let added, top;
 
         if (state.tempQueueMode) {
             const songs = await fetchSongs();
@@ -4590,18 +4630,17 @@ class AudioController {
             if (replace) state.queueIndex = 0;
             await this._saveTempQueueState();
         } else {
-            const result = await addOnServer();
-            if (result.error) throw new Error(result.error);
+            const result = await this._change(addOnServer);
             added = result.added;
             if (!added) return 0;
-            this._showQueue(result);
+            top = result.items?.[0];
         }
 
         if (replace) {
             this._shuffleHistory = [];
             clearShuffleHistory();
         }
-        if ((wasEmpty || replace) && press === this._pressed) await this._autoplayQueue();
+        if ((wasEmpty || replace) && press === this._pressed) await this._autoplayQueue(top);
         return added;
     }
 
@@ -4694,11 +4733,9 @@ class AudioController {
      * On failure, set up paused state so user can manually play.
      * Skips unavailable offline songs automatically.
      */
-    async _autoplayQueue() {
-        // Autoplay starts from the top of the freshly-built queue: read the
-        // song at index 0, matching the index we set below (reading a stale
-        // nonzero index would play one song while the index says another)
-        const song = this.store.state.queue[0];
+    async _autoplayQueue(song = this.store.state.queue[0]) {
+        // Autoplay starts from the top of the freshly-built queue, matching the index we set below. The caller
+        // passes the song if it knows it: the new queue is not on screen while other changes are on their way
         if (!song) return;
 
         try {
@@ -4706,7 +4743,7 @@ class AudioController {
 
             // Only sync to server if not in temp queue mode
             // (temp queue state is already saved by the caller before _autoplayQueue)
-            if (!this.store.state.tempQueueMode) this._persistQueueIndex(0);
+            if (!this.store.state.tempQueueMode) this._persistQueueIndex(0, song.uuid);
 
             // Use play() which handles offline skipping
             await this.play(song);
@@ -4734,46 +4771,47 @@ class AudioController {
             return;
         }
 
-        await queueApi.clear();
+        await this._change(() => queueApi.clear());
         this.store.state.queue.replace([]);
         this.store.state.queueIndex = 0;
         this.stop();
     }
 
-    /**
-     * Refresh queue from server (after server-side sort, etc.)
-     */
+    /** Read the queue and show it. Whether that brought the server's. */
     async refreshQueue() {
         try {
-            await this._indexSaved;
-            const asked = getCurrentQueueSeq();
-            const result = await queueApi.list({ limit: 10000 });
-            if (!result.error) this._showQueue(result, asked);
+            const [result, asked] = await this._readQueue();
+            if (result) this._showQueue(result, asked);
+            return !!result && !result.fromCache;
         } catch (e) {
             console.error('Failed to refresh queue:', e);
+            return false;
         }
     }
 
-    /** After a request without an answer: take the server's queue once it can be reached. */
+    /** What the server has is not known here: ask for the queue until it has come from there. */
     async refreshWhenReachable() {
-        if (this._awaitingServer) return;
-        this._awaitingServer = true;
+        this._unknown = true;
+        if (this._asking) return;
+        this._asking = true;
         try {
-            for (let wait = 1000; ; wait = Math.min(wait * 2, 30000)) {
-                await new Promise(resolve => setTimeout(resolve, wait));
+            for (let wait = 1000; this._unknown; wait = Math.min(wait * 2, 30000)) {
                 // Offline mode has its own way back (sync-manager)
                 if (this.store.state.tempQueueMode || shouldUseOffline()) return;
-                try {
-                    await playback.getState();
-                } catch (e) {
-                    if (e.name === 'TypeError') continue;
-                    return;
-                }
-                return await this.refreshQueue();
+                this._unknown = false;  // a change that ends during this read asks for another
+                if (await this.refreshQueue()) continue;
+                this._unknown = true;
+                if ((await auth.checkUser().catch(() => null))?.authenticated === false) return;
+                await new Promise(resolve => setTimeout(resolve, wait));
             }
         } finally {
-            this._awaitingServer = false;
+            this._asking = false;
         }
+    }
+
+    /** Add similar songs. */
+    extendQueue(count, diversity) {
+        return this._change(() => ai.extendQueue(count, diversity));
     }
 
     /**
@@ -4821,13 +4859,8 @@ class AudioController {
         const items = (await this._storedRows(rows))
             .map((position, i) => ({ position, uuid: uuids[i] }))
             .filter(i => i.position >= 0);
-        const removed = await queueApi.remove(items);
-        if (removed.error) throw new Error(removed.error);
-
-        const result = await queueApi.list({ limit: 10000 });
-        if (result.error) throw new Error(result.error);
-        this._showQueue(result);
-        return (removed.skippedItems || 0) + rows.length - items.length;
+        const { skippedItems = 0 } = await this._change(() => queueApi.remove(items));
+        return skippedItems + rows.length - items.length;
     }
 
     /**
@@ -4865,16 +4898,7 @@ class AudioController {
         // moves: handleDrop already did (gap > from ? gap - 1 : gap).
         const [fromPos, toPos] = await this._storedRows([fromIndex, toIndex]);
         if (fromPos < 0 || toPos < 0) return this.reloadQueue();
-
-        try {
-            await queueApi.reorder(fromPos, toPos);
-
-            // Reload queue from server to get updated positions
-            const result = await queueApi.list({ limit: 10000 });
-            this._showQueue(result);
-        } catch (e) {
-            console.error('Failed to reorder queue:', e);
-        }
+        await this._change(() => queueApi.reorder(fromPos, toPos));
     }
 
     /**
@@ -4936,21 +4960,14 @@ class AudioController {
             this.store.state.queueIndex = remIdx < adjustedTarget ? remIdx : remIdx + itemsToMove.length;
         }
 
-
         // Temp queue mode: save locally
         if (this.store.state.tempQueueMode) {
             await this._saveTempQueueState();
             return;
         }
 
-        // Server mode: use batch reorder API
-        try {
-            await queueApi.reorderBatch(fromPos, toPos);
-        } catch (e) {
-            console.error('Failed to batch reorder queue:', e);
-            // Reload from server on error to resync state
-            await this.reloadQueue();
-        }
+        // It shows already; if it fails, _change() reads the queue
+        await this._change(() => queueApi.reorderBatch(fromPos, toPos));
     }
 
     /**
@@ -4961,77 +4978,12 @@ class AudioController {
         const queue = this.store.state.queue;
         if (!queue || queue.length === 0) return;
 
-        // Create sorted copy
-        const sorted = [...queue];
-        const direction = order === 'desc' ? -1 : 1;
-
-        if (sortBy === 'random') {
-            // Fisher-Yates shuffle
-            for (let i = sorted.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [sorted[i], sorted[j]] = [sorted[j], sorted[i]];
-            }
-        } else {
-            sorted.sort((a, b) => {
-                let aVal, bVal;
-                switch (sortBy) {
-                    case 'artist':
-                        aVal = (a.artist || '').toLowerCase();
-                        bVal = (b.artist || '').toLowerCase();
-                        break;
-                    case 'album':
-                        aVal = (a.album || '').toLowerCase();
-                        bVal = (b.album || '').toLowerCase();
-                        break;
-                    case 'track':
-                        aVal = (a.disc_number || 1) * 1000 + (a.track_number || 0);
-                        bVal = (b.disc_number || 1) * 1000 + (b.track_number || 0);
-                        break;
-                    case 'title':
-                        aVal = (a.title || '').toLowerCase();
-                        bVal = (b.title || '').toLowerCase();
-                        break;
-                    case 'year':
-                        aVal = a.year || 0;
-                        bVal = b.year || 0;
-                        break;
-                    case 'duration':
-                        aVal = a.duration_seconds || 0;
-                        bVal = b.duration_seconds || 0;
-                        break;
-                    default:
-                        aVal = (a.title || '').toLowerCase();
-                        bVal = (b.title || '').toLowerCase();
-                }
-                if (aVal < bVal) return -direction;
-                if (aVal > bVal) return direction;
-                return 0;
-            });
-        }
-
-        // Re-anchor on the currently-playing song instead of jumping to 0 —
-        // otherwise the audio keeps playing one song while the queue highlights
-        // a different one and next() advances from the wrong spot. (Server mode
-        // reloads from the server below, whose queue_sort preserves the index;
-        // this matters most for temp-queue mode, which returns early.)
-        const sortCurrentUuid = this.store.state.currentSong?.uuid;
-        const sortNewIndex = sortCurrentUuid ? sorted.findIndex(s => s.uuid === sortCurrentUuid) : -1;
-        this._showQueue({ items: sorted, queueIndex: Math.max(sortNewIndex, 0) });
-
-        // Temp queue mode: save locally
         if (this.store.state.tempQueueMode) {
+            this._showQueue({ items: sortSongs(queue, sortBy, order) });  // the song on show keeps its row
             await this._saveTempQueueState();
             return;
         }
-
-        // Server mode: sort via API and reload
-        try {
-            await queueApi.sort(sortBy, order);
-            // Reload to sync with server state
-            await this.reloadQueue();
-        } catch (e) {
-            console.error('Failed to sort queue on server:', e);
-        }
+        await this._change(() => queueApi.sort(sortBy, order));
     }
 
     /**
@@ -5775,8 +5727,8 @@ class AudioController {
         }
 
         try {
-            const result = await queueApi.list({ limit: 10000 });
-            if (result.error) return;
+            const [result] = await this._readQueue();
+            if (!result) return;
             const allItems = result.items || [];
             const serverIndex = allItems.length > 0
                 ? Math.max(0, Math.min(result.queueIndex || 0, allItems.length - 1))
@@ -5844,9 +5796,10 @@ const replacedText = (n) => n === 0 ? 'There were no songs to play'
 const addFrom = (action, { replace = false } = {}) => told(action,
     replace ? 'Could not load the songs. Your queue has not changed.' : 'Could not add to the queue',
     replace ? replacedText : addedText);
-const titleOf = (songs) => {
+/** What to call `added` songs out of these. */
+const titleOf = (songs, added) => {
     const list = [].concat(songs);
-    return list.length === 1 && list[0].title ? `“${list[0].title}”` : plural(list.length);
+    return list.length === 1 && list[0].title ? `“${list[0].title}”` : plural(added);
 };
 
 export const player = {
@@ -5871,9 +5824,9 @@ export const player = {
     toggleMute: () => audioController.toggleMute(),
     addToQueue: (songs, playNow) => told(() => audioController.addToQueue(songs, playNow),
         playNow ? 'Could not play that' : 'Could not add to the queue',
-        () => playNow ? null : `Added ${titleOf(songs)} to the queue`),
+        (n) => playNow ? null : `Added ${titleOf(songs, n)} to the queue`),
     playNext: (songs) => told(() => audioController.addToQueue(songs, false, { next: true }),
-        'Could not add to the queue', () => `${titleOf(songs)} will play next`),
+        'Could not add to the queue', (n) => `${titleOf(songs, n)} will play next`),
     addByPath: (path, options) => addFrom(() => audioController.addByPath(path, options), options),
     addByFilter: (filters, options) => addFrom(() => audioController.addByFilter(filters, options), options),
     addByPlaylist: (id, shuffle, options) => addFrom(() => audioController.addByPlaylist(id, shuffle, options), options),
@@ -5884,8 +5837,8 @@ export const player = {
         if (await audioController.removeFromQueue(indices) > 0) notify('That was no longer in the queue');
         return true;
     }, 'Could not remove that from the queue'),
-    reorderQueue: (from, to) => audioController.reorderQueue(from, to),
-    reorderQueueBatch: (indices, to) => audioController.reorderQueueBatch(indices, to),
+    reorderQueue: (from, to) => told(() => audioController.reorderQueue(from, to), 'Could not move that'),
+    reorderQueueBatch: (indices, to) => told(() => audioController.reorderQueueBatch(indices, to), 'Could not move that'),
     toggleShuffle: () => audioController.toggleShuffle(),
     cycleRepeatMode: () => audioController.cycleRepeatMode(),
     setShuffle: (enabled) => audioController.setShuffle(enabled),
@@ -5901,7 +5854,8 @@ export const player = {
 
     // Queue management
     saveQueueAsPlaylist: (name, desc, pub) => audioController.saveQueueAsPlaylist(name, desc, pub),
-    sortQueue: (sortBy, order) => audioController.sortQueue(sortBy, order),
+    sortQueue: (sortBy, order) => told(() => audioController.sortQueue(sortBy, order), 'Could not sort the queue'),
+    extendQueue: (count, diversity) => audioController.extendQueue(count, diversity),
 
     // Temp queue mode
     toggleTempQueueMode: () => audioController.toggleTempQueueMode(),

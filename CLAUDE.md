@@ -151,7 +151,7 @@ IndexedDB structured clone can't handle Proxy objects - use `JSON.parse(JSON.str
 Offline-first operations that succeed online must ALSO update local cache (e.g., `offlineDb.saveQueueCache()`).
 
 ### Queue Positions Are Row Numbers
-A queue position is the row's number among the visible rows, from 0; every add answers with the whole queue. A song deleted from the library leaves a hidden row until the next write (`_close_gaps` in `backend/api/queue.py`).
+A queue position is the row's number among the visible rows, from 0. Every change answers with the order, and with the full rows of only the songs it brought in (`_changed()` in `backend/api/queue.py`; the radio's requests do not); `withQueue()` in `offline-api.js` puts the queue together. In the player every change goes through `_change()`. A song deleted from the library leaves a hidden row until the next write (`_close_gaps` in `backend/api/queue.py`).
 
 ### findIndex vs findLastIndex for Duplicates
 When adding items that may already exist, use `findLastIndex` to find the newly added one.

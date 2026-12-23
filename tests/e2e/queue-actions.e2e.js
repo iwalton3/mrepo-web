@@ -29,6 +29,19 @@ const failing = (pattern) => test.page.evaluate((p) => {
         ? Promise.resolve(new Response(JSON.stringify({ success: false, error: 'E', message: 'made to fail' }), { headers: { 'Content-Type': 'application/json' } }))
         : real(url, options);
 }, pattern);
+/** Runs fn(player, ac, arg) in the page. */
+const inPage = (fn, arg = null) => test.page.evaluate(`(async (arg) => {
+    const { player, audioController: ac } = await import('/stores/player-store.js');
+    return (${fn})(player, ac, arg);
+})(${JSON.stringify(arg)})`);
+/** Requests that match get this answer: {error} as the private backend sends it, inside the result. */
+const answering = (pattern, result) => test.page.evaluate((p, r) => {
+    const real = window.fetch;
+    window.restoreFetch = () => { window.fetch = real; };
+    window.fetch = (url, options) => new RegExp(p).test(options?.body || '')
+        ? Promise.resolve(new Response(JSON.stringify({ success: true, result: r }), { headers: { 'Content-Type': 'application/json' } }))
+        : real(url, options);
+}, pattern, result);
 const menu = async (index, label) => {
     await test.page.evaluate((i) => document.querySelector(`.queue-item[data-index="${i}"] .row-menu`).click(), index);
     await test.page.waitForSelector('.context-menu', { visible: true });
@@ -184,6 +197,7 @@ const secondTab = async (route) => {
         await test.wait(2500);
         await test.page.evaluate(() => window.restoreFetch());
         const now = await queue();
+        await test.assert(now.length > 0, 'the queue is empty');
         const kept = now.join() === before.join();
         await test.assert(kept || !before.every((u, i) => now[i] === u), 'the old songs and the new ones are both in the queue');
         await test.assertEqual((await store()).queue.join(), now.join(), 'the page shows what the server has');
@@ -215,6 +229,223 @@ const secondTab = async (route) => {
         await test.assert(now.length > 5, 'the server did replace the queue');
         await test.page.waitForFunction(async (n) => (await import('/stores/player-store.js')).playerStore.state.queue.length === n,
             { timeout: 10000 }, now.length);
+    });
+
+    // ---- what a change tells, and what it shows
+
+    const letters = (uuids) => uuids.map((u) => 'ABCDEFGHIJKL'[songs.findIndex((s) => s.uuid === u)] ?? '-').join('');
+    const shown = async () => letters((await store()).queue);
+    const onServer = async () => letters(await queue());
+    const stored = async () => letters(await test.page.evaluate(async () => (await (await import('/offline/offline-db.js')).getQueueCache()).items.map((s) => s.uuid)));
+
+    await test.test('a row is removed while the queue cannot be read: it is gone, and nothing says otherwise', async () => {
+        await fill(songs.slice(0, 4));
+        await open('/');
+        await failing('queue_list');
+        await inPage((player) => player.removeFromQueue(1));
+        await test.wait(1500);
+        const [now, said] = [await shown(), await toasts()];
+        await test.page.evaluate(() => window.restoreFetch());
+        await test.assertEqual(now, 'ACD');
+        await test.assertEqual(said, '');
+    });
+
+    await test.test('Play All with a full disk plays, and does not say that nothing changed', async () => {
+        await fill(songs.slice(0, 4));
+        await open('/');
+        await inPage(async (player, ac, s) => {
+            const put = IDBObjectStore.prototype.put;
+            IDBObjectStore.prototype.put = function (...args) {
+                const request = put.apply(this, args);
+                if (this.name === 'queue-cache') this.transaction.abort();
+                return request;
+            };
+            await player.addByFilter({ artist: s.artist, album: s.album }, { replace: true });
+            await new Promise((r) => setTimeout(r, 700));
+            IDBObjectStore.prototype.put = put;
+        }, songs[0]);
+        const now = await store();
+        await test.assert(!/has not changed/.test(await toasts()), await toasts());
+        await test.assertEqual(now.queue.join(), (await queue()).join());
+        await test.assert(now.playing && now.song === now.queue[0], 'its first song plays');
+    });
+
+    await test.test('a row that another device added shows with the next change here', async () => {
+        await fill(songs.slice(0, 3));
+        await open('/');
+        await test.apiCall('queue_add', { song_uuids: [songs[3].uuid] });
+        await inPage((player) => player.reorderQueue(0, 1));
+        await test.wait(300);
+        await test.assertEqual(await shown(), 'BACD');
+        await test.assertEqual(await onServer(), 'BACD');
+        await test.assert((await inPage((player) => player.state.queue[3].title)), 'with its name');
+    });
+
+    for (const [how, make] of [['an error', (p) => failing(p)], ['an error inside the answer', (p) => answering(p, { error: 'locked' })]]) {
+        await test.test(`a change that fails with ${how} says so, and the queue is as it was`, async () => {
+            await fill(songs.slice(0, 5));
+            const wrong = [];
+            for (const [method, args, request, text] of [
+                ['reorderQueue', [0, 3], 'queue_reorder"', 'Could not move that'],
+                ['reorderQueueBatch', [[0, 1], 4], 'queue_reorder_batch', 'Could not move that'],
+                ['sortQueue', ['title', 'desc'], 'queue_sort', 'Could not sort the queue'],
+                ['clearQueue', [], 'queue_clear', 'Could not clear the queue'],
+                ['removeFromQueue', [1], 'queue_remove', 'Could not remove that'],
+                ['addToQueue', [songs[6]], 'queue_add"', 'Could not add to the queue'],
+            ]) {
+                await open('/');
+                await make(request);
+                await inPage((player, ac, [m, a]) => player[m](...a), [method, args]);
+                await test.wait(400);
+                const [now, said] = [await shown(), await toasts()];
+                await test.page.evaluate(() => window.restoreFetch());
+                if (now !== 'ABCDE' || !said.includes(text)) wrong.push(`${method}: ${now} "${said}"`);
+            }
+            await test.assertEqual(wrong.join('; '), '');
+        });
+    }
+
+    await test.test('an add reports what was added, and Play Now plays it', async () => {
+        await fill(songs.slice(0, 1));
+        await open('/');
+        const gone = { uuid: 'gone', title: 'Gone', type: 'mp3' };
+        await inPage((player, ac, list) => player.addToQueue(list), [gone, songs[1]]);
+        await waitToast('Added 1 song to the queue');
+        await inPage((player, ac, list) => player.addToQueue(list, true), [gone, songs[2]]);
+        await test.wait(700);
+        const now = await store();
+        await test.assertEqual(letters(now.queue) + letters([now.song]) + now.index + now.playing, 'ABCC2true');
+        await test.assert(!/Could not/.test(await toasts()), await toasts());
+    });
+
+    await test.test('two changes at once, the first answered last: the screen has what the server has', async () => {
+        await fill(songs.slice(0, 1));
+        await open('/');
+        const between = await inPage(async (player, ac, [b, c]) => {
+            const real = window.fetch;
+            let letGo;
+            const later = new Promise((r) => { letGo = r; });
+            window.fetch = async (url, options) => { const answer = await real(url, options); if ((options?.body || '').includes(b.uuid)) await later; return answer; };
+            const first = player.addToQueue(b);
+            await new Promise((r) => setTimeout(r, 300));
+            await player.addToQueue(c);
+            const seen = player.state.queue.length;
+            letGo();
+            await first;
+            window.fetch = real;
+            return seen;
+        }, [songs[1], songs[2]]);
+        await test.wait(600);
+        await test.assertEqual(between, 1, 'nothing is shown while it is not known');
+        await test.assertEqual(await shown(), 'ABC');
+        await test.assertEqual(await stored(), 'ABC');
+        await test.assertEqual(await onServer(), 'ABC');
+    });
+
+    await test.test('Play Now while another change is on its way plays at once', async () => {
+        await fill(songs.slice(0, 2));
+        await open('/');
+        const now = await inPage(async (player, ac, [c, d]) => {
+            const real = window.fetch;
+            let letGo;
+            const later = new Promise((r) => { letGo = r; });
+            window.fetch = async (url, options) => { const answer = await real(url, options); if ((options?.body || '').includes(c.uuid) && /queue_add/.test(options.body)) await later; return answer; };
+            const first = player.addToQueue(c);
+            await new Promise((r) => setTimeout(r, 200));
+            await player.addToQueue(d, true);
+            await new Promise((r) => setTimeout(r, 400));
+            const playing = !ac.audio.paused && player.state.currentSong.uuid === d.uuid;
+            letGo();
+            await first;
+            window.fetch = real;
+            await new Promise((r) => setTimeout(r, 900));
+            return { playing, marked: player.state.queue[player.state.queueIndex].uuid === d.uuid };
+        }, [songs[2], songs[3]]);
+        await test.assertEqual(JSON.stringify(now), '{"playing":true,"marked":true}');
+        await test.assertEqual(await shown(), 'ABCD');
+        await test.assertEqual((await test.apiCall('queue_list')).result.queueIndex, 3, 'the row on the server');
+    });
+
+    await test.test('a read from before a change does not bring the old queue back', async () => {
+        await fill(songs.slice(0, 3));
+        await open('/');
+        await inPage(async (player, ac) => {
+            const real = window.fetch;
+            let letGo;
+            const later = new Promise((r) => { letGo = r; });
+            window.fetch = async (url, options) => { const answer = await real(url, options); if (/"queue_list"/.test(options?.body || '')) await later; return answer; };
+            const read = ac._refreshQueueOnFocus();
+            await new Promise((r) => setTimeout(r, 300));
+            await player.removeFromQueue(0);
+            letGo();
+            await read;
+            window.fetch = real;
+        });
+        await test.wait(200);
+        await test.assertEqual(await shown(), 'BC');
+    });
+
+    await test.test('no answer, then a server that cannot list the queue for a while: its queue shows in the end', async () => {
+        await fill(songs.slice(0, 2));
+        await open('/');
+        await inPage(async (player, ac, c) => {
+            const real = window.fetch;
+            let refuse = 2;
+            window.fetch = async (url, options) => {
+                const body = options?.body || '';
+                if (/"queue_reorder"/.test(body)) { await real(url, options); throw new Error('the connection broke'); }
+                if (/"queue_list"/.test(body) && refuse-- > 0) return new Response(JSON.stringify({ success: false, error: 'E', message: 'busy' }), { headers: { 'Content-Type': 'application/json' } });
+                return real(url, options);
+            };
+            await player.reorderQueue(0, 1);
+        });
+        await test.page.waitForFunction(async (u) => (await import('/stores/player-store.js')).player.state.queue[0].uuid === u, { timeout: 8000, polling: 200 }, songs[1].uuid);
+        await test.assertEqual(await shown(), 'BA');
+    });
+
+    await test.test('a removal and Next at once: the song that plays is the current one on the server', async () => {
+        await fill(songs.slice(0, 4));
+        await open('/');
+        await inPage(async (player) => {
+            await player.playAtIndex(1);
+            await new Promise((r) => setTimeout(r, 500));
+            const real = window.fetch;
+            let letGo;
+            const later = new Promise((r) => { letGo = r; });
+            // The save of Next's row arrives after the removal, which was asked for before it
+            window.fetch = async (url, options) => { if (/"queue_set_index"/.test(options?.body || '')) await later; return real(url, options); };
+            const removed = player.removeFromQueue(0);
+            player.next();
+            await removed;
+            letGo();
+            await new Promise((r) => setTimeout(r, 600));
+            window.fetch = real;
+        });
+        const { items, queueIndex } = (await test.apiCall('queue_list')).result;
+        await test.assertEqual(letters([items[queueIndex].uuid, (await store()).song]), 'CC');
+    });
+
+    await test.test('Extend Queue is one request', async () => {
+        await fill(songs.slice(0, 2));
+        await open('/');
+        const asked = await inPage(async (player, ac, add) => {
+            const real = window.fetch, asked = [];
+            // The server here has no AI: a real add in its place, with the answer that ai_extend_queue gives
+            window.fetch = async (url, options) => {
+                const { method } = JSON.parse(options?.body || '{}');
+                if (method) asked.push(method);
+                if (method !== 'ai_extend_queue') return real(url, options);
+                const { result } = await (await real(url, { ...options, body: JSON.stringify({ method: 'queue_add', args: [], kwargs: { song_uuids: add }, version: 2 }) })).json();
+                return new Response(JSON.stringify({ success: true, result: { ...result, added: add } }), { headers: { 'Content-Type': 'application/json' } });
+            };
+            await document.querySelector('now-playing-page').handleExtendQueue();
+            await new Promise((r) => setTimeout(r, 500));
+            window.fetch = real;
+            return asked.join();
+        }, [songs[2].uuid, songs[3].uuid]);
+        await test.assertEqual(asked, 'ai_extend_queue');
+        await test.assertEqual(await shown(), 'ABCD');
+        await waitToast('Queue Extended');
     });
 
     await test.test('two pages remove a row each: the two chosen songs go', async () => {

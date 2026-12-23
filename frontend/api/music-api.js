@@ -538,14 +538,18 @@ export const queue = {
      * @param {number} index - Position in queue
      * @param {string} [deviceId] - Unique device identifier
      * @param {number} [seq] - Sequence number for this device (monotonically increasing)
+     * @param {string} [uuid] - The song in that row; its row counts if the queue has changed
      */
-    async setIndex(index, deviceId = null, seq = null) {
+    async setIndex(index, deviceId = null, seq = null, uuid = null) {
         const params = { index };
         if (deviceId !== null) {
             params.device_id = deviceId;
         }
         if (seq !== null) {
             params.seq = seq;
+        }
+        if (uuid !== null) {
+            params.uuid = uuid;
         }
         return apiCall('queue_set_index', params);
     },

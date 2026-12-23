@@ -732,18 +732,11 @@ export class NowPlayingPage extends Component {
                 }
             } else {
                 // Normal mode: use server-side extend
-                const result = await offlineApi.ai.extendQueue(
+                const result = await player.extendQueue(
                     this.state.extendCount,
                     this.state.extendDiversity
                 );
 
-                if (result.error) {
-                    this.state.extendError = result.error;
-                    return;
-                }
-
-                // Reload queue from server
-                await player.reloadQueue();
                 addedCount = result.added?.length || 0;
             }
 

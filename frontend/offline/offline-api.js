@@ -219,15 +219,32 @@ export function canPlayAny(songUuids) {
     return !shouldUseOffline() || songUuids.some(uuid => offlineStore.state.offlineSongUuids.has(uuid));
 }
 
-/** Keep the queue that came with the server's answer. Returns the answer, with the queue in any case. */
-async function withQueue(result) {
+/**
+ * The queue in full, as `items`, for the server's answer to a change: it sends the order and the songs that
+ * the change brought in, and the player has the others. If one is unknown here (another device added it) the
+ * queue is read. Should that fail, the change is made all the same: the answer then has no `items`.
+ */
+async function withQueue({ items: _, ...result }) {
     if (result.error) return result;
-    if (Array.isArray(result.items)) {
-        await offlineDb.saveQueueCache({ ...result, lastSyncedAt: Date.now() });
+    // A row made offline from a song without stored metadata is a uuid alone
+    const known = new Map([...playerStore.state.queue, ...result.rows ?? []].filter(s => 'title' in s).map(s => [s.uuid, s]));
+    if (result.order?.every(uuid => known.has(uuid))) {
+        const used = new Set();
+        result.items = result.order.map(uuid => {
+            const row = known.get(uuid);
+            return used.has(uuid) ? { ...row } : (used.add(uuid), row);
+        });
+        keepQueue(result);
         return result;
     }
-    // An older server answers with the counts only
-    return { ...await queue.list({ limit: 10000 }), ...result };
+    const list = await queue.list({ limit: 10000 }).catch(e => ({ error: e.message }));
+    return list.error || list.fromCache ? result : { ...result, ...list };
+}
+
+/** Store the server's queue for offline use. Failing at that fails nothing else. */
+function keepQueue({ items, queueIndex, activeDeviceId, activeDeviceSeq, scaEnabled, playMode }) {
+    return inTurn(() => offlineDb.saveQueueCache({ items, queueIndex, activeDeviceId, activeDeviceSeq, scaEnabled, playMode, lastSyncedAt: Date.now() }))
+        .catch(e => console.error('Could not store the queue for offline use:', e));
 }
 
 /** Queue rows for `songUuids`; a song without stored metadata is its uuid alone, restored when online. */
@@ -278,7 +295,7 @@ async function addOffline(songUuids, position = null) {
     const result = await changeOffline('add', { songUuids, position }, cached => {
         cached.items.splice(position ?? cached.items.length, 0, ...rows);
     });
-    return { ...result, added: songUuids.length };
+    return { ...result, added: songUuids.length, rows };
 }
 
 async function replaceOffline(songUuids) {
@@ -289,7 +306,7 @@ async function replaceOffline(songUuids) {
         cached.items = rows;
         cached.queueIndex = 0;
     });
-    return { ...result, added: songUuids.length };
+    return { ...result, added: songUuids.length, rows };
 }
 
 const addOrReplaceOffline = (songUuids, position, replace) =>
@@ -309,6 +326,58 @@ async function playlistUuidsOffline(playlistId) {
     const downloaded = await offlineDb.getOfflinePlaylist(numericId);
     if (downloaded?.songUuids?.length > 0) return [...downloaded.songUuids];
     return ((await playlists.getSongs(playlistId)).items || []).map(s => s.uuid);
+}
+
+/** Songs in a new order, here and not on the server: the temporary queue, and the stored one offline. */
+export function sortSongs(songs, sortBy, order) {
+    const sorted = [...songs];
+    const direction = order === 'desc' ? -1 : 1;
+
+    if (sortBy === 'random') {
+        // Fisher-Yates shuffle
+        for (let i = sorted.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [sorted[i], sorted[j]] = [sorted[j], sorted[i]];
+        }
+    } else {
+        sorted.sort((a, b) => {
+            let aVal, bVal;
+            switch (sortBy) {
+                case 'artist':
+                    aVal = (a.artist || '').toLowerCase();
+                    bVal = (b.artist || '').toLowerCase();
+                    break;
+                case 'album':
+                    aVal = (a.album || '').toLowerCase();
+                    bVal = (b.album || '').toLowerCase();
+                    break;
+                case 'track':
+                    // Sort by disc then track number
+                    aVal = (a.disc_number || 1) * 1000 + (a.track_number || 0);
+                    bVal = (b.disc_number || 1) * 1000 + (b.track_number || 0);
+                    break;
+                case 'title':
+                    aVal = (a.title || '').toLowerCase();
+                    bVal = (b.title || '').toLowerCase();
+                    break;
+                case 'year':
+                    aVal = a.year || 0;
+                    bVal = b.year || 0;
+                    break;
+                case 'duration':
+                    aVal = a.duration_seconds || 0;
+                    bVal = b.duration_seconds || 0;
+                    break;
+                default:
+                    aVal = (a.title || '').toLowerCase();
+                    bVal = (b.title || '').toLowerCase();
+            }
+            if (aVal < bVal) return -direction;
+            if (aVal > bVal) return direction;
+            return 0;
+        });
+    }
+    return sorted;
 }
 
 export const queue = {
@@ -365,11 +434,9 @@ export const queue = {
             }
             return result;
         } catch (error) {
-            // Network error - try cache
+            // No answer, or an error: the stored copy, marked, as it can be older than what is on screen
             const cached = await offlineDb.getQueueCache();
-            if (cached) {
-                return cached;
-            }
+            if (cached) return { ...cached, fromCache: true };
             throw error;
         }
     },
@@ -390,9 +457,7 @@ export const queue = {
     async remove(items) {
         return withOfflineFallback(
             async () => {
-                const result = await api.queue.remove(items);
-                await this.list({ limit: 10000 });
-                return result;
+                return withQueue(await api.queue.remove(items));
             },
             () => {
                 const positions = items.map(i => i.position);
@@ -413,9 +478,7 @@ export const queue = {
 
         return withOfflineFallback(
             async () => {
-                const result = await api.queue.clear();
-                await this.list({ limit: 10000 });
-                return result;
+                return withQueue(await api.queue.clear());
             },
             offlineHandler
         );
@@ -424,8 +487,9 @@ export const queue = {
     /**
      * Set queue index
      * Records timestamp at call time so latent syncs don't overwrite newer positions.
+     * `uuid` is the song in that row: a change of the queue may be on its way, and move it.
      */
-    async setIndex(index) {
+    async setIndex(index, uuid) {
         // Get device ID and next sequence number for this update
         const deviceId = getDeviceId();
         const seq = getNextQueueSeq();
@@ -446,7 +510,7 @@ export const queue = {
                 // we still have the seq for comparison on resume
                 await patchStoredQueue({ queueIndex: index, activeDeviceId: deviceId, activeDeviceSeq: seq });
                 // Then send to server
-                return await api.queue.setIndex(index, deviceId, seq);
+                return await api.queue.setIndex(index, deviceId, seq, uuid);
             },
             offlineHandler
         );
@@ -466,9 +530,7 @@ export const queue = {
 
         return withOfflineFallback(
             async () => {
-                const result = await api.queue.reorder(fromPos, toPos);
-                await this.list({ limit: 10000 });
-                return result;
+                return withQueue(await api.queue.reorder(fromPos, toPos));
             },
             offlineHandler
         );
@@ -492,8 +554,7 @@ export const queue = {
 
         return withOfflineFallback(
             async () => {
-                const result = await api.queue.reorderBatch(fromPositions, toPosition);
-                return result;
+                return withQueue(await api.queue.reorderBatch(fromPositions, toPosition));
             },
             offlineHandler
         );
@@ -522,56 +583,7 @@ export const queue = {
         if (shouldUseOffline()) {
             const cached = await offlineDb.getQueueCache();
             if (cached && cached.items && cached.items.length > 0) {
-                // Sort locally
-                const sorted = [...cached.items];
-                const direction = order === 'desc' ? -1 : 1;
-
-                if (sortBy === 'random') {
-                    // Fisher-Yates shuffle
-                    for (let i = sorted.length - 1; i > 0; i--) {
-                        const j = Math.floor(Math.random() * (i + 1));
-                        [sorted[i], sorted[j]] = [sorted[j], sorted[i]];
-                    }
-                } else {
-                    sorted.sort((a, b) => {
-                        let aVal, bVal;
-                        switch (sortBy) {
-                            case 'artist':
-                                aVal = (a.artist || '').toLowerCase();
-                                bVal = (b.artist || '').toLowerCase();
-                                break;
-                            case 'album':
-                                aVal = (a.album || '').toLowerCase();
-                                bVal = (b.album || '').toLowerCase();
-                                break;
-                            case 'track':
-                                // Sort by disc then track number
-                                aVal = (a.disc_number || 1) * 1000 + (a.track_number || 0);
-                                bVal = (b.disc_number || 1) * 1000 + (b.track_number || 0);
-                                break;
-                            case 'title':
-                                aVal = (a.title || '').toLowerCase();
-                                bVal = (b.title || '').toLowerCase();
-                                break;
-                            case 'year':
-                                aVal = a.year || 0;
-                                bVal = b.year || 0;
-                                break;
-                            case 'duration':
-                                aVal = a.duration_seconds || 0;
-                                bVal = b.duration_seconds || 0;
-                                break;
-                            default:
-                                aVal = (a.title || '').toLowerCase();
-                                bVal = (b.title || '').toLowerCase();
-                        }
-                        if (aVal < bVal) return -direction;
-                        if (aVal > bVal) return direction;
-                        return 0;
-                    });
-                }
-
-                cached.items = sorted;
+                cached.items = sortSongs(cached.items, sortBy, order);
                 cached.queueIndex = 0;  // Reset to start after sort
                 await offlineDb.saveQueueCache(cached);
                 return { success: true };
@@ -579,7 +591,7 @@ export const queue = {
             return { success: false, reason: 'No queue to sort' };
         }
 
-        return api.queue.sort(sortBy, order);
+        return withQueue(await api.queue.sort(sortBy, order));
     },
 
     /** Add the songs of a folder. */
@@ -2243,7 +2255,7 @@ export const tags = api.tags;
 // present only where the backend supports it). Re-exported here so pages keep
 // importing them from offline-api. `ai` is the normalized adapter; `vfs` is
 // null on deployments without VFS support.
-export const ai = profile.ai;
+export const ai = { ...profile.ai, extendQueue: async (...args) => withQueue(await profile.ai.extendQueue(...args)) };
 export const vfs = profile.vfs;
 export const getStreamUrl = api.getStreamUrl;
 
