@@ -143,6 +143,8 @@ const watchMeter = (n = 8) => test.page.evaluate(async (count) => {
         await reloadWith('llama', null);
         const early = await test.page.evaluate(() => window.__early);
         await test.assertEqual(JSON.stringify(early), JSON.stringify(['llama', true]));
+        await test.assertEqual(await test.page.$eval('meta[name="theme-color"]', (e) => e.content), '#30324a',
+            "the browser's own colour is the saved theme's");
         await test.page.removeScriptToEvaluateOnNewDocument(probe.identifier);
         await reloadWith('nosuchtheme', null);
         await test.assert(await test.page.evaluate(() => !!document.querySelector('.nav-item')), 'the app should still start');

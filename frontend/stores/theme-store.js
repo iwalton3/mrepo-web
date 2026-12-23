@@ -41,6 +41,13 @@ export const themeStore = createStore({
     meterStyle: read(STYLE_KEY) === 'scope' ? 'scope' : 'spectrum'
 });
 
+/** The address bar, or the title bar of the installed app. */
+function colourBrowser(id) {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = find(id).chrome;
+}
+colourBrowser(themeStore.state.id);  // index.html restored the theme, not this
+
 export const currentTheme = () => find(themeStore.state.id);
 
 let chosen = null;  // the last theme asked for in this page
@@ -49,8 +56,7 @@ function apply(id) {
     const root = document.documentElement;
     if (id === 'default') delete root.dataset.theme;
     else root.dataset.theme = id;
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = find(id).chrome;
+    colourBrowser(id);
     themeStore.state.id = id;
 }
 
