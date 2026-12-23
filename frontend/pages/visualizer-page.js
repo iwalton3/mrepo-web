@@ -879,7 +879,7 @@ export class VisualizerPage extends Component {
                     </div>
                 `)}
 
-                ${when(error, () => html`
+                ${when(error && mode !== 'channels', () => html`
                     <div class="error-overlay">
                         <div class="error-icon"><i class="mi mi-warn"></i></div>
                         <h2>Visualizer Unavailable</h2>

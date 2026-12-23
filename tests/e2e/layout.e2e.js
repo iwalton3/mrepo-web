@@ -305,5 +305,27 @@ const centerOf = (sel) => test.page.evaluate((s) => {
         await test.assert(Math.abs(sought.shown - sought.after) < 2, JSON.stringify(sought));
     });
 
+    await test.test('without WebGL only the presets are unavailable, not the module channels', async () => {
+        await test.page.setViewport({ width: 1280, height: 800 });
+        const probe = await test.page.evaluateOnNewDocument(() => {
+            const real = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+                return type.includes('webgl') ? null : real.call(this, type, ...rest);
+            };
+        });
+        await test.goto('/visualizer/');
+        await test.page.evaluate(() => localStorage.setItem('music-visualizer-mode', 'channels'));
+        await test.page.reload({ waitUntil: 'networkidle2' });
+        await test.page.waitForFunction(() => document.querySelector('visualizer-page')?.state.error, { timeout: 8000 });
+        const overlay = () => test.page.evaluate(() => !!document.querySelector('.error-overlay')?.getClientRects().length);
+        const channels = await overlay();
+        await test.page.evaluate(() => { document.querySelector('visualizer-page').state.mode = 'butterchurn'; });
+        await test.wait(200);
+        const presets = await overlay();
+        await test.page.evaluate(() => localStorage.removeItem('music-visualizer-mode'));
+        await test.page.removeScriptToEvaluateOnNewDocument(probe.identifier);
+        await test.assertEqual([channels, presets].join(), 'false,true');
+    });
+
     await test.teardown();
 })();
