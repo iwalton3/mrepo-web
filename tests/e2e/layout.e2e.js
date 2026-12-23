@@ -11,6 +11,7 @@ const test = new TestHelper();
 
 const PHONE = { width: 390, height: 844, isMobile: true, hasTouch: true };
 const SMALL_PHONE = { width: 360, height: 640, isMobile: true, hasTouch: true };
+const NARROW_PHONE = { width: 320, height: 568, isMobile: true, hasTouch: true };
 const TABLET = { width: 820, height: 1100 };
 const DESKTOP = { width: 1280, height: 800 };
 const ROUTES = ['/', '/search/', '/browse/', '/playlists/', '/radio/', '/history/', '/eq/', '/settings/', '/visualizer/'];
@@ -53,6 +54,7 @@ const centerOf = (sel) => test.page.evaluate((s) => {
     for (const [name, viewport, nav, other] of [
         ['phone', PHONE, '.tabbar', '.sidebar'],
         ['small phone', SMALL_PHONE, '.tabbar', '.sidebar'],
+        ['narrow phone', NARROW_PHONE, '.tabbar', '.sidebar'],
         ['tablet', TABLET, '.sidebar', '.tabbar'],
         ['desktop', DESKTOP, '.sidebar', '.tabbar'],
     ]) {
@@ -71,6 +73,12 @@ const centerOf = (sel) => test.page.evaluate((s) => {
                         document.documentElement.scrollWidth - document.documentElement.clientWidth);
                 });
                 await test.assert(over <= 0, `${route} scrolls sideways by ${over}px`);
+                const outside = await test.page.evaluate(() => [...document.querySelectorAll('.player-bar button, .player-bar a')]
+                    .filter((b) => b.getClientRects().length)
+                    .map((b) => [b.title || b.className, b.getBoundingClientRect()])
+                    .filter(([, r]) => r.left < 0 || r.right > window.innerWidth)
+                    .map(([name, r]) => `${name} ends at ${Math.round(r.right)}`).join());
+                await test.assertEqual(outside, '', `${route}: every transport button is inside the screen`);
             }
         });
     }
@@ -352,6 +360,47 @@ const centerOf = (sel) => test.page.evaluate((s) => {
             return [hidden, document.activeElement === button, getComputedStyle(button.parentElement).opacity];
         });
         await test.assertEqual(seen.join(), '0,true,1', 'hidden at rest, focusable, shown with the focus');
+    });
+
+    await test.test('phone: rows in selection mode cannot be selected as text', async () => {
+        await test.page.setViewport(PHONE);
+        await test.goto('/');
+        await test.page.waitForSelector('.queue-item');
+        const selecting = await test.page.evaluate(async () => {
+            const page = document.querySelector('now-playing-page');
+            page.state.selectionMode = true;
+            await page.nextRender();
+            const row = document.querySelector('.queue-item.selectable .queue-title');
+            const value = getComputedStyle(row).userSelect;
+            page.state.selectionMode = false;
+            return [matchMedia('(hover: none)').matches, value].join();
+        });
+        await test.assertEqual(selecting, 'true,none');
+    });
+
+    await test.test('phone: with nothing to play, a message is above the tabs', async () => {
+        await test.apiCall('queue_clear');
+        await test.goto('/browse/');
+        await test.page.reload({ waitUntil: 'networkidle2' });
+        await test.wait(400);
+        const gap = await test.page.evaluate(async () => {
+            (await import('/stores/notify.js')).notify('Hello');
+            await new Promise((r) => setTimeout(r, 500));
+            const message = document.querySelector('.toast-message').getBoundingClientRect();
+            const bars = [...document.querySelectorAll('.tabbar, .player-bar')].filter((e) => e.getClientRects().length);
+            return Math.min(...bars.map((e) => e.getBoundingClientRect().top)) - message.bottom;
+        });
+        await test.assert(gap >= 0, `it covers the bar by ${-gap}px`);
+    });
+
+    await test.test('tablet, signed out: the sign-in link says what it is', async () => {
+        await test.page.setViewport({ width: 900, height: 800 });
+        // The cookie itself: an answer still on its way could renew it after auth_logout
+        await test.page.deleteCookie(...await test.page.cookies());
+        await test.page.reload({ waitUntil: 'load' });
+        const link = await test.page.waitForSelector('.login-link', { timeout: 8000 });
+        const got = await link.evaluate((a) => [a.title, a.getAttribute('aria-label'), a.querySelector('.user-name').getClientRects().length].join());
+        await test.assertEqual(got, 'Log in,Log in,0', 'an icon alone, with a name');
     });
 
     await test.teardown();

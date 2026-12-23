@@ -2831,7 +2831,17 @@ export class NowPlayingPage extends Component {
                 height: 56px;
                 font-size: 1.375rem;
             }
+        }
 
+        /* Six buttons and the balancing margin need 348px */
+        @media (max-width: 359px) {
+            .controls-left {
+                margin-right: 0;
+            }
+
+            .ctrl-btn:not(.play-btn) {
+                width: 40px;
+            }
         }
 
         @media (max-width: 1023px) {

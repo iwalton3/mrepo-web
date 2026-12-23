@@ -66,7 +66,8 @@ Zero-dependency reactive framework. **[frontend/lib/FRAMEWORK.md](frontend/lib/F
 - Wide states of a toolbar (progress, offline) go in a `.status-line`, which takes its own row
 - `frontend/components/music-shell.js` - sidebar / tablet rail / phone tabs, and the docked player
 - `position: fixed` bars sit above the player: `bottom: calc(var(--dock-h) + 1rem)`
-- `tests/e2e/layout.e2e.js` checks every page at phone, tablet and desktop widths
+- `tests/e2e/layout.e2e.js` checks the pages in the menu at phone, tablet and desktop widths. Not: sign-in, Admin,
+  loop song, share, 404, a single playlist or folder
 
 **Themes** (`frontend/themes/<id>.css`, listed in `stores/theme-store.js`; the default is `theme.css` alone):
 - To add one: a stylesheet scoped to `:root[data-theme="<id>"]`, an entry in `THEMES`, a `.swatch-<id>` in `settings-page.js`
@@ -148,6 +149,9 @@ IndexedDB structured clone can't handle Proxy objects - use `JSON.parse(JSON.str
 
 ### Cache Update in Online Path
 Offline-first operations that succeed online must ALSO update local cache (e.g., `offlineDb.saveQueueCache()`).
+
+### Queue Positions Are Row Numbers
+A queue position is the row's number among the visible rows, from 0; every add answers with the whole queue. A song deleted from the library leaves a hidden row until the next write (`_close_gaps` in `backend/api/queue.py`).
 
 ### findIndex vs findLastIndex for Duplicates
 When adding items that may already exist, use `findLastIndex` to find the newly added one.

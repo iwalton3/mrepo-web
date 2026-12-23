@@ -320,7 +320,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
    own search bar over the player. What is worth copying stays selectable. */
 @media (hover: none) {
     body { -webkit-user-select: none; user-select: none; }
-    :root :is(input, textarea, [contenteditable], song-info-modal, code, .selectable) { -webkit-user-select: text; user-select: text; }
+    :root :is(input, textarea, [contenteditable], song-info-modal, code) { -webkit-user-select: text; user-select: text; }
 }
 
 /* Messages sit just above the player and let clicks through: they must not cover, or block, the

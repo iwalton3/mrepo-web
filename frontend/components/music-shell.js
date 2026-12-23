@@ -98,7 +98,7 @@ export class MusicShell extends Component {
                     </button>
                 `)}
             `, () => html`
-                <a href="${this.props.loginUrl}" class="login-link" on-click="closeSheet">
+                <a href="${this.props.loginUrl}" class="login-link" on-click="closeSheet" title="Log in" aria-label="Log in">
                     <i class="mi mi-login"></i><span class="user-name">Login</span>
                 </a>
             `)}
