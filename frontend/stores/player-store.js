@@ -426,6 +426,7 @@ class AudioController {
         this._fade = null;    // {seconds, timer}: the song that starts fades in. No timer yet: it is not heard yet
         this._indexSaved = null;  // The save of the current row that is on its way
         this._around = [];    // uuids of the rows before and after the current one, see _rowAfter()
+        this._pressed = 0;    // Counts the presses that choose a song, see _press()
         this._silent = null;  // 'user' or 'system': who paused. Nothing starts until it is cleared; see _settle()
 
         // Loudness compensation state
@@ -1321,6 +1322,15 @@ class AudioController {
         } else {
             this._indexSaved = this._setServerIndex(index).catch(e => console.error('Failed to sync queue index:', e));
         }
+    }
+
+    /**
+     * The user chooses a song: that ends a Pause. Returns the press's number, for those that first ask the
+     * server: a later press wins, so they start nothing if `_pressed` has moved on meanwhile.
+     */
+    _press() {
+        this._silent = null;
+        return ++this._pressed;
     }
 
     /**
@@ -4180,7 +4190,7 @@ class AudioController {
      * @param {boolean} [options.skipRecorded=false] - Whether skip was already recorded (to avoid double-recording)
      */
     async next({ userInitiated = true, skipRecorded = false } = {}) {
-        if (userInitiated) this._silent = null;
+        if (userInitiated) this._press();
         // Claim an advance token: any older in-flight next()/previous()/play()
         // continuation becomes stale, and _advanceActive tells the 'ended'
         // handler an advance is already handling the transition
@@ -4337,7 +4347,7 @@ class AudioController {
      * Play previous song in queue.
      */
     async previous() {
-        this._silent = null;
+        this._press();
         const op = ++this._advanceSeq;
         this._advanceActive++;
         try {
@@ -4495,7 +4505,7 @@ class AudioController {
         if (songUuids.some(u => !u)) throw new Error('addToQueue: some songs have no uuid');
         if (songsArray.length === 0) return 0;
         if (playNow && !canPlayAny(songUuids)) throw new Error(NONE_DOWNLOADED);
-        if (playNow) this._silent = null;
+        const press = playNow && this._press();
 
         const state = this.store.state;
         const rows = state.tempQueueMode ? await this._fullSongs(songsArray) : songsArray;
@@ -4509,7 +4519,7 @@ class AudioController {
             items.splice(newIndex, 0, ...rows);
             state.queue.replace(items);
 
-            if (playNow) {
+            if (playNow && press === this._pressed) {
                 state.queueIndex = newIndex;
                 await this.play(rows[0]);
             }
@@ -4520,7 +4530,7 @@ class AudioController {
             if (!result.added) throw new Error('the songs are not in the library');
             this._showQueue(result);
 
-            if (playNow) {
+            if (playNow && press === this._pressed) {
                 // findLastIndex to handle duplicates - newly added songs are at the end
                 const newIndex = state.queue.findLastIndex(s => s.uuid === songUuids[0]);
                 if (newIndex < 0) throw new Error('the added song is not in the queue');
@@ -4567,7 +4577,7 @@ class AudioController {
     async _addFrom(fetchSongs, addOnServer, replace) {
         const state = this.store.state;
         const wasEmpty = state.queue.length === 0;
-        if (wasEmpty || replace) this._silent = null;
+        const press = (wasEmpty || replace) && this._press();
         let added;
 
         if (state.tempQueueMode) {
@@ -4590,7 +4600,7 @@ class AudioController {
             this._shuffleHistory = [];
             clearShuffleHistory();
         }
-        if (wasEmpty || replace) await this._autoplayQueue();
+        if ((wasEmpty || replace) && press === this._pressed) await this._autoplayQueue();
         return added;
     }
 
@@ -4772,7 +4782,7 @@ class AudioController {
         const { queue } = this.store.state;
 
         if (index < 0 || index >= queue.length) return;
-        this._silent = null;
+        this._press();
 
         // Claim an advance token (see next()) so an in-flight next()/track-end
         // advance can't interleave with this explicit selection
@@ -5098,7 +5108,7 @@ class AudioController {
      * Start SCA mode from current queue.
      */
     async startScaFromQueue() {
-        this._silent = null;
+        const press = this._press();
         // Block in work-offline mode (requires network)
         if (offlineStore.state.workOfflineMode) {
             this.store.state.error = 'Radio requires network connection';
@@ -5138,7 +5148,7 @@ class AudioController {
 
             if (result.queue && result.queue.length > 0) {
                 await this._setServerIndex(0);
-                await this.play(result.queue[0]);
+                if (press === this._pressed) await this.play(result.queue[0]);
             }
         } catch (e) {
             console.error('Failed to start SCA from queue:', e);
@@ -5152,7 +5162,7 @@ class AudioController {
      * Start SCA mode from playlist.
      */
     async startScaFromPlaylist(playlistId) {
-        this._silent = null;
+        const press = this._press();
         // Block in work-offline mode (requires network)
         if (offlineStore.state.workOfflineMode) {
             this.store.state.error = 'Radio requires network connection';
@@ -5190,7 +5200,7 @@ class AudioController {
 
             if (result.queue && result.queue.length > 0) {
                 await this._setServerIndex(0);
-                await this.play(result.queue[0]);
+                if (press === this._pressed) await this.play(result.queue[0]);
             }
         } catch (e) {
             console.error('Failed to start SCA from playlist:', e);
@@ -5216,7 +5226,7 @@ class AudioController {
      * Start radio with optional seed song and filter query.
      */
     async startRadio(seedUuid = null, filterQuery = null) {
-        this._silent = null;
+        const press = this._press();
         // Block in work-offline mode (requires network)
         if (offlineStore.state.workOfflineMode) {
             throw new Error('Radio needs a network connection');
@@ -5251,7 +5261,7 @@ class AudioController {
                 this.store.state.queue.replace(fullQueue);
                 this.store.state.queueIndex = 0;
                 // No need to call setIndex - backend already set it
-                await this.play(fullQueue[0]);
+                if (press === this._pressed) await this.play(fullQueue[0]);
             }
         } catch (e) {
             console.error('Failed to start radio:', e);
@@ -5838,7 +5848,7 @@ export const player = {
         return playerStore.subscribe(callback);
     },
 
-    play: (song) => { audioController._silent = null; return audioController.play(song); },  // a press
+    play: (song) => { audioController._press(); return audioController.play(song); },  // a press
     pause: () => audioController.pause(),
     resume: () => audioController.resume(),
     togglePlayPause: () => audioController.togglePlayPause(),

@@ -669,6 +669,53 @@ const cases = {
         const longest = stop();
         if (longest > 150) throw new Error(`nothing played for ${longest} ms`);
     },
+    'L6 Play Now, then a row before the answer: the row plays on': async () => {
+        await go([A, B, C]);
+        const letGo = hold(/"queue_add"/);
+        const pressed = player.addToQueue(D, true);
+        await wait(200);
+        player.playAtIndex(1);
+        await plays(B);
+        letGo();
+        await pressed;
+        await wait(700);
+        await plays(B);
+        is(s.queue.map((x) => nm(x.uuid)).join(''), 'ABCD', 'the queue');
+    },
+    'L6 Play All, then Next before the answer: Next\'s song plays, and the new queue follows it': async () => {
+        await go([A, B, C]);
+        const list = await playlist([E, F]);
+        const letGo = hold(/"queue_add_by_playlist"/);
+        const pressed = player.addByPlaylist(list, false, { replace: true });
+        await wait(200);
+        player.next();
+        await plays(B);
+        letGo();
+        await pressed;
+        await wait(700);
+        await plays(B);
+        is(s.queue.map((x) => nm(x.uuid)).join(''), 'EF', 'the queue');
+        end(1.5);
+        await plays(E);
+    },
+    'L6 the radio, then a row before the answer: the row plays on': async () => {
+        await go([A, B, C]);
+        const letGo = hold(/"radio_start"/);
+        const pressed = player.startRadio(D.uuid);
+        await wait(200);
+        player.playAtIndex(1);
+        await plays(B);
+        letGo();
+        await pressed;
+        await wait(700);
+        await plays(B);
+        is(s.scaEnabled, true, 'the radio is on');
+    },
+    'Play Now alone starts its song': async () => {
+        await go([A, B, C]);
+        await player.addToQueue(D, true);
+        await plays(D);
+    },
 };
 
 async function run(browser, user, songs, steps) {
