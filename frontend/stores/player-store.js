@@ -404,6 +404,7 @@ class AudioController {
         this.playStartTime = null;
         this._currentHistoryId = null;  // ID of current history entry (for updating on end/skip)
         this._saveInterval = null;
+        this._pipelineRebuild = null;  // In-flight switchLatencyMode(); see that method
         this._audioSourceVersion = 0;  // Incremented when primary audio source changes
         this._audioSourceCallbacks = [];  // Callbacks notified when source changes
         this._serverSyncPending = false;
@@ -1422,6 +1423,12 @@ class AudioController {
      * Resume playback.
      */
     async resume() {
+        // Let an in-flight pipeline rebuild finish first. It swaps in fresh
+        // elements and restores playback itself, so resuming into that window
+        // only races it - and the browser fires the mediaSession 'play' action
+        // there, because the rebuild's own pause() marks the session paused.
+        if (this._pipelineRebuild) await this._pipelineRebuild;
+
         // If we have a currentSong but no audio source loaded (e.g., after page refresh),
         // we need to reload the source first
         let song = this.store.state.currentSong;
@@ -2215,10 +2222,27 @@ class AudioController {
     /**
      * Switch the AudioContext latency mode by recreating the audio pipeline.
      * This causes a brief audio interruption but allows changing latencyHint.
+     *
+     * Rebuilds are serialized and published on _pipelineRebuild: the window
+     * between "fresh, srcless audio elements" and "playback restored" must not
+     * be shared with anything else that drives the element. Two loads on one
+     * element cancel each other, and both play() promises then reject with
+     * MediaError-less AbortErrors.
      * @param {'interactive'|'playback'} latencyHint - Desired latency mode
      * @returns {Promise<AudioNode|null>} The analyser node if interactive mode, null otherwise
      */
     async switchLatencyMode(latencyHint, forceRebuild = false) {
+        const pending = this._pipelineRebuild;
+        const rebuild = (async () => {
+            if (pending) await pending;
+            return this._rebuildPipeline(latencyHint, forceRebuild);
+        })();
+        // Waiters only care that the window closed, not how it went
+        this._pipelineRebuild = rebuild.catch(() => {});
+        return rebuild;
+    }
+
+    async _rebuildPipeline(latencyHint, forceRebuild) {
         if (latencyHint === currentLatencyMode && this._audioContext && !forceRebuild) {
             // Already in desired mode
             if (latencyHint === 'interactive') {
@@ -2409,7 +2433,27 @@ class AudioController {
             this.audio.src = currentSrc;
             this.audio.currentTime = currentTime;
             if (wasPlaying) {
-                await this.audio.play();
+                const el = this.audio;
+                const played = el.play().catch(e => {
+                    // play() rejects routinely here without playback actually
+                    // failing: autoplay policy, or anything that runs the
+                    // element's internal pause steps while the promise is
+                    // pending - extensions that adopt `new Audio()` into the DOM
+                    // and remove it again do exactly that, on every rebuild.
+                    // So only the element's own paused state is worth believing.
+                    // Callers read a throw out of a rebuild as "no audio
+                    // pipeline", which is how the visualizer came to report a
+                    // fatal error over a pipeline that was playing fine.
+                    if (!el.paused) return;  // Rejected, but playing anyway
+                    console.warn('Playback did not resume after pipeline rebuild:',
+                                 e.message, el.error);
+                    this.store.state.isPlaying = false;
+                    this.store.state.isPaused = true;
+                });
+                // Bounded, because everything else is serialized behind this
+                // window: a stalled load leaves play() pending indefinitely,
+                // and the play button would wait with it.
+                await Promise.race([played, new Promise(r => setTimeout(r, 5000))]);
             }
         }
 

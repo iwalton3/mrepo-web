@@ -195,6 +195,33 @@ const watchMeter = (n = 8) => test.page.evaluate(async (count) => {
         await test.assertEqual(plain, 0, `${plain} tabs still have a one-colour icon`);
     });
 
+    await test.test('a refused play() does not fail the rebuild that turns meters on', async () => {
+        await test.page.setViewport(DESKTOP);
+        await reloadWith('default', null);
+        await test.goto('/browse/');
+        await toggle();
+        await waitPlaying();
+        const result = await test.page.evaluate(async () => {
+            const { audioController } = await import('/stores/player-store.js');
+            const real = HTMLMediaElement.prototype.play;
+            // What an extension that adopts audio elements causes: it plays, and the promise rejects
+            HTMLMediaElement.prototype.play = function () {
+                return real.call(this).then(() => { throw new DOMException('aborted', 'AbortError'); });
+            };
+            try {
+                await audioController.switchLatencyMode('interactive', true);
+                return { ok: true, paused: audioController.audio.paused };
+            } catch (e) {
+                return { ok: false, error: e.message };
+            } finally {
+                HTMLMediaElement.prototype.play = real;
+            }
+        });
+        await test.assert(result.ok, `the rebuild threw: ${result.error}`);
+        await test.assert(!result.paused, 'the song should still be playing');
+        await toggle();
+    });
+
     await test.test('touch devices: meters start off, so playback stays plain', async () => {
         await test.page.setViewport(PHONE);
         await reloadWith('llama', null);
