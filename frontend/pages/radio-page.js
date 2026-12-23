@@ -9,6 +9,7 @@
 
 import { defineComponent, html, when, each, contain, Component } from 'vdx/framework.js';
 import { browse } from '../offline/offline-api.js';
+import { quoteFilterValue } from '../api/music-api.js';
 import { player, playerStore } from '../stores/player-store.js';
 import offlineStore from '../offline/offline-store.js';
 import 'vdxui/button/button.js';
@@ -82,10 +83,10 @@ export class RadioPage extends Component {
         const parts = [];
 
         if (selectedCategory) {
-            parts.push(`c:eq:${selectedCategory}`);
+            parts.push(`c:eq:${quoteFilterValue(selectedCategory)}`);
         }
         if (selectedGenre) {
-            parts.push(`g:eq:${selectedGenre}`);
+            parts.push(`g:eq:${quoteFilterValue(selectedGenre)}`);
         }
         if (customFilter.trim()) {
             parts.push(customFilter.trim());

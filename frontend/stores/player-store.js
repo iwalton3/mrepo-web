@@ -10,6 +10,7 @@
  */
 
 import { createStore, versionedList } from 'vdx/framework.js';
+import { notify } from './notify.js';
 import { getStreamUrl, history, queue as queueApi, playback, sca, radio, preferences, songs as songsApi, playlists as playlistsApi, getDeviceId, getCurrentQueueSeq } from '../offline/offline-api.js';
 import { getAudioUrl } from '../offline/offline-audio.js';
 import { profile } from '#profile';
@@ -5034,116 +5035,108 @@ class AudioController {
     }
 
     /**
-     * Add songs to queue.
+     * Add songs to the queue: at the end, or right after the current song (`next`).
+     * `playNow` starts the first of them. Returns how many; throws if they were not added.
      */
-    async addToQueue(songs, playNow = false) {
+    async addToQueue(songs, playNow = false, { next = false } = {}) {
         const songsArray = Array.isArray(songs) ? songs : [songs];
         const songUuids = songsArray.map(s => s.uuid);
+        if (songUuids.some(u => !u)) throw new Error('addToQueue: some songs have no uuid');
+        if (songsArray.length === 0) return 0;
 
-        if (songUuids.some(u => !u)) {
-            console.error('addToQueue: Some songs missing uuid:', songsArray);
-            return;
-        }
+        const state = this.store.state;
+        const at = next && state.queue.length > 0 ? state.queueIndex + 1 : null;
 
-        // Temp queue mode: add locally without server sync
-        if (this.store.state.tempQueueMode) {
-            const newIndex = this.store.state.queue.length;
-            this.store.state.queue.replace([...this.store.state.queue, ...songsArray]);
+        if (state.tempQueueMode) {
+            // Local only, no server sync
+            const items = [...state.queue];
+            const newIndex = at ?? items.length;
+            items.splice(newIndex, 0, ...songsArray);
+            state.queue.replace(items);
 
-            if (playNow && songsArray.length > 0) {
-                this.store.state.queueIndex = newIndex;
+            if (playNow) {
+                state.queueIndex = newIndex;
                 await this.play(songsArray[0]);
             }
-
-            // Persist to IndexedDB
             await this._saveTempQueueState();
-            return;
-        }
-
-        try {
-            // Add to server
-            const result = await queueApi.add(songUuids);
-
-            if (result.error) {
-                console.error('Failed to add to queue:', result.error);
-                return;
-            }
+        } else {
+            const result = await queueApi.add(songUuids, at);
+            if (result.error) throw new Error(result.error);
 
             // Reload queue from server to get correct positions
             const queueResult = await queueApi.list({ limit: 10000 });
-
-            if (queueResult.error) {
-                console.error('Failed to reload queue:', queueResult.error);
-                return;
-            }
-
-            this.store.state.queue.replace(queueResult.items || []);
+            if (queueResult.error) throw new Error(queueResult.error);
+            state.queue.replace(queueResult.items || []);
 
             if (playNow) {
-                // Find the first added song's position and play it
-                // Use findLastIndex to handle duplicates - newly added songs are at the end
-                const newIndex = this.store.state.queue.findLastIndex(s => s.uuid === songUuids[0]);
-                if (newIndex >= 0) {
-                    this.store.state.queueIndex = newIndex;
-                    await queueApi.setIndex(newIndex);
-                    await this.play(this.store.state.queue[newIndex]);
-                } else {
-                    console.error('addToQueue: Could not find added song in queue. UUID:', songUuids[0], 'Queue:', this.store.state.queue);
-                }
+                // findLastIndex to handle duplicates - newly added songs are at the end
+                const newIndex = state.queue.findLastIndex(s => s.uuid === songUuids[0]);
+                if (newIndex < 0) throw new Error('the added song is not in the queue');
+                state.queueIndex = newIndex;
+                await queueApi.setIndex(newIndex);
+                await this.play(state.queue[newIndex]);
             }
-        } catch (e) {
-            console.error('Failed to add to queue:', e);
         }
+
+        if (at !== null) {
+            // Shuffle keeps its next song chosen ahead; make it this one
+            if (state.shuffle) this._shufflePick = { index: at, uuid: songUuids[0] };
+            this._preloadNext();
+        }
+        return songUuids.length;
     }
 
     /**
-     * Add songs from a VFS path to queue.
-     * Appends to existing queue. Autoplays only if queue was empty before adding.
+     * Songs from one place into the queue: appended, or in place of what is there (`replace`).
+     * Starts playing if the queue was empty or was replaced. Returns how many; throws if it failed.
+     *
+     * A replaced queue is emptied only after its successor has arrived, so failing to load leaves
+     * the queue as it was.
+     *
+     * @param {Function} fetchSongs - () => the songs, for the temp queue
+     * @param {Function} addOnServer - () => the server's answer to adding them at the end
      */
-    async addByPath(path) {
-        // Temp queue mode: fetch songs directly and add locally
-        if (this.store.state.tempQueueMode) {
-            try {
-                const songs = await this._fetchAllSongsByPath(path);
-                if (songs.length === 0) return;
+    async _addFrom(fetchSongs, addOnServer, replace) {
+        const state = this.store.state;
+        const wasEmpty = state.queue.length === 0;
+        let added;
 
-                const wasEmpty = this.store.state.queue.length === 0;
-                this.store.state.queue.replace([...this.store.state.queue, ...songs]);
-
-                await this._saveTempQueueState();
-
-                // Only autoplay if queue was empty before adding
-                if (wasEmpty) {
-                    await this._autoplayQueue();
+        if (state.tempQueueMode) {
+            const songs = await fetchSongs();
+            added = songs.length;
+            if (added === 0) return 0;
+            state.queue.replace(replace ? songs : [...state.queue, ...songs]);
+            await this._saveTempQueueState();
+        } else {
+            const result = await addOnServer();
+            if (result.error) throw new Error(result.error);
+            let list = await queueApi.list({ limit: 10000 });
+            if (list.error) throw new Error(list.error);
+            added = result.added ?? Math.max(0, (list.items || []).length - state.queue.length);
+            if (added === 0) return 0;
+            if (replace) {
+                const old = list.items.slice(0, list.items.length - added);
+                if (old.length > 0) {
+                    const removed = await queueApi.remove(old.map((song, i) => song.position ?? i));
+                    if (removed.error) throw new Error(removed.error);
+                    list = await queueApi.list({ limit: 10000 });
+                    if (list.error) throw new Error(list.error);
                 }
-            } catch (e) {
-                console.error('Failed to add by path (temp queue):', e);
             }
-            return;
+            state.queue.replace(list.items || []);
         }
 
-        try {
-            // Track if queue was empty before adding
-            const wasEmpty = this.store.state.queue.length === 0;
-
-            const result = await queueApi.addByPath(path);
-
-            if (result.error) {
-                console.error('Failed to add by path:', result.error);
-                return;
-            }
-
-            // Reload queue from server
-            const queueResult = await queueApi.list({ limit: 10000 });
-            this.store.state.queue.replace(queueResult.items || []);
-
-            // Only autoplay if queue was empty before adding
-            if (wasEmpty && this.store.state.queue.length > 0) {
-                await this._autoplayQueue();
-            }
-        } catch (e) {
-            console.error('Failed to add by path:', e);
+        if (replace) {
+            this._shuffleHistory = [];
+            clearShuffleHistory();
         }
+        if (wasEmpty || replace) await this._autoplayQueue();
+        return added;
+    }
+
+    /** Add every song under a folder. See _addFrom. */
+    addByPath(path, { replace = false } = {}) {
+        return this._addFrom(() => this._fetchAllSongsByPath(path), () => queueApi.addByPath(path), replace);
     }
 
     /**
@@ -5155,7 +5148,7 @@ class AudioController {
 
         do {
             const result = await songsApi.byPath(path, { cursor, limit: 500 });
-            if (result.error) break;
+            if (result.error) throw new Error(result.error);
             const songs = result.songs || result.items || [];
             if (songs.length > 0) allSongs.push(...songs);
             cursor = result.nextCursor || null;
@@ -5164,54 +5157,9 @@ class AudioController {
         return allSongs;
     }
 
-    /**
-     * Add songs by filter to queue.
-     * Appends to existing queue. Autoplays only if queue was empty before adding.
-     */
-    async addByFilter(filters) {
-        // Temp queue mode: fetch songs directly and add locally
-        if (this.store.state.tempQueueMode) {
-            try {
-                const songs = await this._fetchAllSongsByFilter(filters);
-                if (songs.length === 0) return;
-
-                const wasEmpty = this.store.state.queue.length === 0;
-                this.store.state.queue.replace([...this.store.state.queue, ...songs]);
-
-                await this._saveTempQueueState();
-
-                // Only autoplay if queue was empty before adding
-                if (wasEmpty) {
-                    await this._autoplayQueue();
-                }
-            } catch (e) {
-                console.error('Failed to add by filter (temp queue):', e);
-            }
-            return;
-        }
-
-        try {
-            // Track if queue was empty before adding
-            const wasEmpty = this.store.state.queue.length === 0;
-
-            const result = await queueApi.addByFilter(filters);
-
-            if (result.error) {
-                console.error('Failed to add by filter:', result.error);
-                return;
-            }
-
-            // Reload queue from server
-            const queueResult = await queueApi.list({ limit: 10000 });
-            this.store.state.queue.replace(queueResult.items || []);
-
-            // Only autoplay if queue was empty before adding
-            if (wasEmpty && this.store.state.queue.length > 0) {
-                await this._autoplayQueue();
-            }
-        } catch (e) {
-            console.error('Failed to add by filter:', e);
-        }
+    /** Add every song that matches the filters. See _addFrom. */
+    addByFilter(filters, { replace = false } = {}) {
+        return this._addFrom(() => this._fetchAllSongsByFilter(filters), () => queueApi.addByFilter(filters), replace);
     }
 
     /**
@@ -5223,7 +5171,7 @@ class AudioController {
 
         do {
             const result = await songsApi.byFilter({ ...filters, cursor, limit: 500 });
-            if (result.error) break;
+            if (result.error) throw new Error(result.error);
             const songs = result.songs || result.items || [];
             if (songs.length > 0) allSongs.push(...songs);
             cursor = result.nextCursor || null;
@@ -5232,59 +5180,12 @@ class AudioController {
         return allSongs;
     }
 
-    /**
-     * Add songs from a playlist to queue.
-     * Appends to existing queue. Autoplays only if queue was empty before adding.
-     */
-    async addByPlaylist(playlistId, shuffle = false) {
-        // Temp queue mode: fetch songs directly and add locally
-        if (this.store.state.tempQueueMode) {
-            try {
-                let songs = await this._fetchAllPlaylistSongs(playlistId);
-                if (songs.length === 0) return;
-
-                // Shuffle if requested
-                if (shuffle) {
-                    songs = this._shuffleArray([...songs]);
-                }
-
-                const wasEmpty = this.store.state.queue.length === 0;
-                this.store.state.queue.replace([...this.store.state.queue, ...songs]);
-
-                await this._saveTempQueueState();
-
-                // Only autoplay if queue was empty before adding
-                if (wasEmpty) {
-                    await this._autoplayQueue();
-                }
-            } catch (e) {
-                console.error('Failed to add by playlist (temp queue):', e);
-            }
-            return;
-        }
-
-        try {
-            // Track if queue was empty before adding
-            const wasEmpty = this.store.state.queue.length === 0;
-
-            const result = await queueApi.addByPlaylist(playlistId, null, shuffle);
-
-            if (result.error) {
-                console.error('Failed to add by playlist:', result.error);
-                return;
-            }
-
-            // Reload queue from server
-            const queueResult = await queueApi.list({ limit: 10000 });
-            this.store.state.queue.replace(queueResult.items || []);
-
-            // Only autoplay if queue was empty before adding
-            if (wasEmpty && this.store.state.queue.length > 0) {
-                await this._autoplayQueue();
-            }
-        } catch (e) {
-            console.error('Failed to add by playlist:', e);
-        }
+    /** Add a playlist's songs, shuffled if asked. See _addFrom. */
+    addByPlaylist(playlistId, shuffle = false, { replace = false } = {}) {
+        return this._addFrom(async () => {
+            const songs = await this._fetchAllPlaylistSongs(playlistId);
+            return shuffle ? this._shuffleArray([...songs]) : songs;
+        }, () => queueApi.addByPlaylist(playlistId, null, shuffle), replace);
     }
 
     /**
@@ -5296,7 +5197,7 @@ class AudioController {
 
         do {
             const result = await playlistsApi.getSongs(playlistId, { cursor, limit: 500 });
-            if (result.error) break;
+            if (result.error) throw new Error(result.error);
             // Handle both 'items' (offline-api) and 'songs' (direct api) response formats
             const songs = result.items || result.songs || [];
             if (songs.length > 0) allSongs.push(...songs);
@@ -5364,14 +5265,10 @@ class AudioController {
             return;
         }
 
-        try {
-            await queueApi.clear();
-            this.store.state.queue.replace([]);
-            this.store.state.queueIndex = 0;
-            this.stop();
-        } catch (e) {
-            console.error('Failed to clear queue:', e);
-        }
+        await queueApi.clear();
+        this.store.state.queue.replace([]);
+        this.store.state.queueIndex = 0;
+        this.stop();
     }
 
     /**
@@ -5516,16 +5413,12 @@ class AudioController {
         const song = queue[index];
         const position = song.position ?? index;
 
-        try {
-            await queueApi.remove([position]);
+        await queueApi.remove([position]);
 
-            // Reload queue from server
-            const result = await queueApi.list({ limit: 10000 });
-            this.store.state.queue.replace(result.items || []);
-            this.store.state.queueIndex = result.queueIndex || 0;
-        } catch (e) {
-            console.error('Failed to remove from queue:', e);
-        }
+        // Reload queue from server
+        const result = await queueApi.list({ limit: 10000 });
+        this.store.state.queue.replace(result.items || []);
+        this.store.state.queueIndex = result.queueIndex || 0;
     }
 
     /**
@@ -5983,8 +5876,7 @@ class AudioController {
     async startRadio(seedUuid = null, filterQuery = null) {
         // Block in work-offline mode (requires network)
         if (offlineStore.state.workOfflineMode) {
-            this.store.state.error = 'Radio requires network connection';
-            return;
+            throw new Error('Radio needs a network connection');
         }
 
         // Radio is server-synced and can't coexist with the local-only temp
@@ -6021,6 +5913,7 @@ class AudioController {
         } catch (e) {
             console.error('Failed to start radio:', e);
             this.store.state.error = 'Failed to start radio';
+            throw e;
         } finally {
             this.store.state.isLoading = false;
         }
@@ -6552,6 +6445,35 @@ class AudioController {
 export const audioController = new AudioController(playerStore);
 
 // Convenience methods bound to store
+const MOST_AT_ONCE = 5000;  // the servers' limit for one add
+const plural = (n) => `${n.toLocaleString()} ${n === 1 ? 'song' : 'songs'}`;
+
+/** Runs a queue action and tells the user how it went. Resolves to its result, or null if it failed. */
+async function told(action, failure, success) {
+    try {
+        const result = await action();
+        const text = success?.(result);
+        if (text) notify(text, 'success');
+        return result;
+    } catch (e) {
+        console.error(failure, e);
+        notify(failure, 'error');
+        return null;
+    }
+}
+
+const addedText = (n) => n === 0 ? 'There were no songs to add'
+    : n === MOST_AT_ONCE ? `Added ${plural(n)}, the most at one time` : `Added ${plural(n)} to the queue`;
+const replacedText = (n) => n === 0 ? 'There were no songs to play'
+    : n === MOST_AT_ONCE ? `Playing the first ${plural(n)}, the most at one time` : null;
+const addFrom = (action, { replace = false } = {}) => told(action,
+    replace ? 'Could not load the songs. Your queue has not changed.' : 'Could not add to the queue',
+    replace ? replacedText : addedText);
+const titleOf = (songs) => {
+    const list = [].concat(songs);
+    return list.length === 1 && list[0].title ? `“${list[0].title}”` : plural(list.length);
+};
+
 export const player = {
     get state() {
         return playerStore.state;
@@ -6572,13 +6494,17 @@ export const player = {
     skip: () => audioController.skip(),
     setVolume: (v) => audioController.setVolume(v),
     toggleMute: () => audioController.toggleMute(),
-    addToQueue: (songs, playNow) => audioController.addToQueue(songs, playNow),
-    addByPath: (path) => audioController.addByPath(path),
-    addByFilter: (filters) => audioController.addByFilter(filters),
-    addByPlaylist: (id, shuffle) => audioController.addByPlaylist(id, shuffle),
-    clearQueue: () => audioController.clearQueue(),
+    addToQueue: (songs, playNow) => told(() => audioController.addToQueue(songs, playNow),
+        playNow ? 'Could not play that' : 'Could not add to the queue',
+        () => playNow ? null : `Added ${titleOf(songs)} to the queue`),
+    playNext: (songs) => told(() => audioController.addToQueue(songs, false, { next: true }),
+        'Could not add to the queue', () => `${titleOf(songs)} will play next`),
+    addByPath: (path, options) => addFrom(() => audioController.addByPath(path, options), options),
+    addByFilter: (filters, options) => addFrom(() => audioController.addByFilter(filters, options), options),
+    addByPlaylist: (id, shuffle, options) => addFrom(() => audioController.addByPlaylist(id, shuffle, options), options),
+    clearQueue: () => told(() => audioController.clearQueue(), 'Could not clear the queue'),
     playAtIndex: (i) => audioController.playAtIndex(i),
-    removeFromQueue: (i) => audioController.removeFromQueue(i),
+    removeFromQueue: (i) => told(() => audioController.removeFromQueue(i), 'Could not remove that from the queue'),
     removeFromQueueBatch: (indices) => audioController.removeFromQueueBatch(indices),
     reorderQueue: (from, to) => audioController.reorderQueue(from, to),
     reorderQueueBatch: (indices, to) => audioController.reorderQueueBatch(indices, to),
@@ -6591,7 +6517,7 @@ export const player = {
     // SCA methods
     startScaFromQueue: () => audioController.startScaFromQueue(),
     startScaFromPlaylist: (id) => audioController.startScaFromPlaylist(id),
-    startRadio: (seed, filter) => audioController.startRadio(seed, filter),
+    startRadio: (seed, filter) => told(() => audioController.startRadio(seed, filter), 'Could not start the radio'),
     stopSca: () => audioController.stopSca(),
     stopRadio: () => audioController.stopSca(),  // Alias for stopSca
 

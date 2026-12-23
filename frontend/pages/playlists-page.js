@@ -16,6 +16,7 @@ import { profile } from '#profile';
 import offlineStore, { shouldShowOfflineWarnings, setDownloadProgress, computeOfflineFilterSets, shouldUseOffline } from '../offline/offline-store.js';
 import { downloadSong, canCacheOffline } from '../offline/offline-audio.js';
 import { player } from '../stores/player-store.js';
+import { notify } from '../stores/notify.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum } from '../components/song-context-menu.js';
 import '../components/scroll-to-top.js';
 import '../components/playlist-download-btn.js';
@@ -73,13 +74,13 @@ export class PlaylistsPage extends Component {
             onLongPress: (index, e) => {
                 const song = this.state.playlistSongs[index];
                 const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
-                if (song && t) showSongContextMenu(song, t.clientX, t.clientY);
+                if (song && t) this.openRowMenu(song, index, t.clientX, t.clientY);
             },
             onContextMenu: (index, e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 const song = this.state.playlistSongs[index];
-                if (song) showSongContextMenu(song, e.clientX, e.clientY);
+                if (song) this.openRowMenu(song, index, e.clientX, e.clientY);
             },
             onReorder: (fromIndices, gap) => {
                 if (fromIndices.length > 1) {
@@ -994,14 +995,12 @@ export class PlaylistsPage extends Component {
 
     async handlePlayAll() {
         if (!this.state.currentPlaylist) return;
-        await player.clearQueue();
-        await player.addByPlaylist(this.state.currentPlaylist.id, false);
+        await player.addByPlaylist(this.state.currentPlaylist.id, false, { replace: true });
     }
 
     async handleShuffleAll() {
         if (!this.state.currentPlaylist) return;
-        await player.clearQueue();
-        await player.addByPlaylist(this.state.currentPlaylist.id, true);
+        await player.addByPlaylist(this.state.currentPlaylist.id, true, { replace: true });
     }
 
     async handleStartRadio() {
@@ -1009,9 +1008,22 @@ export class PlaylistsPage extends Component {
         await player.startScaFromPlaylist(this.state.currentPlaylist.id);
     }
 
-    async handleRemoveSong(song, index, e) {
+    openRowMenu(song, index, x, y) {
+        const own = this.state.view !== 'shared';
+        showSongContextMenu(song, x, y, {
+            remove: own ? { label: 'Remove from Playlist', action: () => this.handleRemoveSong(song, index) } : null
+        });
+    }
+
+    handleRowMenu(song, index, e) {
         e.stopPropagation();
-        if (!this.state.currentPlaylist) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        this.openRowMenu(song, index, r.right, r.bottom);
+    }
+
+    async handleRemoveSong(song, index) {
+        // The list may have changed while the menu was open
+        if (!this.state.currentPlaylist || this.state.playlistSongs[index]?.uuid !== song.uuid) return;
         try {
             // Duplicate-safe: address the exact row by its index so only the
             // clicked copy is removed, even when the same song repeats.
@@ -1020,6 +1032,7 @@ export class PlaylistsPage extends Component {
             this.state.totalCount = this.state.playlistSongs.length;
         } catch (e) {
             console.error('Failed to remove song:', e);
+            notify('Could not remove that from the playlist', 'error');
         }
     }
 
@@ -1234,10 +1247,10 @@ export class PlaylistsPage extends Component {
                     <span class="song-duration">${this.formatDuration(song.duration_seconds)}</span>
                     ${when(view !== 'shared', html`
                         <div class="song-item-actions">
-                            <button class="remove-btn"
-                                    on-click="${(e) => this.handleRemoveSong(song, index, e)}"
-                                    title="Remove">
-                                <i class="mi mi-x"></i>
+                            <button class="row-menu"
+                                    on-click="${(e) => this.handleRowMenu(song, index, e)}"
+                                    title="More" aria-label="More actions">
+                                <i class="mi mi-more"></i>
                             </button>
                         </div>
                     `)}
@@ -2356,7 +2369,7 @@ export class PlaylistsPage extends Component {
             color: var(--text-muted);
         }
 
-        .remove-btn {
+        .row-menu {
             display: flex;
             align-items: center;
             justify-content: center;
@@ -2373,12 +2386,13 @@ export class PlaylistsPage extends Component {
             transition: opacity 0.15s, background 0.15s, color 0.15s;
         }
 
-        .song-item:hover .remove-btn {
+        .song-item:hover .row-menu {
             opacity: 1;
         }
 
-        .remove-btn:hover {
-            color: var(--danger-500, #dc3545);
+        .row-menu:hover {
+            color: var(--text-primary);
+            background: var(--surface-200);
         }
 
         /* Drag handle */
@@ -2787,7 +2801,7 @@ export class PlaylistsPage extends Component {
 
         /* Mobile */
         @media (max-width: 767px) {
-            .remove-btn {
+            .row-menu {
                 width: 40px;
                 height: 44px;
                 opacity: 1;

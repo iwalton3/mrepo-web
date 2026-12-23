@@ -73,13 +73,13 @@ export class NowPlayingPage extends Component {
             onLongPress: (index, e) => {
                 const song = this.stores.player.queue[index];
                 const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
-                if (song && t) showSongContextMenu(song, t.clientX, t.clientY);
+                if (song && t) this.openRowMenu(index, t.clientX, t.clientY);
             },
             onContextMenu: (index, e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 const song = this.stores.player.queue[index];
-                if (song) showSongContextMenu(song, e.clientX, e.clientY);
+                if (song) this.openRowMenu(index, e.clientX, e.clientY);
             },
             onReorder: (fromIndices, gap) => {
                 this._trackQueueInteraction();  // Prevent jump-to-current after reorder
@@ -465,9 +465,21 @@ export class NowPlayingPage extends Component {
         return !this.stores.offline.offlineSongUuids.has(uuid);
     }
 
-    handleRemoveFromQueue(index, e) {
+    openRowMenu(index, x, y) {
+        const song = this.stores.player.queue[index];
+        showSongContextMenu(song, x, y, {
+            remove: {
+                label: 'Remove from Queue',
+                // The queue may have moved on while the menu was open
+                action: () => { if (this.stores.player.queue[index]?.uuid === song.uuid) player.removeFromQueue(index); }
+            }
+        });
+    }
+
+    handleRowMenu(index, e) {
         e.stopPropagation();
-        player.removeFromQueue(index);
+        const r = e.currentTarget.getBoundingClientRect();
+        this.openRowMenu(index, r.right, r.bottom);
     }
 
     formatTime(seconds) {
@@ -726,7 +738,7 @@ export class NowPlayingPage extends Component {
 
             this.state.showExtendDialog = false;
             const toast = document.querySelector('cl-toast');
-            if (toast) {
+            if (toast && !this.stores.player.tempQueueMode) {  // addToQueue has said so there
                 toast.show({
                     severity: 'success',
                     summary: 'Queue Extended',
@@ -1396,7 +1408,7 @@ export class NowPlayingPage extends Component {
                                     <span class="queue-album">${item.album || ''}</span>
                                     <span class="queue-duration">${item.duration_seconds ? this.formatTime(item.duration_seconds) : ''}</span>
                                     <div class="queue-item-actions">
-                                        <button class="queue-remove" on-click="${(e) => this.handleRemoveFromQueue(index, e)}" title="Remove" aria-label="Remove from queue"><i class="mi mi-x"></i></button>
+                                        <button class="row-menu" on-click="${(e) => this.handleRowMenu(index, e)}" title="More" aria-label="More actions"><i class="mi mi-more"></i></button>
                                     </div>
                                 </div>
                             `}, ({ item, index }) => {
@@ -2038,7 +2050,7 @@ export class NowPlayingPage extends Component {
             opacity: 1;
         }
 
-        .queue-remove {
+        .row-menu {
             background: none;
             border: none;
             cursor: pointer;
@@ -2050,12 +2062,12 @@ export class NowPlayingPage extends Component {
             border-radius: 4px;
         }
 
-        .queue-item:hover .queue-remove {
+        .queue-item:hover .row-menu {
             opacity: 1;
         }
 
-        .queue-remove:hover {
-            color: var(--danger-500, #dc3545);
+        .row-menu:hover {
+            color: var(--text-primary);
             background: var(--surface-200, #2d2d2d);
         }
 
@@ -2740,11 +2752,11 @@ export class NowPlayingPage extends Component {
             }
 
             .queue-item-actions,
-            .queue-item .queue-remove {
+            .queue-item .row-menu {
                 opacity: 1;
             }
 
-            .queue-item .queue-remove {
+            .queue-item .row-menu {
                 width: 40px;
                 height: 44px;
             }

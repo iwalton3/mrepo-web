@@ -93,6 +93,7 @@ export class SongContextMenu extends Component {
             isFolder: false,
             folderPath: null,
             folderFilters: null,
+            remove: null,  // { label, action }: taking the song out of the list it was opened on
             isAddingToQueue: false,
             // AI features
             aiAvailable: false,
@@ -153,6 +154,7 @@ export class SongContextMenu extends Component {
         this.state.isFolder = options.isFolder || false;
         this.state.folderPath = options.path || null;
         this.state.folderFilters = options.filters || null;
+        this.state.remove = options.remove || null;
 
         // Set initial position
         this.state.x = x;
@@ -215,10 +217,13 @@ export class SongContextMenu extends Component {
 
     handlePlayNext() {
         if (this.state.song) {
-            // Add to queue at current position + 1
-            player.addToQueue(this.state.song, false);
-            // TODO: Implement "play next" positioning in player-store
+            player.playNext(this.state.song);
         }
+        this.hide();
+    }
+
+    handleRemove() {
+        this.state.remove?.action();
         this.hide();
     }
 
@@ -346,12 +351,10 @@ export class SongContextMenu extends Component {
     async handleFolderPlayNow() {
         this.state.isAddingToQueue = true;
         try {
-            // Clear queue first for "Play All" behavior
-            await player.clearQueue();
             if (this.state.folderPath) {
-                await player.addByPath(this.state.folderPath);
+                await player.addByPath(this.state.folderPath, { replace: true });
             } else if (this.state.folderFilters) {
-                await player.addByFilter(this.state.folderFilters);
+                await player.addByFilter(this.state.folderFilters, { replace: true });
             }
         } catch (e) {
             console.error('Failed to play folder:', e);
@@ -581,10 +584,22 @@ export class SongContextMenu extends Component {
                         <span class="label">Play Now</span>
                     </button>
 
+                    <button class="menu-item" on-click="handlePlayNext">
+                        <i class="mi mi-next icon"></i>
+                        <span class="label">Play Next</span>
+                    </button>
+
                     <button class="menu-item" on-click="handleAddToQueue">
                         <i class="mi mi-plus icon"></i>
                         <span class="label">Add to Queue</span>
                     </button>
+
+                    ${when(this.state.remove, () => html`
+                        <button class="menu-item" on-click="handleRemove">
+                            <i class="mi mi-x icon"></i>
+                            <span class="label">${this.state.remove.label}</span>
+                        </button>
+                    `)}
 
                     ${when(this.isSongFavorite(),
                         html`<button class="menu-item" on-click="handleToggleFavorite">

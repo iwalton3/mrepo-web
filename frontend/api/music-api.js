@@ -179,9 +179,10 @@ export const browse = {
      * @param {number} [options.limit] - Results per page (default: 100)
      * @param {number} [options.minSongs] - Minimum song count filter
      * @param {string} [options.sort] - 'name' (default) or 'song_count'
+     * @param {string} [options.filter] - Part of the name; also on albums, albumSongs (title) and path
      */
-    async artists({ category, genre, cursor, limit = 100, minSongs, sort } = {}) {
-        return apiCall('browse_artists', { category, genre, cursor, limit, min_songs: minSongs, sort });
+    async artists({ category, genre, cursor, limit = 100, minSongs, sort, filter } = {}) {
+        return apiCall('browse_artists', { category, genre, cursor, limit, min_songs: minSongs, sort, filter });
     },
 
     /**
@@ -194,8 +195,8 @@ export const browse = {
      * @param {number} [options.limit] - Results per page (default: 100)
      * @param {string} [options.sort] - 'name' (default) or 'song_count'
      */
-    async albums({ artist, category, genre, cursor, limit = 100, sort } = {}) {
-        return apiCall('browse_albums', { artist, category, genre, cursor, limit, sort });
+    async albums({ artist, category, genre, cursor, limit = 100, sort, filter } = {}) {
+        return apiCall('browse_albums', { artist, category, genre, cursor, limit, sort, filter });
     },
 
     /**
@@ -209,8 +210,8 @@ export const browse = {
      * @param {string} [options.cursor] - Pagination cursor
      * @param {number} [options.limit] - Results per page (default: 100)
      */
-    async albumSongs(album, { artist, category, genre, cursor, limit = 100 } = {}) {
-        return apiCall('browse_album_songs', { album, artist, category, genre, cursor, limit });
+    async albumSongs(album, { artist, category, genre, cursor, limit = 100, filter } = {}) {
+        return apiCall('browse_album_songs', { album, artist, category, genre, cursor, limit, filter });
     },
 
     /**
@@ -221,8 +222,8 @@ export const browse = {
      * @param {number} [options.limit] - Results per page (default: 100)
      * @param {string} [options.sort] - 'name' (default) or 'song_count'
      */
-    async path(path = '/', { cursor, limit = 100, sort } = {}) {
-        return apiCall('browse_path', { path, cursor, limit, sort });
+    async path(path = '/', { cursor, limit = 100, sort, filter } = {}) {
+        return apiCall('browse_path', { path, cursor, limit, sort, filter });
     },
 
     /**

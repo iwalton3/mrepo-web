@@ -10,7 +10,7 @@
  */
 
 import { defineComponent, html, when, each, memoEach, untracked, Component } from 'vdx/framework.js';
-import { notify } from 'vdx/utils.js';
+import { notify } from '../stores/notify.js';
 import { createWindowing } from 'vdx/windowing.js';
 import { history as historyApi, playlists as playlistsApi, auth, shouldUseOffline } from '../offline/offline-api.js';
 import { player } from '../stores/player-store.js';
@@ -291,7 +291,6 @@ export class HistoryPage extends Component {
             const toAdd = songs.length > 0 ? songs : result.uuids.map(uuid => ({ uuid }));
 
             await player.addToQueue(toAdd.slice(0, limit === 'all' ? 5000 : limit), false);
-            notify(`Added ${Math.min(toAdd.length, limit === 'all' ? 5000 : limit)} songs to queue`);
         } catch (e) {
             console.error('Failed to add to queue:', e);
             notify('Failed to add to queue', 'error');

@@ -11,6 +11,7 @@ import { initializeOfflineStore } from './offline/offline-store.js';
 import { profile } from '#profile';
 import './components/music-shell.js';
 import 'vdxui/overlay/toast.js';
+import { rememberScroll } from './scroll-memory.js';
 
 // Import pages (lazy loaded). Deployment-specific pages (login, admin) are NOT
 // referenced here - their lazy imports live in profile.auth.extraRoutes so the
@@ -76,6 +77,7 @@ export class MusicApp extends Component {
         // gated behind auth.checkUser() (a network call with no timeout) - a hung
         // connection would otherwise leave the outlet permanently blank.
         this._setupRouting();
+        this._forgetScroll = rememberScroll(this.querySelector('.router-wrapper'));
 
         // Set initial active item based on hash
         this._updateRoute();
@@ -246,6 +248,7 @@ export class MusicApp extends Component {
 
     unmounted() {
         window.removeEventListener('hashchange', this._updateRoute);
+        this._forgetScroll?.();
     }
 
     async handleLogout() {

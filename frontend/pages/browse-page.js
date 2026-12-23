@@ -15,6 +15,7 @@ import { createWindowing } from 'vdx/windowing.js';
 import { browse, playlists, songs as songsApi } from '../offline/offline-api.js';
 import { quoteFilterValue as q } from '../api/music-api.js';
 import { player } from '../stores/player-store.js';
+import { notify } from '../stores/notify.js';
 import { profile } from '#profile';
 import '../components/vfs-folder-manager.js';
 import offlineStore, { setDownloadProgress, computeOfflineFilterSets, formatBytes } from '../offline/offline-store.js';
@@ -25,6 +26,8 @@ import 'vdxui/data/virtual-list.js';
 import 'vdxui/button/button.js';
 import 'vdxui/overlay/dialog.js';
 import 'vdxui/misc/spinner.js';
+
+const PAGE = 200;  // rows fetched at a time
 
 export class BrowsePage extends Component {
     static props = {
@@ -39,12 +42,9 @@ export class BrowsePage extends Component {
 
         // Windowing controller owns the visible-range state and the scroll/
         // resize plumbing (rAF-throttled window scroll, directional overscan,
-        // bottom-locking, frame-atomic range commits). Created in data() so its
-        // state exists for the first render; count()/loadedCount() read reactive
-        // state so the window recomputes as items/totalCount change. onRange
-        // drives the "approaching the end" loadMore trigger for the windowed
-        // (hierarchy) views. The windowed template branch is conditional, so on
-        // filtered/offline/small lists the controller simply goes unused.
+        // bottom-locking, frame-atomic range commits). count() reads reactive
+        // state so the window recomputes with the list. onRange fetches the
+        // rows that come into view.
         this._win = createWindowing(this, {
             itemHeight: 52,
             buffer: 40,
@@ -52,8 +52,7 @@ export class BrowsePage extends Component {
             scrollContainer: 'window',
             measureElement: () => this.refs.itemsContainer,
             count: () => this.state.totalCount || this.state.items.length,
-            loadedCount: () => this.state.items.length,
-            onRange: () => this._maybeLoadMore()
+            onRange: () => this._loadVisible()
         });
 
         this.state = {
@@ -68,9 +67,8 @@ export class BrowsePage extends Component {
 
             // Data - items marked untracked for virtual scroll performance
             items: untracked([]),
-            cursor: null,
-            hasMore: true,
             isLoading: false,
+            loadFailed: false,
             totalCount: 0,
 
             // Breadcrumb
@@ -81,6 +79,7 @@ export class BrowsePage extends Component {
 
             // Quick filter
             filterText: '',
+            filteredByServer: false,  // items are the matches already
             filterLoading: false,
             sortBy: 'name',  // 'name' or 'count'
 
@@ -111,17 +110,12 @@ export class BrowsePage extends Component {
         // Single reconciliation entry point — reads BOTH params and query and
         // computes/applies the target view (see _reconcileRoute).
         this._reconcileRoute();
-        this._setupInfiniteScroll();
     }
 
     unmounted() {
-        if (this._intersectionObserver) {
-            this._intersectionObserver.disconnect();
-        }
+        this._load = null;
+        clearTimeout(this._filterTimer);
         this._win.destroy();
-        if (this._reloadTimeout) {
-            clearTimeout(this._reloadTimeout);
-        }
     }
 
     propsChanged(prop) {
@@ -139,8 +133,8 @@ export class BrowsePage extends Component {
 
     // ── Route reconciliation ─────────────────────────────────────────────
     // A single source of truth that maps (params, query) → a target view
-    // and applies it exactly once. This closes A2/A3 (split handlers racing)
-    // and, together with _routeEpoch, A7 (cross-mode stale applies).
+    // and applies it exactly once. This closes A2/A3 (split handlers racing);
+    // loadList() closes A7 (cross-mode stale applies).
 
     // Compute the target view descriptor from the current route props.
     // NOTE (A6): the router already URL-decodes params once (matchRoute →
@@ -204,66 +198,46 @@ export class BrowsePage extends Component {
     _reconcileRoute() {
         const target = this._computeTargetFromProps();
         if (this._serializeTarget(target) === this._appliedRoute) return;
-        this._applyTarget(target);
+        this._applyTarget(target, history.state?.browse);
     }
 
-    // Apply a target: set state, reset list state, bump the route epoch (so
-    // in-flight loads from the previous target are discarded), record the
-    // applied-route snapshot, and kick off the correct loader. Callers that
-    // originate a navigation (tabs, drills) call this AND update the URL;
-    // the resulting propsChanged then reconciles to a no-op.
-    _applyTarget(target) {
+    // Apply a target: set state, record the applied-route snapshot, and load
+    // its list (which drops whatever was still loading for the last one).
+    // Callers that originate a navigation (tabs, drills) call this AND update
+    // the URL; the resulting propsChanged then reconciles to a no-op.
+    // `kept` is what the view was left with, when Back or Forward returns to it.
+    _applyTarget(target, kept) {
         this._appliedRoute = this._serializeTarget(target);
-        this._routeEpoch = (this._routeEpoch || 0) + 1;
 
-        // Set the target view's mode state BEFORE resetting list state:
-        // resetting hasMore and refreshing the window below can fire the
-        // windowing onRange -> loadMore path synchronously, and that path
-        // must dispatch on the NEW viewMode/level - with the old one it
-        // reads an undefined loader result and throws.
-        let loader;
         if (target.mode === 'filepath') {
             this.state.viewMode = 'filepath';
             this.state.currentPath = target.path;
-            loader = () => this.loadFilePath();
-        } else if (target.mode === 'genres') {
-            this.state.viewMode = 'genres';
-            this.state.level = 'genre';
-            this.state.currentCategory = null;
-            this.state.currentGenre = null;
-            this.state.currentArtist = null;
-            this.state.currentAlbum = null;
-            loader = () => this.loadAllGenres();
-        } else if (target.mode === 'artists') {
-            this.state.viewMode = 'artists';
-            this.state.level = 'artists';
-            this.state.currentCategory = null;
-            this.state.currentGenre = null;
-            this.state.currentArtist = null;
-            this.state.currentAlbum = null;
-            loader = () => this.loadArtists();
         } else {
-            // Hierarchy
-            this.state.viewMode = 'hierarchy';
-            this.state.currentCategory = target.category;
-            this.state.currentGenre = target.genre;
-            this.state.currentArtist = target.artist;
-            this.state.currentAlbum = target.album;
-            this.state.level = this._deriveHierarchyLevel(target);
-            loader = () => this.loadItems();
+            this.state.viewMode = target.mode;
+            this.state.currentCategory = target.category ?? null;
+            this.state.currentGenre = target.genre ?? null;
+            this.state.currentArtist = target.artist ?? null;
+            this.state.currentAlbum = target.album ?? null;
+            this.state.level = target.mode === 'genres' ? 'genre'
+                : target.mode === 'artists' ? 'artists' : this._deriveHierarchyLevel(target);
         }
 
-        // Reset shared list state for the fresh view.
-        this.state.filterText = '';
+        this.state.filterText = kept?.filter || '';
+        if (kept?.sort) this.state.sortBy = kept.sort;
+        this.state.filteredByServer = false;
+        this.state.filterLoading = false;
+        clearTimeout(this._filterTimer);
         this.state.items = [];
-        this.state.cursor = null;
-        this.state.hasMore = true;
         this.state.totalCount = 0;  // reset so a stale count doesn't suppress the empty state
-        // Recompute the window against the freshly-cleared list (the loader
-        // called below refreshes again once new items land).
         this._win.refresh();
 
-        loader();
+        this.loadList();
+    }
+
+    /** Filter and sort go with the history entry, so Back finds the list as it was left. */
+    _keepView() {
+        const { filterText: filter, sortBy: sort } = this.state;
+        history.replaceState({ ...history.state, browse: { filter, sort } }, '');
     }
 
     // Convert [All X] special values to null for API calls
@@ -292,400 +266,126 @@ export class BrowsePage extends Component {
         };
     }
 
-    async loadItems() {
-        // Capture current hierarchy state - if it changes during async load, discard results
-        const { level, currentCategory, currentGenre, currentArtist, currentAlbum, cursor, sortBy } = this.state;
-        const loadKey = `${level}|${currentCategory}|${currentGenre}|${currentArtist}|${currentAlbum}`;
+    /**
+     * Load the current view's list. A long one is fetched a page at a time, wherever the view is
+     * (_loadVisible): libraries have lists of hundreds of thousands. Its rows are null until then,
+     * and totalCount gives it its full height from the start.
+     */
+    async loadList() {
+        const { viewMode, level, sortBy, currentPath, currentCategory: category, currentAlbum } = this.state;
+        const view = viewMode === 'hierarchy' ? level : viewMode;
+        const sort = sortBy === 'count' ? 'song_count' : 'name';
+        // [Unknown Artist], [All Albums] and [Unknown Album] are understood by the API
+        const genre = this._apiValue(this.state.currentGenre, '[All Genres]');
+        const artist = this._apiValue(this.state.currentArtist, '[All Artists]');
+        const whole = {
+            category: () => browse.categories({ sort }),
+            genre: () => browse.genres({ category, sort }),
+            genres: () => browse.genres({ sort })
+        }[view];
+        const paged = {
+            artists: (page) => browse.artists({ ...page, sort }),
+            artist: (page) => browse.artists({ ...page, category, genre, sort }),
+            album: (page) => browse.albums({ ...page, artist, category, genre, sort }),
+            songs: (page) => browse.albumSongs(currentAlbum, { ...page, artist, category, genre }),
+            filepath: (page) => browse.path(currentPath, { ...page, sort })
+        }[view];
 
-        // Track which request is latest (allow concurrent requests, discard stale ones)
-        this._hierarchyRequestId = (this._hierarchyRequestId || 0) + 1;
-        const thisRequestId = this._hierarchyRequestId;
-        // Capture the route epoch too: a view-mode switch (e.g. to genres/
-        // filepath) calls a DIFFERENT loader, so _hierarchyRequestId alone
-        // wouldn't invalidate an in-flight loadItems. Re-check epoch after
-        // the await so a stale hierarchy response can't land in another view
-        // (A7).
-        const epoch = this._routeEpoch;
+        // The server filters what it pages; offline, and for whole lists, the page does
+        const text = this.state.filterText.trim();
+        const filter = paged && text && !this.isOfflineMode() ? text : undefined;
+
+        // This object is the load: once this._load is another, answers for this one are dropped
+        const load = this._load = { filter, long: false, special: 0, asked: new Set([0]), running: 0 };
+        load.fetch = (page) => paged ? paged({ cursor: page ? String(page * PAGE) : null, limit: PAGE, filter }) : whole();
 
         this.state.isLoading = true;
-
+        this.state.loadFailed = false;
         try {
-            let result;
-            const sort = sortBy === 'count' ? 'song_count' : 'name';
+            const result = await load.fetch(0);
+            if (this._load !== load) return;
 
-            // Convert special [All X] values to null for API calls
-            const apiGenre = this._apiValue(currentGenre, '[All Genres]');
-            const apiArtist = this._apiValue(currentArtist, '[All Artists]');
-            // Note: [Unknown Artist], [All Albums], [Unknown Album] are handled by the API directly
+            const total = result.totalCount ?? result.items.length;
+            load.long = total > result.items.length;
+            // [All Artists] and the like come on top of the first page's limit
+            load.special = load.long ? result.items.length - PAGE : 0;
+            const items = load.long ? new Array(total).fill(null) : result.items;
+            if (load.long) result.items.forEach((item, i) => { items[i] = item; });
 
-            switch (level) {
-                case 'category':
-                    result = await browse.categories({ sort });
-                    break;
-
-                case 'genre':
-                    result = await browse.genres({ category: currentCategory, sort });
-                    break;
-
-                case 'artist':
-                    result = await browse.artists({
-                        category: currentCategory,
-                        genre: apiGenre,
-                        cursor,
-                        limit: 1000,
-                        sort
-                    });
-                    break;
-
-                case 'album':
-                    result = await browse.albums({
-                        artist: apiArtist,
-                        category: currentCategory,
-                        genre: apiGenre,
-                        cursor,
-                        limit: 1000,
-                        sort
-                    });
-                    break;
-
-                case 'songs':
-                    result = await browse.albumSongs(currentAlbum, {
-                        artist: apiArtist,
-                        category: currentCategory,
-                        genre: apiGenre,
-                        cursor,
-                        limit: 1000
-                    });
-                    break;
-            }
-
-            // Discard if hierarchy changed, the view mode changed, or a
-            // newer request started
-            const currentKey = `${this.state.level}|${this.state.currentCategory}|${this.state.currentGenre}|${this.state.currentArtist}|${this.state.currentAlbum}`;
-            if (currentKey !== loadKey || this._hierarchyRequestId !== thisRequestId || this._routeEpoch !== epoch) {
-                return;
-            }
-
-            // Apply results
-            this.state.items = cursor ? [...this.state.items, ...result.items] : result.items;
-            if (result.nextCursor !== undefined) this.state.cursor = result.nextCursor;
-            this.state.hasMore = result.hasMore || false;
-            if (result.totalCount !== undefined) this.state.totalCount = result.totalCount;
-
+            this.state.items = items;
+            this.state.totalCount = total;
+            this.state.filteredByServer = !!filter;
             this._updateBreadcrumbs();
-            // Re-setup infinite scroll after items load
-            this._setupInfiniteScroll();
-            // Recompute the window for the new items, then re-check the
-            // loadMore threshold on the NEXT frame (after the finally clears
-            // isLoading). This is the self-perpetuating pagination chain for
-            // windowed hierarchy views: onRange only fires when the range
-            // changes, so a successful cursor append that doesn't move the
-            // window still needs an explicit re-check to keep loading toward
-            // the frontier. Deferring past isLoading also prevents a failed
-            // load (which never reaches here) from hammering the backend.
             this._win.refresh();
-            requestAnimationFrame(() => this._maybeLoadMore());
+            requestAnimationFrame(() => this._loadVisible());
         } catch (e) {
-            if (this._hierarchyRequestId === thisRequestId && this._routeEpoch === epoch) {
-                console.error('Failed to load items:', e);
-            }
+            if (this._load !== load) return;
+            console.error('Failed to load the list:', e);
+            this.state.loadFailed = true;
+            this.state.items = [];
+            this.state.totalCount = 0;
         } finally {
-            if (this._hierarchyRequestId === thisRequestId && this._routeEpoch === epoch) {
+            if (this._load === load) {
                 this.state.isLoading = false;
-            }
-        }
-    }
-
-    async loadAllGenres() {
-        // Supersede any in-flight genres load rather than no-opping when
-        // isLoading is true — a tab click during another mode's in-flight
-        // load previously left stale items on screen.
-        this._genresRequestId = (this._genresRequestId || 0) + 1;
-        const thisRequestId = this._genresRequestId;
-        const epoch = this._routeEpoch;
-        this.state.isLoading = true;
-
-        try {
-            // Load all genres (no minSongs filter - there are fewer genres)
-            const result = await browse.genres({
-                minSongs: 0,
-                sort: this.state.sortBy === 'count' ? 'song_count' : 'name'
-            });
-
-            // Discard if a newer genres load started or the view changed
-            if (this._genresRequestId !== thisRequestId || this._routeEpoch !== epoch) {
-                return;
-            }
-
-            this.state.items = result.items;
-            this.state.totalCount = result.totalCount;
-            this.state.hasMore = false;  // All genres loaded at once
-            this.state.filterLoading = false;
-            this.state.breadcrumbs = [{ label: 'All Genres', level: 'genre' }];
-            this._win.refresh();
-        } catch (e) {
-            if (this._genresRequestId === thisRequestId && this._routeEpoch === epoch) {
-                console.error('Failed to load genres:', e);
-            }
-        } finally {
-            if (this._genresRequestId === thisRequestId && this._routeEpoch === epoch) {
-                this.state.isLoading = false;
-            }
-        }
-    }
-
-    async loadArtists() {
-        this._artistsRequestId = (this._artistsRequestId || 0) + 1;
-        const thisRequestId = this._artistsRequestId;
-        const epoch = this._routeEpoch;
-
-        this.state.isLoading = true;
-
-        try {
-            // Load artists with 100+ songs (popular artists only)
-            const minSongs = 100;
-            const sort = this.state.sortBy === 'count' ? 'song_count' : 'name';
-            const result = await browse.artists({
-                cursor: null,
-                limit: 200,
-                minSongs,
-                sort
-            });
-
-            if (this._artistsRequestId !== thisRequestId || this._routeEpoch !== epoch) return;
-
-            const totalCount = result.totalCount || result.items.length;
-
-            // Create sparse array for windowed rendering
-            const items = new Array(totalCount).fill(null);
-            result.items.forEach((item, i) => {
-                items[i] = item;
-            });
-
-            this.state.items = items;
-            this.state.totalCount = totalCount;
-            this.state.cursor = result.nextCursor;
-            this.state.hasMore = result.hasMore;
-            this.state.breadcrumbs = [{ label: 'Artists', level: 'artists' }];
-
-            // Recompute the window for the freshly-loaded sparse array
-            this._win.refresh();
-
-            // Start background loading of all remaining artists
-            if (result.hasMore) {
-                this._loadArtistsInBackground(result.nextCursor, result.items.length, minSongs, sort, thisRequestId);
-            }
-        } catch (e) {
-            if (this._artistsRequestId === thisRequestId && this._routeEpoch === epoch) {
-                console.error('Failed to load artists:', e);
-            }
-        } finally {
-            if (this._artistsRequestId === thisRequestId && this._routeEpoch === epoch) {
-                this.state.isLoading = false;
-            }
-        }
-    }
-
-    async loadFilePath(append = false) {
-        // Capture path at start - if it changes during async load, discard results
-        const loadingPath = this.state.currentPath;
-
-        // Don't block on isLoading - allow new requests to proceed
-        // Just increment a counter to track which request is latest
-        this._loadRequestId = (this._loadRequestId || 0) + 1;
-        const thisRequestId = this._loadRequestId;
-        // Capture the route epoch: switching to a non-filepath view calls a
-        // different loader, so _loadRequestId alone wouldn't discard this
-        // in-flight response (A7).
-        const epoch = this._routeEpoch;
-
-        this.state.isLoading = true;
-
-        try {
-            const sort = this.state.sortBy === 'count' ? 'song_count' : 'name';
-            const result = await browse.path(loadingPath, { limit: 200, sort });
-
-            // Discard if path changed, the view mode changed, or a newer request started
-            if (this.state.currentPath !== loadingPath || this._loadRequestId !== thisRequestId || this._routeEpoch !== epoch) {
-                return;
-            }
-
-            const totalCount = result.totalCount || result.items.length;
-
-            // Create sparse array
-            const items = new Array(totalCount).fill(null);
-            result.items.forEach((item, i) => {
-                items[i] = item;
-            });
-
-            this.state.items = items;
-            this.state.totalCount = totalCount;
-            this.state.cursor = result.nextCursor;
-            this.state.hasMore = result.hasMore;
-            this._updateFilePathBreadcrumbs();
-
-            // Recompute the window for the freshly-loaded sparse array
-            this._win.refresh();
-
-            // Start background loading
-            if (result.hasMore) {
-                this._loadRemainingInBackground(result.nextCursor, result.items.length, sort);
-            }
-        } catch (e) {
-            // Only log if this is still the current request
-            if (this._loadRequestId === thisRequestId && this._routeEpoch === epoch) {
-                console.error('Failed to load path:', e);
-            }
-        } finally {
-            // Only clear loading if this is still the current request
-            if (this._loadRequestId === thisRequestId && this._routeEpoch === epoch) {
-                this.state.isLoading = false;
-            }
-        }
-    }
-
-    async loadMore() {
-        if (!this.state.hasMore || this.state.isLoading) return;
-
-        // Only hierarchy mode paginates through loadMore/loadItems.
-        // filepath and artists background-load their remainder themselves,
-        // and genres loads in one shot - dispatching loadItems() for those
-        // modes hits a level its switch doesn't handle (undefined result).
-        if (this.state.viewMode !== 'hierarchy') {
-            return;
-        }
-
-        await this.loadItems();
-    }
-
-    _setupInfiniteScroll() {
-        // Legacy - kept for hierarchy mode which doesn't use windowed rendering
-        this.nextRender().then(() => {
-                const sentinel = this.refs.sentinel;
-                if (!sentinel) return;
-
-                if (this._intersectionObserver) {
-                    this._intersectionObserver.disconnect();
-                }
-
-                const margin = Math.round(window.innerHeight / 3);
-                this._intersectionObserver = new IntersectionObserver(
-                    (entries) => {
-                        if (entries[0].isIntersecting && this.state.hasMore && !this.state.isLoading) {
-                            this.loadMore();
-                        }
-                    },
-                    { threshold: 0, rootMargin: `${margin}px` }
-                );
-
-                this._intersectionObserver.observe(sentinel);
-        });
-    }
-
-    // Load more when the rendered window approaches the end of the loaded
-    // items. Driven by the windowing controller's onRange (fires when the
-    // visible range moves) and by an explicit re-check after each successful
-    // hierarchy append (see loadItems). The hasMore/isLoading guards are the
-    // same ones the old inline _updateVisibleRange used; loadMore() itself
-    // no-ops for filepath (background-loaded) mode.
-    _maybeLoadMore() {
-        const loadedCount = this.state.items.length;
-        const loadThreshold = 50; // Load more when within 50 items of end
-        if (this.state.hasMore && !this.state.isLoading && this._win.visibleEnd >= loadedCount - loadThreshold) {
-            this.loadMore();
-        }
-    }
-
-    async _loadRemainingInBackground(cursor, offset, sort) {
-        // Capture path/request id at entry. If the user navigates while we're
-        // paginating, bail — otherwise the cursor (issued for the old path) is
-        // used against the new path and stale rows clobber the new sparse array.
-        const loadingPath = this.state.currentPath;
-        const thisRequestId = this._loadRequestId;
-        const epoch = this._routeEpoch;
-        this._backgroundLoadingActive = true;
-        let currentCursor = cursor;
-        let currentOffset = offset;
-
-        try {
-            while (currentCursor) {
-                if (this.state.currentPath !== loadingPath || this._loadRequestId !== thisRequestId || this._routeEpoch !== epoch) return;
-
-                let result;
-                try {
-                    result = await browse.path(loadingPath, {
-                        cursor: currentCursor,
-                        limit: 500,
-                        sort
-                    });
-                } catch (e) {
-                    console.error('Background loading failed:', e);
-                    return;
-                }
-
-                if (this.state.currentPath !== loadingPath || this._loadRequestId !== thisRequestId || this._routeEpoch !== epoch) return;
-
-                const items = [...this.state.items];
-                result.items.forEach((item, i) => {
-                    items[currentOffset + i] = item;
-                });
-                this.state.items = items;
-                this.state.hasMore = result.hasMore;
-
-                currentOffset += result.items.length;
-                currentCursor = result.nextCursor;
-            }
-        } finally {
-            if (this._loadRequestId === thisRequestId) {
-                this._backgroundLoadingActive = false;
-            }
-        }
-    }
-
-    async _loadArtistsInBackground(cursor, offset, minSongs, sort, requestId) {
-        const epoch = this._routeEpoch;
-        this._backgroundLoadingActive = true;
-        let currentCursor = cursor;
-        let currentOffset = offset;
-
-        try {
-            while (currentCursor) {
-                if (this._artistsRequestId !== requestId || this._routeEpoch !== epoch) return;
-
-                let result;
-                try {
-                    result = await browse.artists({
-                        cursor: currentCursor,
-                        limit: 500,
-                        minSongs,
-                        sort
-                    });
-                } catch (e) {
-                    console.error('Artists background loading failed:', e);
-                    return;
-                }
-
-                if (this._artistsRequestId !== requestId || this._routeEpoch !== epoch) return;
-
-                const items = [...this.state.items];
-                result.items.forEach((item, i) => {
-                    items[currentOffset + i] = item;
-                });
-                this.state.items = items;
-                this.state.hasMore = result.hasMore;
-
-                currentOffset += result.items.length;
-                currentCursor = result.nextCursor;
-            }
-        } finally {
-            if (this._artistsRequestId === requestId) {
-                this._backgroundLoadingActive = false;
                 this.state.filterLoading = false;
             }
         }
     }
 
+    /** Fetch the pages the view is showing. Two at a time, then look again: the view may have moved. */
+    _loadVisible() {
+        const load = this._load;
+        if (!load?.long || !this._isMounted) return;
+        const last = Math.min(this._win.visibleEnd, this.state.items.length) - 1;
+        for (let row = this._win.visibleStart; row <= last && load.running < 2; row++) {
+            const page = Math.max(0, Math.floor((row - load.special) / PAGE));
+            if (!load.asked.has(page)) this._loadPage(load, page);
+        }
+    }
+
+    async _loadPage(load, page) {
+        load.asked.add(page);
+        load.running++;
+        let ok = false;
+        try {
+            const result = await load.fetch(page);
+            if (this._load !== load) return;
+            const items = this.state.items.slice();
+            result.items.forEach((item, i) => {
+                const row = page * PAGE + load.special + i;
+                if (row < items.length) items[row] = item;
+            });
+            this.state.items = items;
+            ok = true;
+        } catch (e) {
+            console.error('Failed to load part of the list:', e);
+            load.asked.delete(page);  // asked for again when the view moves
+        } finally {
+            load.running--;
+        }
+        if (ok) this._loadVisible();
+    }
+
+    /** Every row that matches the current filter, not only the ones fetched so far. */
+    async _fetchWholeList() {
+        const load = this._load;
+        const all = [];
+        for (let page = 0; ; page++) {
+            const result = await load.fetch(page);
+            all.push(...result.items);
+            if (!result.hasMore) return all;
+        }
+    }
+
     _updateBreadcrumbs() {
+        const { viewMode } = this.state;
+        if (viewMode === 'filepath') return this._updateFilePathBreadcrumbs();
+        if (viewMode !== 'hierarchy') {
+            this.state.breadcrumbs = [viewMode === 'genres'
+                ? { label: 'All Genres', level: 'genre' } : { label: 'Artists', level: 'artists' }];
+            return;
+        }
+
         const crumbs = [{ label: 'Categories', level: 'category' }];
         const { level, currentCategory, currentGenre, currentArtist, currentAlbum } = this.state;
 
@@ -912,25 +612,21 @@ export class BrowsePage extends Component {
         }
     }
 
-    _addCurrentToQueue() {
+    _addCurrentToQueue(options) {
         const { viewMode, currentPath } = this.state;
-        return viewMode === 'filepath' ? player.addByPath(currentPath) : player.addByFilter(this._apiFilters());
+        return viewMode === 'filepath' ? player.addByPath(currentPath, options) : player.addByFilter(this._apiFilters(), options);
     }
 
     handlePlayAll() {
-        return this._queueAction('play', async () => {
-            await player.clearQueue();
-            await this._addCurrentToQueue();
-        });
+        return this._queueAction('play', () => this._addCurrentToQueue({ replace: true }));
     }
 
     handleShuffleAll() {
         return this._queueAction('shuffle', async () => {
-            // Enable shuffle first (await: it persists play_mode, and we
-            // clear/refill the queue right after — don't race the writes)
+            // Shuffle first (await: it persists play_mode, and filling the queue right after
+            // must not race that write)
             await player.setShuffle(true);
-            await player.clearQueue();
-            await this._addCurrentToQueue();
+            await this._addCurrentToQueue({ replace: true });
         });
     }
 
@@ -998,58 +694,37 @@ export class BrowsePage extends Component {
     }
 
     handleFilterChange(e) {
-        const newValue = e.target.value;
-        this.state.filterText = newValue;
-
-        // For artists/genres views, trigger loading all items when filter starts
-        const viewMode = this.state.viewMode;
-        if (newValue.length > 0 && (viewMode === 'artists' || viewMode === 'genres')) {
-            this._ensureAllItemsLoaded();
-        }
-    }
-
-    _ensureAllItemsLoaded() {
-        // Check if we still have items to load
-        if (!this.state.hasMore && !this._backgroundLoadingActive) {
-            // All items already loaded
-            this.state.filterLoading = false;
-            return;
-        }
-
-        // Show loading indicator while background loading completes
-        this.state.filterLoading = true;
+        this._setFilter(e.target.value);
     }
 
     handleClearFilter() {
-        this.state.filterText = '';
+        this._setFilter('');
+    }
+
+    _setFilter(text) {
+        this.state.filterText = text;
+        this._keepView();
+
+        clearTimeout(this._filterTimer);
         this.state.filterLoading = false;
+        const load = this._load;
+        // The whole list is here: the template filters it
+        if (!load || (!load.long && !load.filter)) return;
+        if ((text.trim() || undefined) === load.filter) return;
+        this.state.filterLoading = true;
+        this._filterTimer = setTimeout(() => this.loadList(), 250);
     }
 
     toggleSort() {
         this.state.sortBy = this.state.sortBy === 'name' ? 'count' : 'name';
-        // Reload from backend with new sort order
-        this._reloadForSort();
-    }
-
-    _reloadForSort() {
-        const { viewMode } = this.state;
-        if (viewMode === 'artists') {
-            this.loadArtists();
-        } else if (viewMode === 'genres') {
-            this.loadAllGenres();
-        } else if (viewMode === 'filepath') {
-            this.loadFilePath();
-        }
-        // For hierarchy mode, sorting is per-level so we reload current items
-        else if (viewMode === 'hierarchy') {
-            this.state.items = [];
-            this.state.cursor = null;
-            this.loadItems();
-        }
+        this._keepView();
+        this.state.items = [];
+        this.state.totalCount = 0;
+        this.loadList();
     }
 
     getFilteredItems() {
-        const filter = this.state.filterText.toLowerCase().trim();
+        const filter = this.state.filteredByServer ? '' : this.state.filterText.toLowerCase().trim();
         // Filter out null items (sparse array placeholders)
         // Sorting is done on the backend
         let items = this.state.items.filter(item => item != null);
@@ -1255,24 +930,19 @@ export class BrowsePage extends Component {
     }
 
     async selectAll() {
-        // If everything is loaded (or the user has narrowed the view with a
-        // text filter), select what's visible. Otherwise fetch the full set
-        // — sparse-array placeholders would silently drop unloaded songs.
-        const hasFilter = this.state.filterText.trim().length > 0;
-        const allLoaded = !this.state.hasMore
-            && !this._backgroundLoadingActive
-            && !this.state.items.some(i => i == null);
-
-        if (hasFilter || allLoaded) {
+        // A list that is all here, or narrowed on this side: what is shown.
+        // Otherwise the rows not fetched yet count too.
+        if (!this._load?.long) {
             this.state.selectedSongs = this.getFilteredItems().filter(item => item && item.uuid);
             return;
         }
 
         try {
-            this.state.selectedSongs = await this._getAllSongsFromView();
+            const songs = this.state.filteredByServer ? await this._fetchWholeList() : await this._getAllSongsFromView();
+            this.state.selectedSongs = songs.filter(item => item?.uuid);
         } catch (e) {
-            console.error('selectAll: failed to fetch full song list, falling back to loaded items:', e);
-            this.state.selectedSongs = this.getFilteredItems().filter(item => item && item.uuid);
+            console.error('selectAll: failed to fetch the full song list:', e);
+            notify('Could not load every song, so nothing was selected', 'error');
         }
     }
 
@@ -1795,10 +1465,13 @@ export class BrowsePage extends Component {
                     `, html`
                         ${when(this.state.totalCount === 0 && items.length === 0, html`
                             <div class="empty">
-                                <p>No items found</p>
+                                ${when(this.state.loadFailed, () => html`
+                                    <p>Could not load this list.</p>
+                                    <cl-button severity="secondary" on-click="loadList">Try again</cl-button>
+                                `, () => html`<p>${this.state.filterText ? `No matches for "${this.state.filterText}"` : 'No items found'}</p>`)}
                             </div>
                         `, () => {
-                            const filterText = this.state.filterText;
+                            const filterText = this.state.filteredByServer ? '' : this.state.filterText;
                             const isOfflineMode = this.isOfflineMode();
                             // Use windowed rendering for large lists (sorting is done on backend)
                             // Disable windowed mode when filtering or in offline mode (filtered list breaks positioning)
@@ -1933,14 +1606,6 @@ export class BrowsePage extends Component {
                                     </div>
                                 `, item => item.uuid || `${level}-${item.type}-${item.name}`)}
                             </div>
-
-                            ${when(this.state.hasMore && !filterText, html`
-                                <div class="load-more-sentinel" ref="sentinel">
-                                    ${when(isLoading, html`
-                                        <cl-spinner size="small"></cl-spinner>
-                                    `)}
-                                </div>
-                            `)}
                             `)}
                         `})}
                     `)}
@@ -1948,7 +1613,7 @@ export class BrowsePage extends Component {
 
                 <!-- VFS Folder Manager (private feature; absent when profile.vfs is null) -->
                 ${profile.vfs ? html`
-                    <vfs-folder-manager on-vfs-changed="${() => this.loadFilePath()}"></vfs-folder-manager>
+                    <vfs-folder-manager on-vfs-changed="${() => this.loadList()}"></vfs-folder-manager>
                 ` : ''}
 
                 <!-- Selection Action Bar -->
@@ -2335,13 +2000,6 @@ export class BrowsePage extends Component {
         .item-action:hover {
             background: var(--surface-300);
             color: var(--text-primary);
-        }
-
-        /* Infinite scroll sentinel */
-        .load-more-sentinel {
-            text-align: center;
-            padding: 1rem;
-            min-height: 50px;
         }
 
         /* VFS Management triggers (dormant unless profile.vfs is wired) */
