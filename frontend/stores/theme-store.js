@@ -43,6 +43,8 @@ export const themeStore = createStore({
 
 export const currentTheme = () => find(themeStore.state.id);
 
+let chosen = null;  // the last theme asked for in this page
+
 function apply(id) {
     const root = document.documentElement;
     if (id === 'default') delete root.dataset.theme;
@@ -54,6 +56,7 @@ function apply(id) {
 
 export function setTheme(id) {
     id = find(id).id;
+    chosen = id;
     write(STORAGE_KEY, id);
     const old = document.getElementById('theme-link');
     if (id === 'default') {
@@ -68,7 +71,7 @@ export function setTheme(id) {
         link.href = `themes/${id}.css`;
         link.onload = () => {
             // A later choice may have overtaken this one
-            if (read(STORAGE_KEY) === id || read(STORAGE_KEY) === null) {
+            if (chosen === id) {
                 document.getElementById('theme-link')?.remove();
                 link.id = 'theme-link';
                 apply(id);

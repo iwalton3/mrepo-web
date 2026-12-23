@@ -117,6 +117,23 @@ const watchMeter = (n = 8) => test.page.evaluate(async (count) => {
         await test.assertEqual(await test.page.evaluate(() => getComputedStyle(document.body).backgroundColor), before);
     });
 
+    await test.test('the last theme picked wins, also where nothing can be stored', async () => {
+        const chosen = await test.page.evaluate(async () => {
+            const { setTheme, currentTheme } = await import('/stores/theme-store.js');
+            const real = Object.getOwnPropertyDescriptor(window, 'localStorage');
+            Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new Error('blocked'); } });
+            try {
+                const slow = setTheme('llama');
+                await setTheme('default');
+                await slow;
+                return currentTheme().id;
+            } finally {
+                Object.defineProperty(window, 'localStorage', real);
+            }
+        });
+        await test.assertEqual(chosen, 'default');
+    });
+
     await test.test('a saved theme is in place before the app starts, and an unknown one is harmless', async () => {
         const probe = await test.page.evaluateOnNewDocument(() => {
             document.addEventListener('DOMContentLoaded', () => {
