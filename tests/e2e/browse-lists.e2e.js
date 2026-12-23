@@ -169,6 +169,25 @@ const typeFilter = async (text) => {
         await test.assertEqual(JSON.stringify(got), JSON.stringify({ none: 0, said: '', some: total }));
     });
 
+    await test.test('Select All right after typing takes what matches', async () => {
+        await test.goto('/browse/?genre=%5BAll%20Genres%5D&artist=%5BAll%20Artists%5D&album=%5BAll%20Albums%5D');
+        await test.page.waitForFunction(() => document.querySelector('browse-page')?.state.items.some((s) => s?.uuid), { timeout: 8000 });
+        const got = await test.page.evaluate(async () => {
+            const page = document.querySelector('browse-page');
+            page._load.long = true;  // the fixture library fits one page
+            const all = page.state.items.filter((s) => s?.uuid);
+            const text = all[0].title.toLowerCase().slice(0, 6);
+            page._setFilter(text);
+            await page.selectAll();
+            const { selectedSongs } = page.state;
+            page.clearSelection();
+            page._setFilter('');
+            return { some: selectedSongs.length > 0 && selectedSongs.length < all.length, right: selectedSongs.every((s) => `${s.title} ${s.file} ${s.name}`.toLowerCase().includes(text)) };
+        });
+        await test.assertEqual(JSON.stringify(got), '{"some":true,"right":true}');
+        await test.wait(400);
+    });
+
     await test.test('Select All in Files takes the files of that folder', async () => {
         const { file } = (await test.apiCall('songs_list', { limit: 1 })).result.items[0];
         const folder = file.split('/').slice(1, -2).join('/');  // a folder of folders

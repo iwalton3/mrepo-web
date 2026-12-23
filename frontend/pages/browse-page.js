@@ -632,7 +632,7 @@ export class BrowsePage extends Component {
             const { shuffle, repeatMode } = player.state;
             await player.setShuffle(true);
             const added = await this._addCurrentToQueue({ replace: true });
-            if (added || shuffle) return;
+            if (added || shuffle || !player.state.shuffle) return;  // the user has chosen another meanwhile
             // The queue is the old one: so is its mode
             if (repeatMode === 'none') await player.setShuffle(false);
             else await player.setRepeatMode(repeatMode);
@@ -885,13 +885,20 @@ export class BrowsePage extends Component {
     }
 
     async selectAll() {
+        const { selectedSongs } = this.state;
+        // A text that was typed and not asked for yet: what is here is still the old list
+        if (this.state.filterLoading) {
+            clearTimeout(this._filterTimer);
+            await this.loadList();
+            if (this.state.isLoading || this.state.loadFailed || this.state.selectedSongs !== selectedSongs) return;
+        }
         // What the list shows, with the rows not fetched yet
         if (!this._load?.long) {
             this.state.selectedSongs = this.getFilteredItems().filter(item => item && item.uuid);
             return;
         }
 
-        const load = this._load, { selectedSongs } = this.state;
+        const load = this._load;
         const movedOn = () => this._load !== load || this.state.selectedSongs !== selectedSongs;
         try {
             const songs = await this._fetchWholeList();

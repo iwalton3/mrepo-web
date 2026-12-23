@@ -574,6 +574,31 @@ const secondTab = async (route) => {
         await test.assertEqual(JSON.stringify(got), '{"moved":true,"selected":"B"}');
     });
 
+    await test.test('Repeat One chosen while Shuffle All is asked for, and nothing comes: it stays', async () => {
+        await fill(songs.slice(0, 3));
+        await open('/browse/');
+        await inPage((player) => player.setRepeatMode('all'));
+        await test.page.evaluate(() => {
+            const real = window.fetch;
+            const later = new Promise((r) => { window.letGo = r; });
+            window.restoreFetch = () => { window.fetch = real; };
+            window.fetch = async (url, options) => {
+                if (!/queue_add_by/.test(options?.body || '')) return real(url, options);
+                await later;
+                return new Response(JSON.stringify({ success: true, result: { added: 0, order: [], rows: [], items: [] } }), { headers: { 'Content-Type': 'application/json' } });
+            };
+        });
+        await press('Shuffle');
+        await test.wait(300);
+        await inPage((player) => player.setRepeatMode('one'));
+        await test.page.evaluate(() => window.letGo());
+        await test.wait(600);
+        const mode = await inPage((player) => [player.state.shuffle, player.state.repeatMode].join());
+        await test.page.evaluate(() => window.restoreFetch());
+        await inPage((player) => player.setRepeatMode('none'));
+        await test.assertEqual(mode, 'false,one');
+    });
+
     await test.test('an empty result leaves the queue', async () => {
         await fill(songs.slice(0, 5));
         await open('/');
