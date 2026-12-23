@@ -219,6 +219,19 @@ const cases = {
         const longest = stop();
         if (longest > 150) throw new Error(`nothing played for ${longest} ms`);
     },
+    'P10 leaving the temporary queue during a fade': async () => {
+        await go([A, B]);
+        await player.enterTempQueueMode();
+        await go([C, A, B], 4);
+        end(4.2);
+        await heard(A);
+        await wait(500);
+        await player.exitTempQueueMode();
+        await silent(1500);
+        is(s.error, null, 'error');
+        await player.resume();
+        await plays(A);
+    },
 
     // ---- Pause, Stop, and who may end them
 
@@ -242,6 +255,17 @@ const cases = {
         player.play(B);
         await plays(B);
         is(s.error, null, 'error');
+    },
+    'L4 Play during a rebuild, then Stop': async () => {
+        await go([A, B, C]);
+        player.pause();
+        ac._pipelineRebuild = wait(900);
+        const resumed = player.resume();
+        await wait(250);
+        player.stop();
+        await resumed;
+        ac._pipelineRebuild = null;
+        await silent(1200);
     },
     'L5 Pause while a song loads, then the system gives the sound back': async () => {
         mode[B.uuid] = 'slow2000';
@@ -551,6 +575,88 @@ const cases = {
         await ac.refreshQueue();
         end(1.5);
         await plays(E);
+    },
+
+    // ---- songs that will not load, and requests that take their time
+
+    'P1 the next song will not load: the one after it plays': async () => {
+        mode[B.uuid] = 'gone';
+        await go([A, B, C]);
+        await wait(500);
+        end(2);
+        await plays(C);
+    },
+    'P1 the same with crossfade': async () => {
+        mode[B.uuid] = 'gone';
+        await go([A, B, C], 3);
+        await wait(500);
+        end(4);
+        await plays(C, 12000);
+    },
+    'P1 a row that will not load': async () => {
+        mode[B.uuid] = 'gone';
+        await go([A, B, C]);
+        player.playAtIndex(1);
+        await plays(C);
+    },
+    'P3 the stream breaks while paused: nothing starts': async () => {
+        await go([A, B, C]);
+        player.pause();
+        await wait(300);
+        ac.audio.dispatchEvent(new Event('error'));
+        await silent(1500);
+        is(nm(s.currentSong.uuid), 'A', 'shown');
+    },
+    'P5 the radio\'s refill gets no answer: the next song plays': async () => {
+        await go([A, B, C]);
+        s.scaEnabled = true;
+        ac._populateScaQueue = () => new Promise(() => {});
+        player.next();
+        await plays(B);
+        end(1.5);
+        await plays(C);
+    },
+    'P12 after a page load Play, then Next while it loads: the second song starts at its beginning': [async () => {
+        await go([A, B]);
+        ac.seek(12);
+        await wait(300);
+        player.pause();
+        await wait(300);
+    }, async () => {
+        mode[A.uuid] = 'slow1200';
+        player.resume();
+        await wait(300);
+        player.next();
+        await wait(1500);
+        await plays(B);
+        is(ac.audio.currentTime < 6, true, `B at ${ac.audio.currentTime.toFixed(1)} s, not at the place A had`);
+    }],
+
+    // ---- a press that first asks the server
+
+    'P11 Pause while the server is asked: what was asked for is shown, and silent': async () => {
+        const list = await playlist([E, F]);
+        const wrong = [];
+        for (const [name, request, press] of [
+            ['Play Now', 'queue_add', () => player.addToQueue(D, true)],
+            ['Play All by filter', 'queue_add_by_filter', () => player.addByFilter({ artist: C.artist, album: C.album }, { replace: true })],
+            ['Play All of a folder', 'queue_add_by_path', () => player.addByPath(C.file.split('/').slice(0, -1).join('/'), { replace: true })],
+            ['Play All of a playlist', 'queue_add_by_playlist', () => player.addByPlaylist(list, false, { replace: true })],
+            ['the radio', 'radio_start', () => player.startRadio(D.uuid)],
+            ['the radio from the queue', 'sca_start_from_queue', () => player.startScaFromQueue()],
+            ['the radio from a playlist', 'sca_start_from_playlist', () => player.startScaFromPlaylist(list)],
+        ]) {
+            await go([A, B]);
+            const letGo = hold(new RegExp('"' + request + '"'));
+            const pressed = press();
+            await wait(200);
+            player.pause();
+            letGo();
+            await pressed;
+            await silent(700).catch((e) => wrong.push(name + ': ' + e.message));
+            if (!s.currentSong || s.currentSong.uuid !== s.queue[s.queueIndex]?.uuid || !/from the queue/.test(name) && nm(s.currentSong.uuid) === 'A') wrong.push(name + ': its song is not shown');
+        }
+        is(wrong, [], 'not silent');
     },
 };
 

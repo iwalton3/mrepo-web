@@ -1226,7 +1226,12 @@ class AudioController {
             return;
         }
         this.store.state.isLoading = false;
+        if (this.audio.paused) return;  // resume() loads it again
+        this._skipBroken();
+    }
 
+    /** The current song will not play: go on with the next one, a few times. */
+    _skipBroken() {
         // Track consecutive errors to prevent infinite skip loops
         this._consecutiveErrors = (this._consecutiveErrors || 0) + 1;
 
@@ -1235,18 +1240,13 @@ class AudioController {
         if (this._consecutiveErrors >= maxErrors) {
             console.error('Too many consecutive playback errors, stopping');
             this.store.state.error = 'Failed to play audio - too many errors';
-            this.store.state.isPlaying = false;
+            this._silence('user');
             this._consecutiveErrors = 0;
             return;
         }
 
-        // If an advance is already in flight, its play() will resolve the
-        // error state - don't pile a second advance on top
-        if (this._advanceActive > 0) {
-            return;
-        }
-
         // Try to skip to the next song
+        this.store.state.error = 'Failed to play audio';  // until the next one starts
         console.log(`Playback error, skipping to next (error ${this._consecutiveErrors}/${maxErrors})`);
         this.next({ userInitiated: false }).catch(err => {
             console.error('Failed to skip after error:', err);
@@ -1499,6 +1499,10 @@ class AudioController {
             if (newAudio.error && moduleFailed(song.uuid, newAudio.src)) return this.play(song, skipCount, op, auto);
             console.error('Playback failed:', error);
             this.store.state.isLoading = false;
+            if (newAudio.error) {
+                this._advancedFrom = null;
+                return this._skipBroken();
+            }
             oldAudio.pause();
             this.store.state.error = 'Playback failed';
             this._settle();
@@ -1555,12 +1559,14 @@ class AudioController {
         this._silent = null;
         this.audio._over = this.audio._recorded = false;
         const op = this._advanceSeq;
+        const isOver = () => op !== this._advanceSeq || this._silent;  // asked after each wait
         this._wake();
         // Let an in-flight pipeline rebuild finish first. It swaps in fresh
         // elements and restores playback itself, so resuming into that window
         // only races it - and the browser fires the mediaSession 'play' action
         // there, because the rebuild's own pause() marks the session paused.
         if (this._pipelineRebuild) await this._pipelineRebuild;
+        if (isOver()) return;
 
         // If we have a currentSong but no audio source loaded (e.g., after page refresh),
         // we need to reload the source first
@@ -1572,15 +1578,16 @@ class AudioController {
             const index = this.store.state.queueIndex || 0;
             song = this.store.state.queue[index];
             if (song) {
-                return this.play(song);
+                return this.play(song, 0, ++this._advanceSeq);
             }
         }
 
         if (!song) return;
 
-        if (!this.audio.getAttribute('src')) {
+        if (!this.audio.getAttribute('src') || this.audio.error) {
             // Check for offline audio first
             let audioUrl = await getAudioUrl(song.uuid);
+            if (isOver()) return;
             if (!audioUrl) {
                 // Check if we're offline
                 if (offlineStore.state.workOfflineMode || !offlineStore.state.isOnline) {
@@ -1597,6 +1604,7 @@ class AudioController {
 
             // Seek to saved position after metadata loads (requires range request support)
             if (savedTime > 0) {
+                const el = this.audio;
                 await new Promise(resolve => {
                     // Also resolve on 'error' and after a timeout - a dead
                     // source (offline, expired stream URL) never fires
@@ -1607,17 +1615,19 @@ class AudioController {
                         if (settled) return;
                         settled = true;
                         clearTimeout(timer);
-                        this.audio.removeEventListener('loadedmetadata', onLoaded);
-                        this.audio.removeEventListener('error', onError);
-                        if (seek) this.audio.currentTime = savedTime;
+                        el.removeEventListener('loadedmetadata', onLoaded);
+                        el.removeEventListener('error', onError);
+                        if (seek) el.currentTime = savedTime;
                         resolve();
                     };
                     const onLoaded = () => settle(true);
                     const onError = () => settle(false);
                     const timer = setTimeout(() => settle(false), 15000);
-                    this.audio.addEventListener('loadedmetadata', onLoaded);
-                    this.audio.addEventListener('error', onError);
+                    el.addEventListener('loadedmetadata', onLoaded);
+                    el.addEventListener('error', onError);
                 });
+                if (isOver()) return;
+                if (el.error) return this._skipBroken();
             }
         }
 
@@ -4475,8 +4485,8 @@ class AudioController {
 
         await this.play(this.store.state.queue[nextIndex], 0, op, !userInitiated);
 
-        // If SCA enabled and queue running low, preemptively populate more
-        if (scaEnabled) {
+        // If SCA enabled and queue running low, preemptively populate more. Not awaited: it is no part of the advance
+        if (scaEnabled) (async () => {
             const remaining = this.store.state.queue.length - nextIndex - 1;
             if (remaining < 5) {
                 try {
@@ -4488,7 +4498,7 @@ class AudioController {
                     console.error('Failed to pre-populate SCA queue:', e);
                 }
             }
-        }
+        })();
     }
 
     /**
@@ -4653,6 +4663,7 @@ class AudioController {
         if (songUuids.some(u => !u)) throw new Error('addToQueue: some songs have no uuid');
         if (songsArray.length === 0) return 0;
         if (playNow && !canPlayAny(songUuids)) throw new Error(NONE_DOWNLOADED);
+        if (playNow) this._silent = null;
 
         const state = this.store.state;
         const rows = state.tempQueueMode ? await this._fullSongs(songsArray) : songsArray;
@@ -4668,7 +4679,7 @@ class AudioController {
 
             if (playNow) {
                 state.queueIndex = newIndex;
-                await this.play(rows[0]);
+                await this.play(rows[0], 0, ++this._advanceSeq);
             }
             await this._saveTempQueueState();
         } else {
@@ -4683,7 +4694,7 @@ class AudioController {
                 if (newIndex < 0) throw new Error('the added song is not in the queue');
                 state.queueIndex = newIndex;
                 this._persistQueueIndex(newIndex);
-                await this.play(state.queue[newIndex]);
+                await this.play(state.queue[newIndex], 0, ++this._advanceSeq);
             }
         }
 
@@ -4724,6 +4735,7 @@ class AudioController {
     async _addFrom(fetchSongs, addOnServer, replace) {
         const state = this.store.state;
         const wasEmpty = state.queue.length === 0;
+        if (wasEmpty || replace) this._silent = null;
         let added;
 
         if (state.tempQueueMode) {
@@ -4854,7 +4866,7 @@ class AudioController {
             if (!this.store.state.tempQueueMode) this._persistQueueIndex(0);
 
             // Use play() which handles offline skipping
-            await this.play(song);
+            await this.play(song, 0, ++this._advanceSeq);  // leaves a Pause pressed meanwhile alone
             return;
         } catch (e) {
             console.error('Autoplay failed:', e);
@@ -5254,6 +5266,7 @@ class AudioController {
      * Start SCA mode from current queue.
      */
     async startScaFromQueue() {
+        this._silent = null;
         // Block in work-offline mode (requires network)
         if (offlineStore.state.workOfflineMode) {
             this.store.state.error = 'Radio requires network connection';
@@ -5293,7 +5306,7 @@ class AudioController {
 
             if (result.queue && result.queue.length > 0) {
                 await this._setServerIndex(0);
-                await this.play(result.queue[0]);
+                await this.play(result.queue[0], 0, ++this._advanceSeq);
             }
         } catch (e) {
             console.error('Failed to start SCA from queue:', e);
@@ -5307,6 +5320,7 @@ class AudioController {
      * Start SCA mode from playlist.
      */
     async startScaFromPlaylist(playlistId) {
+        this._silent = null;
         // Block in work-offline mode (requires network)
         if (offlineStore.state.workOfflineMode) {
             this.store.state.error = 'Radio requires network connection';
@@ -5344,7 +5358,7 @@ class AudioController {
 
             if (result.queue && result.queue.length > 0) {
                 await this._setServerIndex(0);
-                await this.play(result.queue[0]);
+                await this.play(result.queue[0], 0, ++this._advanceSeq);
             }
         } catch (e) {
             console.error('Failed to start SCA from playlist:', e);
@@ -5370,6 +5384,7 @@ class AudioController {
      * Start radio with optional seed song and filter query.
      */
     async startRadio(seedUuid = null, filterQuery = null) {
+        this._silent = null;
         // Block in work-offline mode (requires network)
         if (offlineStore.state.workOfflineMode) {
             throw new Error('Radio needs a network connection');
@@ -5404,7 +5419,7 @@ class AudioController {
                 this.store.state.queue.replace(fullQueue);
                 this.store.state.queueIndex = 0;
                 // No need to call setIndex - backend already set it
-                await this.play(fullQueue[0]);
+                await this.play(fullQueue[0], 0, ++this._advanceSeq);
             }
         } catch (e) {
             console.error('Failed to start radio:', e);
@@ -5581,7 +5596,7 @@ class AudioController {
 
         try {
             // Stop any current playback first
-            this.audio.pause();
+            this._silence('user');
             this.audio.src = '';
 
             // Get saved queue from IndexedDB
