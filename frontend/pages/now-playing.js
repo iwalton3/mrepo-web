@@ -185,7 +185,9 @@ export class NowPlayingPage extends Component {
             const after = this._rowUuids = queue.map(s => s.uuid);
             this._expectedMove = null;
             if (!before || selected.size === 0) return;
-            const next = move?.after.join() === after.join() ? move.selected : followSelection(selected, before, after);
+            const next = move?.after.join() === after.join()
+                ? new Set(move.order.flatMap((was, now) => selected.has(was) ? [now] : []))
+                : followSelection(selected, before, after);
             if (next !== selected) this.state.selectedIndices = next;
         });
 
@@ -923,11 +925,8 @@ export class NowPlayingPage extends Component {
         const uuids = this.stores.player.queue.map(s => s.uuid);
         const order = uuids.map((_, i) => i).filter(i => !moved.includes(i));
         order.splice(start, 0, ...moved);
-        const { selectedIndices } = this.state;
-        this._expectedMove = {
-            after: order.map(i => uuids[i]),
-            selected: new Set(order.flatMap((was, now) => selectedIndices.has(was) ? [now] : []))
-        };
+        // Not the selection: it can change before the queue arrives
+        this._expectedMove = { order, after: order.map(i => uuids[i]) };
     }
 
     _moveRow(from, to) {

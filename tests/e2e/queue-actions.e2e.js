@@ -4,7 +4,7 @@
  */
 
 const TestHelper = require('../test-helper');
-const { installQueueDriver, desktopDrag } = require('./_queue-driver');
+const { installQueueDriver, desktopDrag, waitForServerOrder } = require('./_queue-driver');
 const test = new TestHelper();
 
 const queue = async () => (await test.apiCall('queue_list')).result.items.map((s) => s.uuid);
@@ -529,15 +529,17 @@ const secondTab = async (route) => {
 
         // One row dragged, neither of the two; then one of them, as the selected group
         await installQueueDriver(test);
-        const row = (await queue()).indexOf(songs[8].uuid);
+        const moved = (list, rows, to) => { const taken = rows.map((i) => list[i]), rest = list.filter((_, i) => !rows.includes(i)); rest.splice(to, 0, ...taken); return rest; };
+        let order = await queue();
+        const row = order.indexOf(songs[8].uuid);
         await desktopDrag(test, row, 2, 'upper');
-        await test.wait(600);
-        await test.assertEqual((await queue())[2], songs[8].uuid, 'the row moved');
+        order = moved(order, [row], 2);
+        await waitForServerOrder(test, order);
+        await test.page.waitForFunction(async (u) => (await import('/stores/player-store.js')).player.state.queue[2].uuid === u, { timeout: 5000 }, songs[8].uuid);
         await test.assertEqual(await selected(), want);
-        const at = (await queue()).indexOf(songs[6].uuid);
+        const at = order.indexOf(songs[6].uuid);
         await desktopDrag(test, at, 1, 'upper');
-        await test.wait(600);
-        await test.assertEqual((await queue()).slice(1, 3).join(), want, 'the group moved');
+        await waitForServerOrder(test, moved(order, [at, at + 1], 1));
         await test.assertEqual(await selected(), want);
 
         await test.page.evaluate(() => document.querySelector('now-playing-page').handleDeleteSelected());
@@ -545,6 +547,31 @@ const secondTab = async (route) => {
         const left = await queue();
         await test.assertEqual(left.length, 9);  // ten, one more by Play Next, two gone
         await test.assert(!left.includes(songs[6].uuid) && !left.includes(songs[7].uuid), 'the two selected songs went');
+    });
+
+    await test.test('the selection changes while a row is on its way: what was chosen last stays chosen', async () => {
+        await fill(songs.slice(0, 4));
+        await open('/');
+        const got = await test.page.evaluate(async () => {
+            const { player } = await import('/stores/player-store.js');
+            const page = document.querySelector('now-playing-page');
+            const real = window.fetch;
+            let letGo;
+            const later = new Promise((r) => { letGo = r; });
+            window.fetch = async (url, options) => { const answer = await real(url, options); if (/"queue_reorder"/.test(options?.body || '')) await later; return answer; };
+            const names = () => [...page.state.selectedIndices].map((i) => player.state.queue[i].uuid).join();
+            const [a, b] = player.state.queue.map((s) => s.uuid);
+            page.state.selectionMode = true;
+            page.state.selectedIndices = new Set([0]);
+            page._moveRow(0, 3);
+            await new Promise((r) => setTimeout(r, 200));
+            page.state.selectedIndices = new Set([1]);
+            letGo();
+            await new Promise((r) => setTimeout(r, 500));
+            window.fetch = real;
+            return { moved: player.state.queue[3].uuid === a, selected: names() === b ? 'B' : names() === a ? 'A' : names() };
+        });
+        await test.assertEqual(JSON.stringify(got), '{"moved":true,"selected":"B"}');
     });
 
     await test.test('an empty result leaves the queue', async () => {
