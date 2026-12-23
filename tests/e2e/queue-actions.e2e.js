@@ -185,7 +185,10 @@ const secondTab = async (route) => {
         const shown = await Promise.all(pages.map(store));
         await other.close();
         await test.assert(artists.some((a) => of(a) === now), `the queue holds ${now.split(',').length} songs, not one artist's`);
-        for (const i of [0, 1]) await test.assertEqual(shown[i].queue.sort().join(), of(artists[i]), 'each page plays what it asked for');
+        for (const i of [0, 1]) {
+            await test.assertEqual([...shown[i].queue].sort().join(), of(artists[i]), 'each page shows what it asked for');
+            await test.assert(shown[i].playing && of(artists[i]).includes(shown[i].song), `page ${i + 1} plays a song of its artist: ${JSON.stringify([shown[i].playing, shown[i].song])}`);
+        }
     });
 
     await test.test('Play All needs no second request', async () => {
