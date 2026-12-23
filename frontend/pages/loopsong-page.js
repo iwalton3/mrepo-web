@@ -1178,12 +1178,14 @@ export class LoopsongPage extends Component {
         this.state.duration = 0;
         this.state.loopCount = 0;
         this.state.analyzing = false;
+        this.state.bufferLoading = false;
 
         // _loadSong bumps _loadRequestId, so a rapid A→B→C sequence can't interleave
         this._loadSong(uuid);
     }
 
     unmounted() {
+        this._loadRequestId = (this._loadRequestId || 0) + 1;  // drop what is on its way
         // Stop the looper
         if (this._looper) {
             this._looper.stop();
@@ -1277,140 +1279,132 @@ export class LoopsongPage extends Component {
         this._audioUrl = null;
     }
 
-    async _initAudioPipeline() {
-        console.log('Loop: Initializing audio pipeline...');
-        this.state.bufferLoading = true;
-
+    /** As in playlists-page: apply(answer) only if the page still shows the song that was asked for. */
+    async _forThisSong(request, apply) {
+        const shown = this._loadRequestId;
+        let answer;
         try {
-            // Create audio context via player (ensures correct latency hints)
-            this._audioContext = player.getAudioContext();
-            if (!this._audioContext) {
-                // Initialize player's audio context
-                const tempAudio = new Audio();
-                tempAudio.src = this._audioUrl;
-                const { disconnect } = await player.connectExternalAudio(tempAudio);
-                disconnect();
-                tempAudio.src = '';
-                this._audioContext = player.getAudioContext();
-            }
-
-            if (!this._audioContext) {
-                throw new Error('Failed to get audio context');
-            }
-
-            // Resume context if suspended
-            if (this._audioContext.state === 'suspended') {
-                await this._audioContext.resume();
-            }
-
-            // Fetch and decode audio into buffer
-            console.log('Loop: Fetching audio buffer...');
-            const decode = async () => {
-                const response = await fetch(this._audioUrl);
-                if (!response.ok) throw new Error(`Could not load the song (${response.status})`);
-                return this._audioContext.decodeAudioData(await response.arrayBuffer());
-            };
-            const { uuid, type } = this.state.song;
-            this._audioBuffer = await decode().catch(e => {
-                if (!moduleFailed(uuid, this._audioUrl)) throw e;
-                this._audioUrl = getStreamUrl(uuid, type);  // the server's transcode
-                return decode();
-            });
-            this.state.duration = this._audioBuffer.duration;
-
-            console.log('Loop: Audio buffer ready:', {
-                duration: this._audioBuffer.duration.toFixed(1) + 's',
-                sampleRate: this._audioBuffer.sampleRate,
-                channels: this._audioBuffer.numberOfChannels
-            });
-
-            // Get EQ filters for output routing
-            const eqFilters = player.getEQFilters();
-            const destination = (eqFilters && eqFilters.length > 0)
-                ? eqFilters[0]
-                : this._audioContext.destination;
-
-            // Create the crossfade looper with the audio buffer
-            this._looper = new CrossfadeLooper(this._audioBuffer, this._audioContext);
-            this._looper.connect(destination);
-            this._looper.setVolume(this.state.volume);
-            this._looper.onLoop = () => {
-                this.state.loopCount++;
-            };
-        } finally {
-            this.state.bufferLoading = false;
+            answer = await request();
+        } catch (e) {
+            if (this._loadRequestId === shown) throw e;
+            console.warn('Failed, for a song that is no longer on show:', e);
         }
+        if (this._loadRequestId !== shown) return false;
+        apply(answer);
+        return true;
+    }
+
+    /** The song on show, decoded. All the waiting is in here, and nothing of the page changes: see _useSong(). */
+    async _decodeSong() {
+        const { uuid, type } = this.state.song;
+        let url = this._audioUrl;
+
+        // Create audio context via player (ensures correct latency hints)
+        let context = player.getAudioContext();
+        if (!context) {
+            // Initialize player's audio context
+            const tempAudio = new Audio();
+            tempAudio.src = url;
+            const { disconnect } = await player.connectExternalAudio(tempAudio);
+            disconnect();
+            tempAudio.src = '';
+            context = player.getAudioContext();
+        }
+
+        if (!context) {
+            throw new Error('Failed to get audio context');
+        }
+
+        // Resume context if suspended
+        if (context.state === 'suspended') {
+            await context.resume();
+        }
+
+        const decode = async () => {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`Could not load the song (${response.status})`);
+            return context.decodeAudioData(await response.arrayBuffer());
+        };
+        const buffer = await decode().catch(e => {
+            if (!moduleFailed(uuid, url)) throw e;
+            url = getStreamUrl(uuid, type);  // the server's transcode
+            return decode();
+        });
+        return { context, url, buffer };
+    }
+
+    _useSong({ context, url, buffer }) {
+        this._audioContext = context;
+        this._audioUrl = url;
+        this._audioBuffer = buffer;
+        this.state.duration = buffer.duration;
+
+        // Get EQ filters for output routing
+        const eqFilters = player.getEQFilters();
+        const destination = (eqFilters && eqFilters.length > 0) ? eqFilters[0] : context.destination;
+
+        // Create the crossfade looper with the audio buffer
+        this._looper = new CrossfadeLooper(buffer, context);
+        this._looper.connect(destination);
+        this._looper.setVolume(this.state.volume);
+        this._looper.onLoop = () => {
+            this.state.loopCount++;
+        };
     }
 
     async _runAnalysis() {
+        const looper = this._looper, context = this._audioContext;
+        // Two audio elements for analysis. Kept here as well: the page's are another song's once it moves on
+        const audio1 = this._analysisAudio1 = new Audio();
+        const audio2 = this._analysisAudio2 = new Audio();
         this.state.analyzing = true;
 
         try {
-            // Create two audio elements for analysis (same approach that worked before)
-            this._analysisAudio1 = new Audio();
-            this._analysisAudio2 = new Audio();
-
-            this._analysisAudio1.src = this._audioUrl;
-            this._analysisAudio2.src = this._audioUrl;
-            this._analysisAudio1.preload = 'auto';
-            this._analysisAudio2.preload = 'auto';
-            this._analysisAudio1.volume = 1;  // Full volume for analysis
-            this._analysisAudio2.volume = 1;
+            for (const audio of [audio1, audio2]) {
+                audio.src = this._audioUrl;
+                audio.preload = 'auto';
+                audio.volume = 1;  // Full volume for analysis
+            }
 
             // Wait for both to be ready
-            await Promise.all([
-                new Promise((resolve, reject) => {
-                    this._analysisAudio1.addEventListener('canplaythrough', resolve, { once: true });
-                    this._analysisAudio1.addEventListener('error', reject, { once: true });
-                    this._analysisAudio1.load();
-                }),
-                new Promise((resolve, reject) => {
-                    this._analysisAudio2.addEventListener('canplaythrough', resolve, { once: true });
-                    this._analysisAudio2.addEventListener('error', reject, { once: true });
-                    this._analysisAudio2.load();
-                })
-            ]);
+            await Promise.all([audio1, audio2].map(audio => new Promise((resolve, reject) => {
+                audio.addEventListener('canplaythrough', resolve, { once: true });
+                audio.addEventListener('error', reject, { once: true });
+                audio.load();
+            })));
 
             // Connect via player (this properly sets up MediaElementSource)
-            const { source: source1, disconnect: disconnect1 } = await player.connectExternalAudio(this._analysisAudio1);
-            const { source: source2, disconnect: disconnect2 } = await player.connectExternalAudio(this._analysisAudio2);
+            const { source: source1, disconnect: disconnect1 } = await player.connectExternalAudio(audio1);
+            const { source: source2, disconnect: disconnect2 } = await player.connectExternalAudio(audio2);
 
             // Disconnect from EQ - we'll route through silent gain
             disconnect1();
             disconnect2();
 
             // Create silent output (sources need to connect to destination to process)
-            const silentGain = this._audioContext.createGain();
+            const silentGain = context.createGain();
             silentGain.gain.value = 0;
-            silentGain.connect(this._audioContext.destination);
+            silentGain.connect(context.destination);
 
             source1.connect(silentGain);
             source2.connect(silentGain);
 
             // Run the analysis
-            await this._looper.runAnalysis(
-                this._analysisAudio1, source1,
-                this._analysisAudio2, source2,
-                silentGain
-            );
+            await looper.runAnalysis(audio1, source1, audio2, source2, silentGain);
 
             // Clean up
             silentGain.disconnect();
             source1.disconnect();
             source2.disconnect();
         } finally {
-            // Clean up analysis audio elements
-            if (this._analysisAudio1) {
-                this._analysisAudio1.pause();
-                this._analysisAudio1.src = '';
-                this._analysisAudio1 = null;
+            for (const audio of [audio1, audio2]) {
+                audio.pause();
+                audio.src = '';
             }
-            if (this._analysisAudio2) {
-                this._analysisAudio2.pause();
-                this._analysisAudio2.src = '';
-                this._analysisAudio2 = null;
+            if (this._analysisAudio1 === audio1) {
+                this._analysisAudio1 = this._analysisAudio2 = null;
+                this.state.analyzing = false;
             }
-            this.state.analyzing = false;
         }
     }
 
@@ -1431,13 +1425,15 @@ export class LoopsongPage extends Component {
             try {
                 // Initialize audio pipeline on first play (requires user gesture)
                 if (!this._audioBuffer) {
-                    await this._initAudioPipeline();
+                    this.state.bufferLoading = true;
+                    const shown = await this._forThisSong(() => this._decodeSong(), (song) => this._useSong(song));
+                    if (!shown) return;
+                    this.state.bufferLoading = false;
                 }
 
                 // Resume context if suspended
-                if (this._audioContext.state === 'suspended') {
-                    await this._audioContext.resume();
-                }
+                if (this._audioContext.state === 'suspended'
+                        && !await this._forThisSong(() => this._audioContext.resume(), () => {})) return;
 
                 // Run analysis if not done yet (happens in background during first playback)
                 if (!this._looper.analysisComplete && !this.state.analyzing) {
@@ -1457,6 +1453,7 @@ export class LoopsongPage extends Component {
                 }, 250);
             } catch (e) {
                 console.error('Play failed:', e);
+                this.state.bufferLoading = false;
                 this.state.error = 'Playback failed. Try clicking play again.';
             }
         }

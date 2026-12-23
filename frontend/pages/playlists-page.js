@@ -213,6 +213,7 @@ export class PlaylistsPage extends Component {
 
     unmounted() {
         this._isMounted = false;
+        this._showAnother();
         this._win.destroy();
         this._g.destroy();
         if (this._intersectionObserver) {
@@ -245,6 +246,7 @@ export class PlaylistsPage extends Component {
                 this.loadPlaylistDetail(id);
             } else {
                 // Navigating to list view - always refresh
+                this._showAnother();
                 this.state.view = 'list';
                 this.loadPlaylists(true);
             }
@@ -318,16 +320,17 @@ export class PlaylistsPage extends Component {
 
         if (songUuids.length === 0) return;
 
+        const { id } = this.state.currentPlaylist;
+        const gone = new Set(validIndices);
         try {
-            await playlistsApi.removeSongs(this.state.currentPlaylist.id, songUuids, validIndices);
+            await this._forThisPlaylist(() => playlistsApi.removeSongs(id, songUuids, validIndices), () => {
+                const newSongs = this.state.playlistSongs.filter((_, i) => !gone.has(i));
+                this.state.playlistSongs.replace(newSongs);
+                this.state.totalCount = newSongs.length;
 
-            // Update local state
-            const newSongs = this.state.playlistSongs.filter((_, i) => !this.state.selectedIndices.has(i));
-            this.state.playlistSongs.replace(newSongs);
-            this.state.totalCount = newSongs.length;
-
-            this.clearSelection();
-            this.state.selectionMode = false;
+                this.clearSelection();
+                this.state.selectionMode = false;
+            });
         } catch (e) {
             console.error('Failed to delete selected songs:', e);
         }
@@ -500,11 +503,37 @@ export class PlaylistsPage extends Component {
         }
     }
 
+    /**
+     * Ask for something about the playlist on show, and apply(answer) only if it is still on show then.
+     * Resolves to whether it was. A failure counts only then, too.
+     */
+    async _forThisPlaylist(request, apply) {
+        const shown = this._detailRequestId;
+        let answer;
+        try {
+            answer = await request();
+        } catch (e) {
+            if (this._detailRequestId === shown) throw e;
+            console.warn('Failed, for a playlist that is no longer on show:', e);
+        }
+        if (this._detailRequestId !== shown) return false;
+        apply(answer);
+        return true;
+    }
+
+    /** Another playlist, or none, is on show from now on: answers for the one before are dropped. Returns its number. */
+    _showAnother() {
+        // Dialogs that act on the playlist on show
+        this.state.showRenameDialog = false;
+        this.state.showExtendDialog = false;
+        return this._detailRequestId = (this._detailRequestId || 0) + 1;
+    }
+
     async loadPlaylistDetail(id) {
         // Request-ID guard shared with loadSharedPlaylist (both fill the same detail
         // view). Navigating /playlists/5/ → /playlists/7/ quickly must not let the
         // slower response overwrite the newer playlist's data.
-        const requestId = this._detailRequestId = (this._detailRequestId || 0) + 1;
+        const requestId = this._showAnother();
         this.state.isLoading = true;
         this.state.detailError = null;
         this.state.cursor = null;
@@ -569,7 +598,7 @@ export class PlaylistsPage extends Component {
 
     async loadSharedPlaylist(token) {
         // Shares the detail request-ID counter with loadPlaylistDetail (same view).
-        const requestId = this._detailRequestId = (this._detailRequestId || 0) + 1;
+        const requestId = this._showAnother();
         this.state.isLoading = true;
         this.state.detailError = null;
         this.state.cursor = null;
@@ -621,22 +650,20 @@ export class PlaylistsPage extends Component {
     async loadMoreSongs() {
         if (!this.state.currentPlaylist || this.state.isLoading || !this.state.hasMore) return;
 
+        const { cursor, currentPlaylist: { id } } = this.state;
         this.state.isLoading = true;
         try {
-            const result = await playlistsApi.getSongs(this.state.currentPlaylist.id, {
-                cursor: this.state.cursor,
-                limit: 100
+            await this._forThisPlaylist(() => playlistsApi.getSongs(id, { cursor, limit: 100 }), (result) => {
+                this.state.playlistSongs.replace([...this.state.playlistSongs, ...result.items]);
+                this.state.cursor = result.nextCursor;
+                this.state.hasMore = result.hasMore;
+                this.state.isLoading = false;  // here, as with another playlist on show it is that one's
+
+                // Re-setup infinite scroll after loading more
+                this._setupInfiniteScroll();
             });
-
-            this.state.playlistSongs.replace([...this.state.playlistSongs, ...result.items]);
-            this.state.cursor = result.nextCursor;
-            this.state.hasMore = result.hasMore;
-
-            // Re-setup infinite scroll after loading more
-            this._setupInfiniteScroll();
         } catch (e) {
             console.error('Failed to load more songs:', e);
-        } finally {
             this.state.isLoading = false;
         }
     }
@@ -653,6 +680,7 @@ export class PlaylistsPage extends Component {
     }
 
     handleBackToList() {
+        this._showAnother();
         this.state.view = 'list';
         this.state.currentPlaylist = null;
         this.state.detailError = null;
@@ -735,10 +763,12 @@ export class PlaylistsPage extends Component {
 
     async handleShare() {
         if (!this.state.currentPlaylist) return;
+        const { id } = this.state.currentPlaylist;
         try {
-            const result = await playlistsApi.share(this.state.currentPlaylist.id);
-            this.state.shareToken = result.share_token;
-            this.state.showShareDialog = true;
+            await this._forThisPlaylist(() => playlistsApi.share(id), (result) => {
+                this.state.shareToken = result.share_token;
+                this.state.showShareDialog = true;
+            });
         } catch (e) {
             console.error('Failed to get share token:', e);
         }
@@ -782,10 +812,12 @@ export class PlaylistsPage extends Component {
         this.state.isRenaming = true;
         this.state.renameError = null;
 
+        const { id } = this.state.currentPlaylist;
         try {
-            await playlistsApi.update(this.state.currentPlaylist.id, { name });
-            this.state.currentPlaylist.name = name;
-            this.state.showRenameDialog = false;
+            await this._forThisPlaylist(() => playlistsApi.update(id, { name }), () => {
+                this.state.currentPlaylist.name = name;
+                this.state.showRenameDialog = false;
+            });
             await this.loadPlaylists(true);
             const toast = appToast();
             if (toast) {
@@ -844,12 +876,11 @@ export class PlaylistsPage extends Component {
         this.state.isExtending = true;
         this.state.extendError = null;
 
+        const { extendCount, extendDiversity, currentPlaylist: { id } } = this.state;
         try {
-            const result = await ai.extendPlaylist(
-                this.state.currentPlaylist.id,
-                this.state.extendCount,
-                this.state.extendDiversity
-            );
+            let result;
+            const shown = await this._forThisPlaylist(() => ai.extendPlaylist(id, extendCount, extendDiversity), (r) => { result = r; });
+            if (!shown) return;
 
             if (result.error) {
                 this.state.extendError = result.error;
@@ -869,7 +900,7 @@ export class PlaylistsPage extends Component {
             }
 
             // Reload playlist
-            await this.loadPlaylistDetail(this.state.currentPlaylist.id);
+            await this.loadPlaylistDetail(id);
         } catch (e) {
             console.error('Failed to extend playlist:', e);
             this.state.extendError = e.message || 'Failed to extend playlist';
@@ -908,22 +939,17 @@ export class PlaylistsPage extends Component {
 
     async handleTogglePublic() {
         if (!this.state.currentPlaylist) return;
+        const { id } = this.state.currentPlaylist;
         const newValue = !this.state.currentPlaylist.is_public;
         try {
-            const result = await playlistsApi.update(this.state.currentPlaylist.id, { isPublic: newValue });
-            if (!result.error) {
-                // Update local state
-                this.state.currentPlaylist = {
-                    ...this.state.currentPlaylist,
-                    is_public: newValue
-                };
-                // Update in myPlaylists list
-                this.state.myPlaylists = this.state.myPlaylists.map(p =>
-                    p.id === this.state.currentPlaylist.id
-                        ? { ...p, is_public: newValue }
-                        : p
-                );
-            }
+            await this._forThisPlaylist(async () => {
+                const result = await playlistsApi.update(id, { isPublic: newValue });
+                // The list has it whatever is on show
+                if (!result.error) this.state.myPlaylists = this.state.myPlaylists.map(p => p.id === id ? { ...p, is_public: newValue } : p);
+                return result;
+            }, (result) => {
+                if (!result.error) this.state.currentPlaylist = { ...this.state.currentPlaylist, is_public: newValue };
+            });
         } catch (e) {
             console.error('Failed to update playlist:', e);
         }
@@ -950,10 +976,11 @@ export class PlaylistsPage extends Component {
         this.state.isSorting = true;
         this.state.showSortMenu = false;
 
+        const { id } = this.state.currentPlaylist;
         try {
-            await playlistsApi.sort(this.state.currentPlaylist.id, sortBy, order);
+            const shown = await this._forThisPlaylist(() => playlistsApi.sort(id, sortBy, order), () => {});
             // Reload the playlist from server after sorting
-            await this.loadPlaylistDetail(this.state.currentPlaylist.id);
+            if (shown) await this.loadPlaylistDetail(id);
         } catch (e) {
             console.error('Failed to sort playlist:', e);
         } finally {
@@ -1028,9 +1055,10 @@ export class PlaylistsPage extends Component {
         try {
             // Duplicate-safe: address the exact row by its index so only the
             // clicked copy is removed, even when the same song repeats.
-            await playlistsApi.removeSong(playlistId, song.uuid, index);
-            this.state.playlistSongs.replace(this.state.playlistSongs.filter((_, i) => i !== index));
-            this.state.totalCount = this.state.playlistSongs.length;
+            await this._forThisPlaylist(() => playlistsApi.removeSong(playlistId, song.uuid, index), () => {
+                this.state.playlistSongs.replace(this.state.playlistSongs.filter((_, i) => i !== index));
+                this.state.totalCount = this.state.playlistSongs.length;
+            });
         } catch (e) {
             console.error('Failed to remove song:', e);
             notify('Could not remove that from the playlist', 'error');
@@ -1077,12 +1105,13 @@ export class PlaylistsPage extends Component {
         // Build positions array for API - backend expects [{uuid, position}, ...]
         const positions = songs.map((s, i) => ({ uuid: s.uuid, position: i }));
 
+        const { id } = this.state.currentPlaylist;
         try {
-            await playlistsApi.reorder(this.state.currentPlaylist.id, positions);
+            await this._forThisPlaylist(() => playlistsApi.reorder(id, positions), () => {});
         } catch (e) {
             console.error('Failed to reorder playlist:', e);
             // Reload to restore correct state
-            this.loadPlaylistDetail(this.state.currentPlaylist.id);
+            this.loadPlaylistDetail(id);
         }
     }
 
@@ -1122,12 +1151,13 @@ export class PlaylistsPage extends Component {
         // Build positions array for API
         const positions = songs.map((s, i) => ({ uuid: s.uuid, position: i }));
 
+        const { id } = this.state.currentPlaylist;
         try {
-            await playlistsApi.reorder(this.state.currentPlaylist.id, positions);
+            await this._forThisPlaylist(() => playlistsApi.reorder(id, positions), () => {});
         } catch (e) {
             console.error('Failed to batch reorder playlist:', e);
             // Reload to restore correct state
-            this.loadPlaylistDetail(this.state.currentPlaylist.id);
+            this.loadPlaylistDetail(id);
         }
     }
 
@@ -1168,12 +1198,14 @@ export class PlaylistsPage extends Component {
     async handleAddSongToPlaylist(song, e) {
         e.stopPropagation();
         if (!this.state.currentPlaylist) return;
+        const { id } = this.state.currentPlaylist;
         try {
-            await playlistsApi.addSong(this.state.currentPlaylist.id, song.uuid);
             // Duplicates are a first-class feature: always append the copy
             // just added, even if the song is already in the playlist.
-            this.state.playlistSongs.replace([...this.state.playlistSongs, song]);
-            this.state.totalCount = this.state.playlistSongs.length;
+            await this._forThisPlaylist(() => playlistsApi.addSong(id, song.uuid), () => {
+                this.state.playlistSongs.replace([...this.state.playlistSongs, song]);
+                this.state.totalCount = this.state.playlistSongs.length;
+            });
         } catch (e) {
             console.error('Failed to add song:', e);
         }
@@ -1385,21 +1417,22 @@ export class PlaylistsPage extends Component {
         while (currentCursor) {
             try {
                 const opts = { cursor: currentCursor, limit: 500 };  // Larger batches for background loading
-                const result = shareToken
-                    ? await playlistsApi.getSongsByToken(shareToken, opts)
-                    : await playlistsApi.getSongs(playlistId, opts);
-                if (result.error) break;
+                const shown = await this._forThisPlaylist(() => shareToken
+                    ? playlistsApi.getSongsByToken(shareToken, opts)
+                    : playlistsApi.getSongs(playlistId, opts), (result) => {
+                    currentCursor = result.error ? null : result.nextCursor;
+                    if (result.error) return;
 
-                // Update sparse array
-                const songs = [...this.state.playlistSongs];
-                result.items.forEach((item, i) => {
-                    songs[offset + i] = item;
+                    // Update sparse array
+                    const songs = [...this.state.playlistSongs];
+                    result.items.forEach((item, i) => {
+                        songs[offset + i] = item;
+                    });
+                    this.state.playlistSongs.replace(songs);
+                    this.state.hasMore = result.hasMore;
+                    offset += result.items.length;
                 });
-                this.state.playlistSongs.replace(songs);
-                this.state.hasMore = result.hasMore;
-
-                offset += result.items.length;
-                currentCursor = result.nextCursor;
+                if (!shown) return;
             } catch (e) {
                 console.error('Background loading failed:', e);
                 break;

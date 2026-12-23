@@ -216,12 +216,50 @@ const waitFor = async (what, check) => {
                 await until(() => document.querySelector('loopsong-page')?._audioUrl);
                 const page = document.querySelector('loopsong-page');
                 const engine = page._audioUrl.includes('xmp.wav');
-                await page._initAudioPipeline().catch((e) => { page.state.error = e.message; });
+                await page._decodeSong().then((s) => page._useSong(s), (e) => { page.state.error = e.message; });
                 return [engine, !!page._audioBuffer, page.state.error].join();
             });
             await test.assertEqual(got, 'true,true,');
         } finally {
             sql(`UPDATE songs SET type = '${song.type}' WHERE uuid = '${song.uuid}'`);
+        }
+    });
+
+    await test.test('a module that fails after the page has moved on: the next song is the one that loops', async () => {
+        const [a, b] = (await test.apiCall('songs_list', { limit: 12 })).result.items.filter((s) => !['mod', 'xm', 'it', 's3m'].includes(s.type)).slice(5, 7);
+        const sql = (text) => new (require('node:sqlite').DatabaseSync)(process.env.TEST_DB).exec(text);
+        sql(`UPDATE songs SET type = 'mod' WHERE uuid = '${a.uuid}'`);
+        try {
+            await test.page.evaluate(async () => { (await import('/profile.js')).profile.endpoints.moduleUrl = () => '/config.js'; });
+            await test.goto(`/loopsong/${a.uuid}/`);
+            const got = await test.page.evaluate(async (b) => {
+                const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 100)); return f(); };
+                const page = await until(() => { const p = document.querySelector('loopsong-page'); return p?._audioUrl && p; });
+                const real = window.fetch, asked = [];
+                let letGo;
+                const later = new Promise((r) => { letGo = r; });
+                window.fetch = async (url, options) => {
+                    if (/xmp\.wav/.test(url)) await later;
+                    if (!options?.body) asked.push(String(url));
+                    return real(url, options);
+                };
+                page.togglePlay();
+                await new Promise((r) => setTimeout(r, 300));
+                window.location.hash = `/loopsong/${b}/`;
+                await until(() => page._currentUuid === b && page._audioUrl);
+                letGo();
+                await new Promise((r) => setTimeout(r, 1500));
+                asked.length = 0;
+                await page.togglePlay();
+                await until(() => page.state.isPlaying || page.state.error);
+                window.fetch = real;
+                const playing = page.state.isPlaying;
+                if (playing) await page.togglePlay();
+                return { its: page._audioUrl.includes(b), asked: asked.length > 0 && asked.every((u) => u.includes(b)), playing, error: page.state.error };
+            }, b.uuid);
+            await test.assertEqual(JSON.stringify(got), '{"its":true,"asked":true,"playing":true,"error":null}');
+        } finally {
+            sql(`UPDATE songs SET type = '${a.type}' WHERE uuid = '${a.uuid}'`);
         }
     });
 

@@ -314,6 +314,57 @@ const test = new TestHelper();
         await test.apiCall('playlists_delete', { playlist_id: dp });
     });
 
+    // ==================== An answer for a playlist that is no longer on show ====================
+
+    /** Opens P, holds the requests that match while act(page) runs, opens Q, lets them go. What Q shows then. */
+    const late = async (pId, qId, request, act) => {
+        await test.goto(`/playlists/${pId}/`);
+        await test.page.waitForFunction((id) => { const s = document.querySelector('playlists-page')?.state; return s && s.currentPlaylist?.id == id && !s.isLoading && s.playlistSongs.length > 0; }, { timeout: 8000 }, pId);
+        return test.page.evaluate(`(async () => {
+            const page = document.querySelector('playlists-page'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            await page.loadPlaylists(true);  // the names of the two
+            const real = window.fetch;
+            let letGo, held = 0;
+            const later = new Promise((r) => { letGo = r; });
+            window.fetch = async (url, options) => { const answer = await real(url, options); if (${request}.test(options?.body || '')) { held++; await later; } return answer; };
+            (${act})(page);
+            await wait(200);
+            window.location.hash = '/playlists/${qId}/';
+            for (let i = 0; i < 80 && !(page.state.currentPlaylist?.id == ${qId} && !page.state.isLoading); i++) await wait(50);
+            const before = page.state.playlistSongs.length;
+            letGo();
+            await wait(600);
+            window.fetch = real;
+            return { held, before, rows: page.state.playlistSongs.slice(0, 5).map((s) => s?.uuid.slice(0, 4)).join(), total: page.state.totalCount, name: page.state.currentPlaylist.name, dialog: page.state.showRenameDialog };
+        })()`);
+    };
+    const make = async (name, uuids) => {
+        const { id } = (await test.apiCall('playlists_create', { name })).result;
+        await test.apiCall('playlists_add_songs', { playlist_id: id, song_uuids: uuids });
+        return id;
+    };
+
+    await test.test('a late answer for one playlist does not change the one that is on show now', async () => {
+        const stamp = Date.now();
+        const P = await make(`P ${stamp}`, Array.from({ length: 150 }, (_, i) => [a, b, c][i % 3]));
+        const Q = await make(`Q ${stamp}`, [d, c, b]);
+        const wrong = [];
+        const want = JSON.stringify({ held: 1, before: 3, rows: [d, c, b].map((u) => u.slice(0, 4)).join(), total: 3, name: `Q ${stamp}`, dialog: false });
+        for (const [what, request, act] of [
+            ['its second page', '/playlists_get_songs.*"cursor":"/', '(page) => { page.loadPlaylistDetail(page.state.currentPlaylist.id); }'],
+            ['a removal', '/"playlists_remove_song"/', '(page) => { page.handleRemoveSong(page.state.currentPlaylist.id, page.state.playlistSongs[0], 0); }'],
+            ['a selection removed', '/"playlists_remove_songs"/', '(page) => { page.state.selectedIndices = new Set([0, 1]); page.handleDeleteSelected(); }'],
+            ['a song added', '/"playlists_add_song"/', '(page) => { page.handleAddSongToPlaylist(page.state.playlistSongs[0], new Event("click")); }'],
+            ['a sort', '/"playlists_sort"/', '(page) => { page.handleSortPlaylist("title", "asc"); }'],
+            ['a new name', '/"playlists_update"/', '(page) => { page.showRenamePlaylistDialog(); page.state.renameNewName = "Other"; page.handleRenamePlaylist(); }'],
+        ]) {
+            const got = JSON.stringify(await late(P, Q, request, act));
+            if (got !== want) wrong.push(`${what}: ${got}`);
+        }
+        await test.assertEqual(wrong.join('\n'), '');
+        for (const id of [P, Q]) await test.apiCall('playlists_delete', { playlist_id: id });
+    });
+
     await test.test('queue with a duplicate saved as playlist keeps both copies', async () => {
         await test.apiCall('queue_clear', {});
         await test.apiCall('queue_add', { song_uuids: [a, b, a] });
