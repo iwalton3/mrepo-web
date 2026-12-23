@@ -91,8 +91,8 @@
     box-shadow: inset 0 1px 0 #4c5470, inset 0 -1px 0 #2c3350;
     --surface-100: #1a1e2b;
 }
-:root[data-theme="obsidian"] :is(.title, .np-title) { text-shadow: 0 1px 2px #000; }
-:root[data-theme="obsidian"] :is(.artist, .np-artist) { color: #cdd3e2; text-shadow: 0 1px 2px #000; }
+:root[data-theme="obsidian"] :is(.mini-player .title, .player-bar .np-title) { text-shadow: 0 1px 2px #000; }
+:root[data-theme="obsidian"] :is(.mini-player .artist, .player-bar .np-artist) { color: #cdd3e2; text-shadow: 0 1px 2px #000; }
 :root[data-theme="obsidian"] .player-bar .time { color: #cdd3e2; }
 :root[data-theme="obsidian"] player-readout { display: block; flex: none; }
 :root[data-theme="obsidian"] .mini-player .song-info:has(.live) { gap: 14px; }

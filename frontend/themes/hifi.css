@@ -104,7 +104,7 @@
 :root[data-theme="hifi"] .player-bar.plain { --pa1: var(--amber); }
 :root[data-theme="hifi"] .player-bar.radio { --pa1: #b8e06a; }
 :root[data-theme="hifi"] .player-bar.temp { --pa1: #ff7d5c; }
-:root[data-theme="hifi"] :is(.title, .np-title) { color: var(--pa1); }
+:root[data-theme="hifi"] :is(.mini-player .title, .player-bar .np-title) { color: var(--pa1); }
 :root[data-theme="hifi"] :is(.mini-player .song-info, .np-song) {
     align-self: stretch;
     gap: 14px;
@@ -119,7 +119,7 @@
 :root[data-theme="hifi"] .np-song .fav-btn.active, :root[data-theme="hifi"] .np-song .fav-btn.active:hover { color: #ff7d6b; }
 :root[data-theme="hifi"] :is(.song-text, .np-text) { flex: 1; container-type: inline-size; overflow: hidden; }
 :root[data-theme="hifi"] .mini-player .song-info:hover .title { text-decoration: none; }
-:root[data-theme="hifi"] :is(.title, .np-title) {
+:root[data-theme="hifi"] :is(.mini-player .title, .player-bar .np-title) {
     width: max-content;
     overflow: visible;
     font: 16px/21px 'mrepo Pixel', monospace;
@@ -128,9 +128,9 @@
     text-shadow: 0 0 7px color-mix(in srgb, var(--pa1) 55%, transparent);
 }
 @supports (width: round(1px, 1px)) {
-    :root[data-theme="hifi"] :is(.title, .np-title) { transform: translateX(round(down, var(--ticker) * min(0px, 100cqw - 100%), 4px)); }
+    :root[data-theme="hifi"] :is(.mini-player .title, .player-bar .np-title) { transform: translateX(round(down, var(--ticker) * min(0px, 100cqw - 100%), 4px)); }
 }
-:root[data-theme="hifi"] :is(.artist, .np-artist) { font-size: 0.75rem; color: color-mix(in srgb, var(--pa1) 70%, #2a1a0a); }
+:root[data-theme="hifi"] :is(.mini-player .artist, .player-bar .np-artist) { font-size: 0.75rem; color: color-mix(in srgb, var(--pa1) 70%, #2a1a0a); }
 :root[data-theme="hifi"] player-readout { display: block; flex: none; }
 :root[data-theme="hifi"] .readout { gap: 12px; flex-direction: row-reverse; }
 :root[data-theme="hifi"] .readout-time { font: 24px/1 'mrepo Dot', monospace; color: var(--pa1); text-shadow: 0 0 8px color-mix(in srgb, var(--pa1) 60%, transparent); }
@@ -171,7 +171,7 @@
 :root[data-theme="hifi"] .cl-button.secondary:not(.outlined):not(.text) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07); }
 
 @media (min-width: 768px) {
-    :root[data-theme="hifi"] .player-bar { grid-template-columns: minmax(0, 2fr) minmax(0, 360px) minmax(0, 0.7fr); padding-top: 0.75rem; padding-bottom: 0.75rem; }
+    :root[data-theme="hifi"] .player-bar { grid-template-columns: minmax(0, 2fr) minmax(0, 360px) minmax(8.25rem, 0.7fr); padding-top: 0.75rem; padding-bottom: 0.75rem; }
     :root[data-theme="hifi"] .player-bar:not(.plain) .play-btn { width: 46px; height: 46px; }
 
     /* The volume slider becomes a knob: the range input still does the work, invisibly on top */
@@ -205,6 +205,11 @@
     }
     :root[data-theme="hifi"] .mini-player .volume-section .volume-slider { position: absolute; left: 50%; width: 92px; height: 68px; margin-left: -46px; opacity: 0; cursor: ew-resize; }
     :root[data-theme="hifi"] .mini-player .volume-section:focus-within::before { outline: 2px solid #7a3d05; outline-offset: 3px; }
+}
+@media (min-width: 1024px) {
+    /* The knob, its scale and the slider on it, clear of the mute button on the left */
+    :root[data-theme="hifi"] .mini-player .volume-section { padding-left: 40px; }
+    :root[data-theme="hifi"] .mini-player .volume-section .volume-slider { left: calc(50% + 20px); }
 }
 @media (max-width: 1500px) {
     /* The time is under the seek bar already; the title needs the room */

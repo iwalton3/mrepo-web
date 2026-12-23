@@ -153,7 +153,7 @@
     color: var(--pa1);
 }
 :root[data-theme="llama"] :is(.song-text, .np-text) { flex: 1; container-type: inline-size; overflow: hidden; }
-:root[data-theme="llama"] :is(.title, .np-title) {
+:root[data-theme="llama"] :is(.mini-player .title, .player-bar .np-title) {
     /* A marquee, but only when the title is wider than its window */
     width: max-content;
     overflow: visible;
@@ -163,10 +163,10 @@
     animation: ticker 9s linear infinite alternate;
 }
 @supports (width: round(1px, 1px)) {
-    :root[data-theme="llama"] :is(.title, .np-title) { transform: translateX(round(down, var(--ticker) * min(0px, 100cqw - 100%), 4px)); }
+    :root[data-theme="llama"] :is(.mini-player .title, .player-bar .np-title) { transform: translateX(round(down, var(--ticker) * min(0px, 100cqw - 100%), 4px)); }
 }
 :root[data-theme="llama"] .mini-player .song-info:hover .title { text-decoration: none; }
-:root[data-theme="llama"] :is(.artist, .np-artist) { font-size: 0.75rem; color: color-mix(in srgb, var(--pa1) 72%, #000); }
+:root[data-theme="llama"] :is(.mini-player .artist, .player-bar .np-artist) { font-size: 0.75rem; color: color-mix(in srgb, var(--pa1) 72%, #000); }
 :root[data-theme="llama"] player-readout { display: block; flex: none; }
 :root[data-theme="llama"] .readout { flex-direction: column; align-items: flex-start; gap: 5px; }
 :root[data-theme="llama"] .readout-time { font: 24px/1 'mrepo Dot', monospace; color: var(--pa1); text-shadow: 0 0 6px color-mix(in srgb, var(--pa1) 45%, transparent); }

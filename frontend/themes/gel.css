@@ -164,7 +164,7 @@
 :root[data-theme="gel"] .player-bar.radio { --pa1: #7be35f; }
 :root[data-theme="gel"] .player-bar.temp { --pa1: #ffb547; }
 :root[data-theme="gel"] .tabbar { background: linear-gradient(#2a5272, #16364f 50%, #0f2a40 51%, #17405f); }
-:root[data-theme="gel"] :is(.title, .np-title) { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
+:root[data-theme="gel"] :is(.mini-player .title, .player-bar .np-title) { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
 :root[data-theme="gel"] player-readout { display: block; flex: none; }
 :root[data-theme="gel"] .mini-player .song-info:has(.live) { gap: 14px; }
 :root[data-theme="gel"] .readout-time { display: none; }

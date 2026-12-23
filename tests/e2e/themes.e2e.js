@@ -117,6 +117,47 @@ const watchMeter = (n = 8) => test.page.evaluate(async (count) => {
         await test.assertEqual(await test.page.evaluate(() => getComputedStyle(document.body).backgroundColor), before);
     });
 
+    await test.test('a theme styles the names in the player, not a .title on a page', async () => {
+        const looks = {};
+        for (const id of THEMES) {
+            await reloadWith(id, null);
+            looks[id] = await test.page.evaluate(() => {
+                const add = (cls) => {
+                    const p = document.createElement('p');
+                    p.className = cls;
+                    p.textContent = 'x';
+                    document.querySelector('.router-wrapper').append(p);
+                    const c = getComputedStyle(p);
+                    const look = [c.font, c.color, c.textShadow, c.width, c.animationName, c.margin].join(';');
+                    p.remove();
+                    return look;
+                };
+                const plain = add('');
+                return ['title', 'artist', 'np-title', 'np-artist'].filter((cls) => add(cls) !== plain).join();
+            });
+        }
+        await test.assertEqual(Object.entries(looks).filter(([, l]) => l).map((e) => e.join(': ')).join('; '), '');
+    });
+
+    await test.test('Hi-Fi: the mute button is not under the volume knob', async () => {
+        const hit = [];
+        for (const width of [1024, 1280]) {
+            await test.page.setViewport({ width, height: 800 });
+            await reloadWith('hifi', null);
+            await test.goto('/browse/');
+            await test.page.waitForSelector('.mini-player .volume-btn');
+            hit.push(await test.page.evaluate(() => {
+                const b = document.querySelector('.mini-player .volume-btn'), r = b.getBoundingClientRect();
+                const s = document.querySelector('.mini-player .volume-slider').getBoundingClientRect();
+                const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                return b.contains(e) && r.right <= s.left && s.right <= innerWidth ? 'ok' : `${innerWidth}: button to ${r.right}, slider ${s.left}-${s.right}`;
+            }));
+        }
+        await test.page.setViewport(DESKTOP);
+        await reloadWith('default', null);
+        await test.assertEqual(hit.join(), 'ok,ok');
+    });
+
     await test.test('the last theme picked wins, also where nothing can be stored', async () => {
         const chosen = await test.page.evaluate(async () => {
             const { setTheme, currentTheme } = await import('/stores/theme-store.js');

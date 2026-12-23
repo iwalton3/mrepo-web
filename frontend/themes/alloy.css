@@ -152,7 +152,7 @@
 }
 :root[data-theme="alloy"] .player-bar .np-song { grid-template: "time artist meter fav" 1fr "title title title title" 24px / auto minmax(0, 1fr) auto auto; }
 :root[data-theme="alloy"] :is(.song-text, .np-text), :root[data-theme="alloy"] player-readout, :root[data-theme="alloy"] .readout { display: contents; }
-:root[data-theme="alloy"] :is(.title, .np-title) {
+:root[data-theme="alloy"] :is(.mini-player .title, .player-bar .np-title) {
     grid-area: title;
     justify-self: start;
     width: max-content;
@@ -164,10 +164,10 @@
     animation: ticker 10s linear infinite alternate;
 }
 @supports (width: round(1px, 1px)) {
-    :root[data-theme="alloy"] :is(.title, .np-title) { transform: translateX(round(down, var(--ticker) * min(0px, 100cqw - 100%), 4px)); }
+    :root[data-theme="alloy"] :is(.mini-player .title, .player-bar .np-title) { transform: translateX(round(down, var(--ticker) * min(0px, 100cqw - 100%), 4px)); }
 }
 :root[data-theme="alloy"] .mini-player .song-info:hover .title { text-decoration: none; }
-:root[data-theme="alloy"] :is(.artist, .np-artist) { grid-area: artist; margin: 0; font-size: 0.75rem; color: color-mix(in srgb, var(--pa1) 95%, #2c559f); }
+:root[data-theme="alloy"] :is(.mini-player .artist, .player-bar .np-artist) { grid-area: artist; margin: 0; font-size: 0.75rem; color: color-mix(in srgb, var(--pa1) 95%, #2c559f); }
 :root[data-theme="alloy"] .np-song .fav-btn { grid-area: fav; margin-right: -6px; }
 :root[data-theme="alloy"] .readout-time { grid-area: time; font: 24px/1 'mrepo Dot', monospace; color: var(--pa1); }
 :root[data-theme="alloy"] .meter {
