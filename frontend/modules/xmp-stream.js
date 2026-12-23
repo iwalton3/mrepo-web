@@ -37,13 +37,15 @@ function params(q) {
 }
 
 async function open({ src, t, tempo, volume }) {
-  if (cached?.src !== src) {
+  // Ours from here on: another request may replace `cached` during any await
+  let entry = cached;
+  if (entry?.src !== src) {
     const r = await fetch(src);
     if (!r.ok) throw new Error(`Could not download the module (${r.status}).`);
-    cached = { src, bytes: new Uint8Array(await r.arrayBuffer()) };
+    entry = cached = { src, bytes: new Uint8Array(await r.arrayBuffer()) };
   }
+  const { bytes } = entry;
   const x = await Xmp.create(await getWasm());
-  const bytes = cached.bytes;  // cached may be replaced by the next song meanwhile
   // Loaded afresh each time: counting plays the song through, which changes the module.
   const toStart = () => {
     const err = x.load(bytes);
