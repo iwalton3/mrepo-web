@@ -716,6 +716,14 @@ const cases = {
         await player.addToQueue(D, true);
         await plays(D);
     },
+    'the radio from the temporary queue starts': async () => {
+        await go([A, B, C]);
+        await player.enterTempQueueMode();
+        await go([D, E]);
+        await player.startRadio(A.uuid);
+        await plays(A);
+        is(s.tempQueueMode, false, 'the temporary queue');
+    },
 };
 
 async function run(browser, user, songs, steps) {

@@ -5104,6 +5104,13 @@ class AudioController {
         }
     }
 
+    /** Leave the temporary queue for the radio. That silences the player, at once: no Pause of the user's. */
+    async _leaveTempQueueFor(press) {
+        const left = this.exitTempQueueMode();
+        if (press === this._pressed) this._silent = null;
+        await left;
+    }
+
     /**
      * Start SCA mode from current queue.
      */
@@ -5118,9 +5125,7 @@ class AudioController {
         // Radio is a synced, server-backed mode — it can't coexist with the
         // local-only temp queue. Tear temp mode down cleanly first so the
         // tempQueueMode flag doesn't end up contradicting a server-synced queue.
-        if (this.store.state.tempQueueMode) {
-            await this.exitTempQueueMode();
-        }
+        await this._leaveTempQueueFor(press);
 
         try {
             this.store.state.isLoading = true;
@@ -5170,9 +5175,7 @@ class AudioController {
         }
 
         // Radio can't coexist with the local-only temp queue (see startScaFromQueue).
-        if (this.store.state.tempQueueMode) {
-            await this.exitTempQueueMode();
-        }
+        await this._leaveTempQueueFor(press);
 
         try {
             this.store.state.isLoading = true;
@@ -5237,9 +5240,7 @@ class AudioController {
         // without it tempQueueMode and scaEnabled are both true, and the
         // server-backed radio queue gets persisted into the temp-queue store
         // then discarded on exit while the server still thinks radio is live)
-        if (this.store.state.tempQueueMode) {
-            await this.exitTempQueueMode();
-        }
+        await this._leaveTempQueueFor(press);
 
         try {
             this.store.state.isLoading = true;
