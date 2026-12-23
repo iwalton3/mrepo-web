@@ -327,7 +327,9 @@ def ai_extend_queue(count=10, diversity=0.2, details=None):
     # Add songs to queue
     songs_to_add = [s['uuid'] for s in result.get('songs', [])]
 
-    return {**queue_add(songs_to_add, details=details), 'added': songs_to_add}
+    result = queue_add(songs_to_add, details=details)
+    known = {row['uuid'] for row in result['rows']}  # a song the AI knows can have left the library
+    return {**result, 'added': [uuid for uuid in songs_to_add if uuid in known]}
 
 
 @api_method('ai_extend_playlist', require='user')

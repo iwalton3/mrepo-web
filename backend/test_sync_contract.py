@@ -744,6 +744,9 @@ class QueueAnswersContractTest(unittest.TestCase):
             self.assertEqual(r['added'], self.songs[4:6])
             self.assertEqual(r['order'], [self.songs[n] for n in (0, 1, 4, 5)])
             self.assertEqual(sorted(i['uuid'] for i in r['rows']), self.songs[4:6])
+            # The AI's index can know a song that has left the library
+            found = [{'uuid': 'gone'}, {'uuid': self.songs[3]}]
+            self.assertEqual(ai_mod.ai_extend_queue(details=DETAILS)['added'], [self.songs[3]])
             found = []
             self.assertEqual(ai_mod.ai_extend_queue(details=DETAILS)['added'], [])
         finally:
