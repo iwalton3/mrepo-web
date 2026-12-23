@@ -10,6 +10,7 @@ from flask import current_app
 
 from ..app import api_method
 from ..db import get_db
+from .queue import queue_add
 
 
 # Timeout constants
@@ -283,7 +284,7 @@ def ai_extend_queue(count=10, diversity=0.2, details=None):
         diversity: 0-1, higher values add more variety
 
     Returns:
-        dict with 'added' list of UUIDs added to queue
+        dict with 'added' list of UUIDs added to queue, and the new queue as queue_add answers it
     """
     _check_ai_enabled()
 
@@ -326,24 +327,7 @@ def ai_extend_queue(count=10, diversity=0.2, details=None):
     # Add songs to queue
     songs_to_add = [s['uuid'] for s in result.get('songs', [])]
 
-    if songs_to_add:
-        # Get max position
-        cur.execute('''
-            SELECT COALESCE(MAX(position), -1) as max_pos
-            FROM user_queue WHERE user_id = ?
-        ''', (user_id,))
-        max_pos = cur.fetchone()['max_pos']
-
-        # Insert new songs
-        for i, uuid in enumerate(songs_to_add):
-            cur.execute('''
-                INSERT INTO user_queue (user_id, song_uuid, position)
-                VALUES (?, ?, ?)
-            ''', (user_id, uuid, max_pos + 1 + i))
-
-        db.commit()
-
-    return {'added': songs_to_add}
+    return {**queue_add(songs_to_add, details=details), 'added': songs_to_add}
 
 
 @api_method('ai_extend_playlist', require='user')

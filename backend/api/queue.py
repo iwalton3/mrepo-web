@@ -29,8 +29,20 @@ def _visible_index(cur, user_id):
     return max(0, min(row['before'], row['total'] - 1))
 
 
+def _write_queue(cur, user_id, uuids):
+    cur.execute("DELETE FROM user_queue WHERE user_id = ?", (user_id,))
+    cur.executemany("INSERT INTO user_queue (user_id, song_uuid, position) VALUES (?, ?, ?)",
+                    [(user_id, uuid, i) for i, uuid in enumerate(uuids)])
+
+
 def _close_gaps(cur, user_id):
     """Drop the hidden rows, number the rest from 0 and move queue_index along."""
+    # Without a row the top song is the current one (_visible_index), and the UPDATEs that keep a song
+    # current while the queue changes around it need a row to update
+    cur.execute("""
+        INSERT INTO user_playback_state (user_id, queue_index, updated_at) VALUES (?, 0, ?)
+        ON CONFLICT DO NOTHING
+    """, (user_id, datetime.utcnow()))
     cur.execute("""
         SELECT COUNT(*) AS total, COUNT(s.uuid) AS visible, MAX(q.position) AS last
         FROM user_queue q
@@ -47,10 +59,7 @@ def _close_gaps(cur, user_id):
         JOIN songs s ON s.uuid = q.song_uuid
         WHERE q.user_id = ? ORDER BY q.position
     """, (user_id,))
-    uuids = [r['song_uuid'] for r in cur.fetchall()]
-    cur.execute("DELETE FROM user_queue WHERE user_id = ?", (user_id,))
-    cur.executemany("INSERT INTO user_queue (user_id, song_uuid, position) VALUES (?, ?, ?)",
-                    [(user_id, uuid, i) for i, uuid in enumerate(uuids)])
+    _write_queue(cur, user_id, [r['song_uuid'] for r in cur.fetchall()])
     cur.execute("UPDATE user_playback_state SET queue_index = ? WHERE user_id = ?", (index, user_id))
 
 
@@ -67,22 +76,13 @@ def _reset_index(cur, user_id):
     """, (user_id, datetime.utcnow()))
 
 
-def _queue_state(cur, user_id):
-    """The queue and its playback state, as queue_list and every add answer it."""
-    cur.execute("""
-        SELECT s.uuid, s.type, s.category, s.genre, s.artist, s.album, s.title,
-               s.file, s.album_artist, s.track_number, s.disc_number, s.year,
-               s.duration_seconds, s.seekable, s.replay_gain_track, s.replay_gain_album,
-               s.key, s.bpm, q.position
-        FROM user_queue q
-        JOIN songs s ON q.song_uuid = s.uuid
-        WHERE q.user_id = ?
-        ORDER BY q.position
-    """, (user_id,))
-    items = rows_to_list(cur.fetchall())
-    for i, item in enumerate(items):
-        item['position'] = i
+SONG_COLUMNS = """s.uuid, s.type, s.category, s.genre, s.artist, s.album, s.title,
+                      s.file, s.album_artist, s.track_number, s.disc_number, s.year,
+                      s.duration_seconds, s.seekable, s.replay_gain_track, s.replay_gain_album,
+                      s.key, s.bpm"""
 
+
+def _playback(cur, user_id):
     cur.execute("""
         SELECT play_mode, sca_enabled, volume, active_device_id, active_device_seq
         FROM user_playback_state WHERE user_id = ?
@@ -90,23 +90,55 @@ def _queue_state(cur, user_id):
     state = cur.fetchone()
 
     return {
-        'items': items,
         'queueIndex': _visible_index(cur, user_id),
         'activeDeviceId': state['active_device_id'] if state else None,
         'activeDeviceSeq': state['active_device_seq'] if state else 0,
         'playMode': state['play_mode'] if state else 'sequential',
         'scaEnabled': bool(state['sca_enabled']) if state else False,
-        'volume': state['volume'] if state else 1.0,
-        'nextCursor': None,
-        'hasMore': False
+        'volume': state['volume'] if state else 1.0
     }
+
+
+def _changed(cur, user_id, brought_in=()):
+    """What every change of the queue answers, read in its own transaction: the order as uuids, the
+    playback state, and in full only the songs it brought in. The client has the others: a queue of
+    5,000 songs in full is over 2 MB."""
+    cur.execute("""
+        SELECT q.song_uuid FROM user_queue q
+        JOIN songs s ON s.uuid = q.song_uuid
+        WHERE q.user_id = ? ORDER BY q.position
+    """, (user_id,))
+    order = [row['song_uuid'] for row in cur.fetchall()]
+
+    rows, wanted = [], list(dict.fromkeys(brought_in))
+    for i in range(0, len(wanted), 500):
+        chunk = wanted[i:i + 500]
+        cur.execute(f"SELECT {SONG_COLUMNS} FROM songs s WHERE s.uuid IN ({','.join('?' * len(chunk))})", chunk)
+        rows += rows_to_list(cur.fetchall())
+    return {'order': order, 'rows': rows, 'queueLength': len(order), **_playback(cur, user_id)}
 
 
 @api_method('queue_list', require='user')
 def queue_list(cursor=None, limit=None, details=None):
     """Get the current user's queue."""
     # Note: cursor/limit ignored - queue is returned in full
-    return _queue_state(get_db().cursor(), details['user_id'])
+    cur = get_db().cursor()
+    user_id = details['user_id']
+    cur.execute("BEGIN")  # the rows and the index are of one moment
+    try:
+        cur.execute(f"""
+            SELECT {SONG_COLUMNS}, q.position
+            FROM user_queue q
+            JOIN songs s ON q.song_uuid = s.uuid
+            WHERE q.user_id = ?
+            ORDER BY q.position
+        """, (user_id,))
+        items = rows_to_list(cur.fetchall())
+        for i, item in enumerate(items):
+            item['position'] = i
+        return {'items': items, **_playback(cur, user_id), 'nextCursor': None, 'hasMore': False}
+    finally:
+        cur.execute("COMMIT")
 
 
 def _known_songs(cur, uuids):
@@ -125,7 +157,7 @@ def queue_add(song_uuids, position=None, replace=False, details=None, _conn=None
     """Add songs to the queue: at the end, at `position`, or in place of the whole queue.
 
     With no known song among them nothing changes, also with `replace`.
-    Answers {added, queueLength} and, outside a sync batch, what queue_list answers.
+    Answers {added, queueLength} and, outside a sync batch, the new queue as _changed() has it.
     """
     if replace and position is not None:
         raise ValueError('replace takes no position')
@@ -177,9 +209,9 @@ def queue_add(song_uuids, position=None, replace=False, details=None, _conn=None
             return {'added': len(uuids), 'queueLength': cur.fetchone()[0]}
 
         # Read before the commit: with two replaces at once each caller gets its own queue
-        state = _queue_state(cur, user_id)
+        state = _changed(cur, user_id, uuids)
         cur.execute("COMMIT")
-        return {**state, 'added': len(uuids), 'queueLength': len(state['items'])}
+        return {**state, 'added': len(uuids)}
     except Exception as e:
         if own_conn:
             try:
@@ -339,9 +371,7 @@ def queue_remove(positions=None, items=None, details=None, _conn=None):
         songs = [row['song_uuid'] for i, row in enumerate(cur.fetchall()) if i not in removed]
 
         if removed:
-            cur.execute("DELETE FROM user_queue WHERE user_id = ?", (user_id,))
-            cur.executemany("INSERT INTO user_queue (user_id, song_uuid, position) VALUES (?, ?, ?)",
-                            [(user_id, uuid, i) for i, uuid in enumerate(songs)])
+            _write_queue(cur, user_id, songs)
 
             # Removal preserves order, so the current song moves up by the number of removed rows
             # before it. If it was removed itself, the song that takes its row becomes current.
@@ -356,9 +386,11 @@ def queue_remove(positions=None, items=None, details=None, _conn=None):
                     WHERE user_id = ?
                 """, (max(0, min(new_index, len(songs) - 1)), datetime.utcnow(), user_id))
 
+        result = {'removed': len(removed), 'skippedItems': skipped, 'queueLength': len(songs)}
         if own_conn:
+            result.update(_changed(cur, user_id))
             cur.execute("COMMIT")
-        return {'removed': len(removed), 'skippedItems': skipped, 'queueLength': len(songs)}
+        return result
     except Exception as e:
         if own_conn:
             try:
@@ -388,9 +420,11 @@ def queue_clear(details=None, _conn=None):
 
         _reset_index(cur, user_id)
 
+        result = {'cleared': count}
         if own_conn:
+            result.update(_changed(cur, user_id))
             cur.execute("COMMIT")
-        return {'cleared': count}
+        return result
     except Exception as e:
         if own_conn:
             try:
@@ -433,13 +467,7 @@ def queue_reorder(from_pos, to_pos, details=None, _conn=None):
         songs.insert(to_pos, song)
 
         # Update database
-        cur.execute("DELETE FROM user_queue WHERE user_id = ?", (user_id,))
-
-        for i, uuid in enumerate(songs):
-            cur.execute("""
-                INSERT INTO user_queue (user_id, song_uuid, position)
-                VALUES (?, ?, ?)
-            """, (user_id, uuid, i))
+        _write_queue(cur, user_id, songs)
 
         # Maintain queue_index so the currently-playing song stays anchored
         # after the move (otherwise the stored index keeps pointing at whatever
@@ -463,9 +491,11 @@ def queue_reorder(from_pos, to_pos, details=None, _conn=None):
                 WHERE user_id = ?
             """, (new_index, datetime.utcnow(), user_id))
 
+        result = {'success': True}
         if own_conn:
+            result.update(_changed(cur, user_id))
             cur.execute("COMMIT")
-        return {'success': True}
+        return result
     except ValueError:
         raise
     except Exception as e:
@@ -485,9 +515,6 @@ def queue_reorder_batch(from_positions, to_position, details=None, _conn=None):
     cur = conn.cursor()
     user_id = details['user_id']
 
-    if not from_positions:
-        return {'success': True}
-
     try:
         if own_conn:
             cur.execute("BEGIN IMMEDIATE")
@@ -500,14 +527,16 @@ def queue_reorder_batch(from_positions, to_position, details=None, _conn=None):
         all_uuids = [row['song_uuid'] for row in cur.fetchall()]
 
         # Deduplicate/normalize the source positions and drop out-of-range ones
-        from_positions_sorted = sorted(set(int(p) for p in from_positions))
+        from_positions_sorted = sorted(set(int(p) for p in from_positions or []))
         to_position = int(to_position)
         valid_positions = [p for p in from_positions_sorted if 0 <= p < len(all_uuids)]
 
         if not valid_positions:
+            result = {'success': True, 'moved': 0}
             if own_conn:
+                result.update(_changed(cur, user_id))
                 cur.execute("COMMIT")
-            return {'success': True, 'moved': 0}
+            return result
 
         # Extract items to move (maintaining relative order)
         items_to_move = [all_uuids[p] for p in valid_positions]
@@ -529,13 +558,7 @@ def queue_reorder_batch(from_positions, to_position, details=None, _conn=None):
         new_queue = remaining[:adjusted_target] + items_to_move + remaining[adjusted_target:]
 
         # Update database
-        cur.execute("DELETE FROM user_queue WHERE user_id = ?", (user_id,))
-
-        for i, uuid in enumerate(new_queue):
-            cur.execute("""
-                INSERT INTO user_queue (user_id, song_uuid, position)
-                VALUES (?, ?, ?)
-            """, (user_id, uuid, i))
+        _write_queue(cur, user_id, new_queue)
 
         # Maintain queue_index across the batch move (positional, exact).
         cur.execute("SELECT queue_index FROM user_playback_state WHERE user_id = ?", (user_id,))
@@ -561,9 +584,11 @@ def queue_reorder_batch(from_positions, to_position, details=None, _conn=None):
                 WHERE user_id = ?
             """, (new_index, datetime.utcnow(), user_id))
 
+        result = {'success': True, 'moved': len(items_to_move)}
         if own_conn:
+            result.update(_changed(cur, user_id))
             cur.execute("COMMIT")
-        return {'success': True, 'moved': len(items_to_move)}
+        return result
     except Exception as e:
         if own_conn:
             try:
@@ -574,13 +599,15 @@ def queue_reorder_batch(from_positions, to_position, details=None, _conn=None):
 
 
 @api_method('queue_set_index', require='user')
-def queue_set_index(index, device_id=None, seq=None, details=None, _conn=None):
+def queue_set_index(index, device_id=None, seq=None, uuid=None, details=None, _conn=None):
     """Set the current playback position in the queue.
 
     Args:
         index: Position in queue
         device_id: Unique device identifier (for per-device sequence tracking)
         seq: Sequence number from this device (monotonically increasing per device)
+        uuid: The song in that row as the client saw it. If the row has another song by now, its
+            nearest row counts; if the song is gone, the number does
     """
     own_conn = _conn is None
     conn = _conn if _conn else get_db()
@@ -590,7 +617,6 @@ def queue_set_index(index, device_id=None, seq=None, details=None, _conn=None):
     try:
         if own_conn:
             cur.execute("BEGIN IMMEDIATE")
-        _close_gaps(cur, user_id)
 
         # New device+seq approach: each device has its own sequence counter
         if device_id is not None and seq is not None:
@@ -607,6 +633,14 @@ def queue_set_index(index, device_id=None, seq=None, details=None, _conn=None):
                     cur.execute("ROLLBACK")
                 return {'success': True, 'skipped': True, 'reason': 'stale_seq'}
 
+        # After the check: a stale number writes nothing, also inside a sync batch
+        _close_gaps(cur, user_id)
+        if uuid is not None:
+            found, _skipped = _resolve_verified_queue_positions(cur, user_id, [{'position': index, 'uuid': uuid}])
+            cur.execute("SELECT COUNT(*) FROM user_queue WHERE user_id = ?", (user_id,))
+            index = found[0] if found else max(0, min(int(index), cur.fetchone()[0] - 1))
+
+        if device_id is not None and seq is not None:
             # Update this device's seq
             cur.execute("""
                 INSERT INTO device_queue_seqs (user_id, device_id, seq)
@@ -713,13 +747,7 @@ def _queue_sort_locked(cur, user_id, sort_by, order):
     songs = [row['song_uuid'] for row in cur.fetchall()]
 
     # Update positions
-    cur.execute("DELETE FROM user_queue WHERE user_id = ?", (user_id,))
-
-    for i, uuid in enumerate(songs):
-        cur.execute("""
-            INSERT INTO user_queue (user_id, song_uuid, position)
-            VALUES (?, ?, ?)
-        """, (user_id, uuid, i))
+    _write_queue(cur, user_id, songs)
 
     # Find new index of current song (handling duplicates)
     new_index = 0
@@ -745,8 +773,9 @@ def _queue_sort_locked(cur, user_id, sort_by, order):
         WHERE user_id = ?
     """, (new_index, datetime.utcnow(), user_id))
 
+    result = {'success': True, 'newIndex': new_index, **_changed(cur, user_id)}
     cur.execute("COMMIT")
-    return {'success': True, 'queueLength': len(songs), 'newIndex': new_index}
+    return result
 
 
 @api_method('queue_save_as_playlist', require='user')

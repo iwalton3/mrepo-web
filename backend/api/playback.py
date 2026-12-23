@@ -18,16 +18,20 @@ def playback_get_state(details=None):
     cur = conn.cursor()
     user_id = details['user_id']
 
-    cur.execute("""
-        SELECT sca_enabled, play_mode, volume
-        FROM user_playback_state WHERE user_id = ?
-    """, (user_id,))
-
-    row = cur.fetchone()
+    cur.execute("BEGIN")  # the index and the rest are of one moment
+    try:
+        cur.execute("""
+            SELECT sca_enabled, play_mode, volume
+            FROM user_playback_state WHERE user_id = ?
+        """, (user_id,))
+        row = cur.fetchone()
+        index = _visible_index(cur, user_id)
+    finally:
+        cur.execute("COMMIT")
 
     if row:
         return {
-            'queueIndex': _visible_index(cur, user_id),
+            'queueIndex': index,
             'scaEnabled': bool(row['sca_enabled']),
             'playMode': row['play_mode'],
             'volume': row['volume']

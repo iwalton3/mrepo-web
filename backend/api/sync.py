@@ -346,7 +346,7 @@ def _execute_sync_op(op_type, payload, details, _conn=None):
         'queue.setIndex': lambda p: queue.queue_set_index(
             _get_param(p, 'index', 'queue_index', default=0),
             device_id=_get_param(p, 'deviceId', 'device_id'),
-            seq=p.get('seq'),
+            seq=p.get('seq'), uuid=p.get('uuid'),
             details=details, _conn=_conn),
         'queue.reorder': lambda p: _sync_queue_reorder(p, details, _conn),
         'queue.reorderBatch': lambda p: _sync_queue_reorder_batch(p, details, _conn),

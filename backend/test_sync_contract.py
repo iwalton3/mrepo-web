@@ -40,6 +40,7 @@ from backend.api import history as history_mod  # noqa: E402
 from backend.api import songs as songs_mod  # noqa: E402
 from backend.api import browse as browse_mod  # noqa: E402
 from backend.api import admin as admin_mod  # noqa: E402
+from backend.api import ai as ai_mod  # noqa: E402
 from backend import music_search  # noqa: E402
 
 USER = 'contract-test-user'
@@ -47,7 +48,7 @@ DETAILS = {'user_id': USER}
 
 # Modules whose module-level get_db reference must be redirected to the scratch DB
 _PATCH_MODULES = [queue_mod, sync_mod, playlists_mod, preferences_mod,
-                  playback_mod, history_mod, songs_mod, browse_mod, admin_mod]
+                  playback_mod, history_mod, songs_mod, browse_mod, admin_mod, ai_mod]
 
 
 def _make_conn(db_path):
@@ -599,10 +600,7 @@ class QueueReplaceContractTest(unittest.TestCase):
         self.assertEqual((row['queue_index'], row['active_device_id'], row['active_device_seq']),
                          (0, 'dev-a', 5))
         self.assertEqual((r['added'], r['queueLength']), (3, 3))
-        # The answer is what queue_list says, so the client need not ask again
-        self.assertEqual([i['uuid'] for i in r['items']], want)
-        listed = queue_mod.queue_list(details=DETAILS)
-        self.assertEqual({k: r[k] for k in listed}, listed)
+        self.assertEqual(r['order'], want)
 
     def test_nothing_to_add_changes_nothing(self):
         self._seed()
@@ -682,7 +680,7 @@ class QueueReplaceContractTest(unittest.TestCase):
             for _ in range(100):
                 start.wait()
                 r = queue_mod.queue_add(mine, replace=True, details=DETAILS)
-                if [i['uuid'] for i in r['items']] != mine or r['queueIndex'] != 0:
+                if r['order'] != mine or r['queueIndex'] != 0:
                     wrong.append(('answer', r))
                 end.wait()
             local.conn.close()
@@ -700,6 +698,173 @@ class QueueReplaceContractTest(unittest.TestCase):
             t.join()
         self.assertFalse(start.broken or end.broken, 'a thread died')
         self.assertEqual(wrong, [])
+
+
+class QueueAnswersContractTest(unittest.TestCase):
+    """What a change of the queue answers, and which song stays the current one."""
+
+    setUp = SyncContractTest.setUp
+    tearDown = SyncContractTest.tearDown
+    _push_and_commit = SyncContractTest._push_and_commit
+
+    def _call(self, method, *args, **options):
+        module = playlists_mod if method.startswith('playlists') else queue_mod
+        return getattr(module, method)(*args, details=DETAILS, **options)
+
+    def test_the_queue_and_its_index_are_of_one_moment(self):
+        """Another connection deletes a song between the two reads."""
+        self.conn.execute('PRAGMA journal_mode=WAL')
+        other, real = _make_conn(self.db_path), queue_mod._visible_index
+        for name, read in (('queue_list', lambda: (lambda r: r['items'][r['queueIndex']]['uuid'])(self._call('queue_list'))),
+                           ('playback_get_state', lambda: playback_mod.playback_get_state(details=DETAILS)['queueIndex'])):
+            with self.subTest(name):
+                self._show(0)
+                self._seed([0, 1, 2], 1)
+                want = read()
+
+                def race(cur, user_id):
+                    other.execute("DELETE FROM songs WHERE uuid = ?", (self.songs[0],))
+                    return real(cur, user_id)
+                queue_mod._visible_index = playback_mod._visible_index = race
+                try:
+                    self.assertEqual(read(), want)
+                finally:
+                    queue_mod._visible_index = playback_mod._visible_index = real
+        other.close()
+
+    def test_extend_queue_answers_like_an_add(self):
+        real = ai_mod._check_ai_enabled, ai_mod._get_ai_config, ai_mod._ai_request
+        found = [{'uuid': u} for u in self.songs[4:6]]
+        ai_mod._check_ai_enabled = lambda: None
+        ai_mod._get_ai_config = lambda: {'service_timeout': 1}
+        ai_mod._ai_request = lambda *args, **options: {'songs': found}
+        try:
+            self._seed([0, 1], 1)
+            r = ai_mod.ai_extend_queue(details=DETAILS)
+            self.assertEqual(r['added'], self.songs[4:6])
+            self.assertEqual(r['order'], [self.songs[n] for n in (0, 1, 4, 5)])
+            self.assertEqual(sorted(i['uuid'] for i in r['rows']), self.songs[4:6])
+            found = []
+            self.assertEqual(ai_mod.ai_extend_queue(details=DETAILS)['added'], [])
+        finally:
+            ai_mod._check_ai_enabled, ai_mod._get_ai_config, ai_mod._ai_request = real
+
+    # From here to the end of the class: the same text in mrepo-web's backend/test_sync_contract.py and in
+    # swapi-apps' scripts/test_sync_contract.py. One client talks to both.
+
+    def _seed(self, numbers, index=None, seq=None):
+        """The queue holds these songs, by number; the index is stored only if given."""
+        self.conn.execute("DELETE FROM user_queue")
+        self.conn.execute("DELETE FROM user_playback_state")
+        self.conn.execute("DELETE FROM device_queue_seqs")
+        self.conn.executemany("INSERT INTO user_queue (user_id, song_uuid, position) VALUES (?, ?, ?)",
+                              [(USER, self.songs[n], i) for i, n in enumerate(numbers)])
+        if index is not None:
+            self._call('queue_set_index', index, *(('dev-a', seq) if seq else ()))
+
+    def _hide(self, number):
+        self.conn.execute("DELETE FROM songs WHERE uuid = ?", (self.songs[number],))
+
+    def _show(self, number):
+        self.conn.execute("INSERT OR IGNORE INTO songs (uuid, file, title) VALUES (?, ?, ?)",
+                          (self.songs[number], f'/music/{self.songs[number]}.flac', self.songs[number]))
+
+    def _seen(self):
+        """(song numbers in order, the current one)"""
+        r = self._call('queue_list')
+        numbers = [int(i['uuid'][-1]) for i in r['items']]
+        return numbers, numbers[r['queueIndex']] if numbers else None
+
+    def test_every_change_answers_with_the_new_queue(self):
+        s = self.songs
+        playlist = self._call('playlists_create', 'two')['id']
+        self._call('playlists_add_songs', playlist, [s[4], s[5]])
+        self.conn.execute("UPDATE songs SET artist = 'X' WHERE uuid = ?", (s[4],))
+        for name, args, options, brought_in in (
+                ('queue_add', ([s[4], s[5], s[4]],), {}, [4, 5]),
+                ('queue_add', ([s[5]], 1), {}, [5]),
+                ('queue_add', ([s[5], s[4]],), {'replace': True}, [4, 5]),
+                ('queue_add', (['gone'],), {}, []),
+                ('queue_add_by_filter', (), {'artist': 'X'}, [4]),
+                ('queue_add_by_playlist', (playlist,), {}, [4, 5]),
+                ('queue_remove', (), {'items': [{'position': 0, 'uuid': s[1]}]}, []),
+                ('queue_remove', (), {'items': [{'position': 0, 'uuid': 'gone'}]}, []),
+                ('queue_reorder', (0, 2), {}, []),
+                ('queue_reorder', (1, 1), {}, []),
+                ('queue_reorder_batch', ([0, 1], 3), {}, []),
+                ('queue_reorder_batch', ([], 0), {}, []),
+                ('queue_reorder_batch', ([99], 0), {}, []),
+                ('queue_sort', ('title', 'desc'), {}, []),
+                ('queue_clear', (), {}, [])):
+            with self.subTest(name, args=args, **options):
+                # Song 0 has left the library, and song 1 is in the queue twice; the second one plays
+                self._show(0)
+                self._seed([0, 1, 2, 1, 3], 3, 7)
+                self._hide(0)
+                r = self._call(name, *args, **options)
+                listed = self._call('queue_list')
+                self.assertEqual(r['order'], [i['uuid'] for i in listed['items']])
+                same = ('queueIndex', 'playMode', 'scaEnabled', 'volume', 'activeDeviceId', 'activeDeviceSeq')
+                self.assertEqual({k: r[k] for k in same}, {k: listed[k] for k in same})
+                self.assertEqual(r['queueLength'], len(r['order']))
+                self.assertEqual(sorted(i['uuid'] for i in r['rows']), [s[n] for n in brought_in])
+                for row in r['rows']:
+                    row_in_list = next(i for i in listed['items'] if i['uuid'] == row['uuid'])
+                    self.assertEqual(row, {k: v for k, v in row_in_list.items() if k != 'position'})
+        self._seed([])
+        self.assertEqual(self._call('queue_sort', 'title')['order'], [])
+
+    def test_the_counts_stay(self):
+        for name, args, options, want in (
+                ('queue_add', ([self.songs[3], 'gone'],), {}, {'added': 1}),
+                ('queue_remove', (), {'items': [{'position': 0, 'uuid': self.songs[0]}, {'position': 1, 'uuid': 'gone'}]},
+                 {'removed': 1, 'skippedItems': 1}),
+                ('queue_reorder', (0, 1), {}, {'success': True}),
+                ('queue_reorder_batch', ([0, 1], 3), {}, {'success': True, 'moved': 2}),
+                ('queue_sort', ('title', 'desc'), {}, {'success': True, 'newIndex': 1}),
+                ('queue_clear', (), {}, {'cleared': 3})):
+            with self.subTest(name):
+                self._seed([0, 1, 2], 1)
+                r = self._call(name, *args, **options)
+                self.assertEqual({k: r[k] for k in want}, want)
+                # Inside a sync batch nobody reads the answer: the counts alone
+                self._seed([0, 1, 2], 1)
+                if name != 'queue_sort':
+                    r = self._call(name, *args, _conn=self.conn, **options)
+                    self.assertEqual({k: r[k] for k in want}, want)
+                    self.assertNotIn('order', r)
+
+    def test_the_top_song_is_current_before_the_first_play(self):
+        s = self.songs
+        for name, args in (('queue_add', ([s[5]], 0)), ('queue_reorder', (1, 0)), ('queue_reorder_batch', ([1, 2], 0)),
+                           ('queue_sort', ('title', 'asc'))):
+            with self.subTest(name):
+                self._seed([3, 1, 2])
+                self.assertEqual(self._seen()[1], 3)
+                self._call(name, *args)
+                self.assertEqual(self._seen()[1], 3)
+
+    def test_a_stale_index_in_a_batch_writes_nothing(self):
+        self._show(0)
+        self._seed([0, 1, 2], 1, 5)
+        self._hide(0)
+        self._push_and_commit([('queue.setIndex', {'index': 0, 'deviceId': 'dev-a', 'seq': 5})])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM user_queue").fetchone()[0], 3)
+
+    def test_an_index_follows_its_song(self):
+        s = self.songs
+        for what, uuid, index, want in (('it has moved up', s[3], 3, 3), ('its row holds it', s[2], 1, 2),
+                                        ('it is gone', 'gone', 1, 2), ('it is gone, and so is the row', 'gone', 9, 4),
+                                        ('no uuid', None, 1, 2)):
+            for how in ('direct', 'sync'):
+                with self.subTest(what, how=how):
+                    self._seed([1, 2, 3, 4], 0, 1)
+                    song = {} if uuid is None else {'uuid': uuid}
+                    if how == 'sync':
+                        self._push_and_commit([('queue.setIndex', {'index': index, 'deviceId': 'dev-a', 'seq': 2, **song})])
+                    else:
+                        self._call('queue_set_index', index, 'dev-a', 2, **song)
+                    self.assertEqual(self._seen(), ([1, 2, 3, 4], want))
 
 
 class QueueRemoveChosenSongTest(unittest.TestCase):
