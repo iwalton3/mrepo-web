@@ -1,7 +1,7 @@
 {
   "about": "What the instant search answers on synthetic_library.py. `first` is the first entry of a section, `has` / `hasNot` names anywhere in it, `empty` sections without an entry. Albums are written \"artist / album\", songs \"artist / title\".",
   "cases": [
-    { "query": "aqua", "first": { "artists": "Aqua", "albums": "Aqua / Fishbowl" }, "has": { "artists": ["Aquafresco", "Aqua Timers"], "albums": ["Paneway / Lost in a Dark Aquarium"] } },
+    { "query": "aqua", "first": { "artists": "Aqua", "albums": "Aqua / Fishbowl", "folders": "/lib/known/Aqua" }, "has": { "artists": ["Aquafresco", "Aqua Timers"], "albums": ["Paneway / Lost in a Dark Aquarium"] } },
     { "query": "AQUA ", "first": { "artists": "Aqua" } },
     { "query": "aqua fish", "first": { "albums": "Aqua / Fishbowl" }, "empty": ["artists"] },
     { "query": "pale ferry dark side", "first": { "albums": "Pale Ferry / The Dark Side of the Hill" }, "hasNot": { "albums": ["Side Dish / Dark Matter", "Pale Ferry / Animal Farm"] } },

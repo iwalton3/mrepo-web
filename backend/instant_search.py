@@ -9,7 +9,9 @@ It needs only a connection with the tables songs and songs_fts. What it should a
 tests/harness/search-cases.json.
 """
 
-from .music_search import album_copies, fold, words_of
+from collections import Counter
+
+from .music_search import album_copies, copy_folder, fold, prefix_range, song_name, words_of
 
 # How many songs are read to choose the best from; the full-text rank decides which
 SONG_CANDIDATES = 400
@@ -76,43 +78,85 @@ def _albums(cur, q, limit):
 
 
 def _songs(cur, q, limit):
-    rows = cur.execute("""
-        SELECT s.uuid, s.title, s.artist, s.album, s.category, s.genre, s.file, s.duration_seconds, s.seekable
+    fields = 's.uuid, s.title, s.artist, s.album, s.category, s.genre, s.file, s.duration_seconds, s.seekable'
+    rows = cur.execute(f"""
+        SELECT {fields}
         FROM (SELECT rowid, rank FROM songs_fts WHERE songs_fts MATCH ? AND rank MATCH 'bm25(0, 10, 5, 3)'
               ORDER BY rank LIMIT ?) f
         JOIN songs s ON s.rowid = f.rowid ORDER BY f.rank
     """, (match(['title', 'artist', 'album'], q.words), SONG_CANDIDATES)).fetchall()
-    songs = {}
-    for r in rows:
-        key = (fold(r['title']), fold(r['artist']), fold(r['album']))
+    # The rank has no eye for the whole title: songs that are called just that can be below hundreds of others
+    rows += cur.execute(f"""
+        SELECT {fields} FROM songs_fts f JOIN songs s ON s.rowid = f.rowid
+        WHERE songs_fts MATCH ? ORDER BY length(s.title), s.rowid LIMIT ?
+    """, ('{title} : ^"' + ' '.join(q.words) + '"', SONG_CANDIDATES)).fetchall()
+    songs, places = {}, {}
+    for r in {r['uuid']: r for r in rows}.values():
+        key = (fold(song_name(r)), fold(r['artist']), fold(r['album']))
+        if not r['artist'] and not r['album']:
+            key = r['uuid']
+        else:
+            # Two songs of one folder are no copies: the second "Untitled" here is a copy of the second one there
+            files = places.setdefault((key, copy_folder(r['file'])), {})
+            key += (files.setdefault(r['file'] or r['uuid'], len(files)),)
         if key in songs:
             songs[key]['copies'] += 1
         else:
             songs[key] = {**dict(r), 'copies': 1}
-    return sorted(songs.values(), key=lambda s: q.closeness(s['title']))[:limit + 1]
+    return sorted(songs.values(), key=lambda s: q.closeness(song_name(s)))[:limit + 1]
 
 
-def rank_folders(q, rows, limit):
-    """The best of `rows`, which have a path and n, its number of songs"""
-    found = []
+def rank_folders(q, rows, limit, count=None):
+    """The best of the folders in `rows`, which have a path and n, its number of songs, and of the folders above
+    them, which have the songs of everything below. A folder inside one that fits as well is left out.
+    `count(path)` gives the exact number, for when `rows` is not everything."""
+    close = {}
+
+    def closeness(path):
+        if path not in close:
+            name = path.rpartition('/')[2]
+            close[path] = q.closeness(name)
+            if close[path] == 9:
+                # Some words may be in the folders above, but the folder itself has to have one
+                inside = words_of(fold(name))
+                if any(h.startswith(w) for h in inside for w in q.folded) and q.closeness(path) != 9:
+                    close[path] = 8
+        return close[path]
+
+    songs = Counter()
+    read = 0
     for r in rows:
-        name = r['path'].rpartition('/')[2]
-        close = q.closeness(name)
-        if close == 9:
-            # Some words may be in the folders above, but the folder itself has to have one
-            inside = words_of(fold(name))
-            if not any(h.startswith(w) for h in inside for w in q.folded) or q.closeness(r['path']) == 9:
-                continue
-        found.append((close, -r['n'], r['path'], name))
-    return [{'path': path, 'name': name, 'song_count': -n} for _, n, path, name in sorted(found)[:limit + 1]]
+        read += r['n']
+        path = r['path']
+        while path:
+            if closeness(path) != 9:
+                songs[path] += r['n']
+            path = path.rpartition('/')[0]
+
+    def inside_a_better(path):
+        above = path.rpartition('/')[0]
+        while above:
+            if close[above] <= close[path]:
+                return True
+            above = above.rpartition('/')[0]
+        return False
+
+    best = sorted((close[p], -n, p) for p, n in songs.items() if not inside_a_better(p))[:limit + 1]
+    exact = count if read >= FOLDER_CANDIDATES else None
+    return [{'path': p, 'name': p.rpartition('/')[2], 'song_count': exact(p) if exact else -n} for _, n, p in best]
 
 
 def _folders(cur, q, limit):
-    return rank_folders(q, cur.execute("""
+    def count(path):
+        below, params = prefix_range('file', path + '/')
+        return cur.execute(f"SELECT COUNT(*) FROM songs WHERE {below}", params).fetchone()[0]
+
+    rows = cur.execute("""
         SELECT rtrim(rtrim(s.file, replace(s.file, '/', '')), '/') AS path, COUNT(*) AS n
         FROM (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ? LIMIT ?) f JOIN songs s ON s.rowid = f.rowid
         GROUP BY path
-    """, (match(['file'], q.words), FOLDER_CANDIDATES)), limit)
+    """, (match(['file'], q.words), FOLDER_CANDIDATES)).fetchall()
+    return rank_folders(q, rows, limit, count)
 
 
 def instant_search(conn, text, limit=10, folders=_folders):

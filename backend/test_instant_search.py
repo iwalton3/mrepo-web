@@ -12,12 +12,15 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _repo_root = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(_repo_root), str(_repo_root / 'tests' / 'harness')]
 
 import synthetic_library as lib  # noqa: E402
+from backend import instant_search as instant_mod  # noqa: E402
 from backend.api import songs as songs_mod  # noqa: E402
+from backend.instant_search import instant_search  # noqa: E402
 
 DETAILS = {'user_id': 'searcher'}
 CASES = json.loads((lib.HERE / 'search-cases.json').read_text())
@@ -65,6 +68,45 @@ class InstantSearchTest(unittest.TestCase):
     def test_a_song_with_copies_is_one_result(self):
         songs = [s for s in self.search('tidewater harbour')['songs'] if s['title'] == 'Harbour']
         self.assertEqual([(s['album'], s.get('copies')) for s in songs], [('Tidewater', 3)])
+
+    def test_songs_of_one_folder_are_no_copies(self):
+        rows = [(s['title'], s['copies']) for s in self.search('salts ep')['songs']]
+        self.assertEqual(sorted(rows), [('Coda', 1), ('Untitled', 1), ('Untitled', 1), ('Untitled', 1)])
+        self.assertEqual([(s['title'], s['copies']) for s in self.search('nadir intro')['songs'] if s['album'] == 'Day and Night'],
+                         [('Intro', 1), ('Intro', 1)])
+
+    def test_songs_without_tags(self):
+        conn = lib.build(count=0)
+        conn.executemany("INSERT INTO songs (uuid, file, title, artist, album) VALUES (?, ?, ?, ?, ?)",
+                         [(f'tape-{i}', f'/x/Tape/{i} - take.opus', None, 'Nobody', 'Tape') for i in range(3)]
+                         + [(f'loose-{i}', f'/x/{i}/a.opus', 'Zither', None, None) for i in range(3)]
+                         + [(f'same-{i}', '/x/Same/a.opus', 'Yodel', 'Nobody', 'Same') for i in range(2)])
+        rows = {q: [s['copies'] for s in instant_search(conn, q)['songs']] for q in ('tape', 'zither', 'yodel')}
+        self.assertEqual(rows, {'tape': [1, 1, 1], 'zither': [1, 1, 1], 'yodel': [2]})
+
+    def test_the_songs_that_are_called_just_that_come_first(self):
+        # With 400 candidates it takes 200,000 songs to see this
+        with mock.patch.object(instant_mod, 'SONG_CANDIDATES', 20):
+            for query in ('love', 'rain', 'sun'):
+                self.assertEqual({s['title'].lower() for s in self.search(query)['songs']}, {query})
+
+    def test_a_folder_above_with_the_name(self):
+        found = {q: [(f['path'], f['song_count']) for f in self.search(q)['folders']] for q in ('marlo quay', 'pale ferry')}
+        self.assertEqual(found['marlo quay'], [('/lib/pop/Marlo Quay', 6), ('/lib/pop2/Marlo Quay - Tidewater', 6),
+                                               ('/lib/pop2/Marlo Quay - Remixes', 1)])
+        self.assertEqual(found['pale ferry'], [('/lib/known/Pale Ferry', 8), ('/lib/known/Pale Ferry Tribute Band', 1)])
+
+    def test_a_folder_inside_one_that_fits_as_well(self):
+        rows = [{'path': '/a/Muse/Muse - Origin', 'n': 12}, {'path': '/a/Muse/1999', 'n': 10}, {'path': '/b/Muse - Live', 'n': 3},
+                {'path': '/c/muse-dl/Muse', 'n': 7}]
+        found = instant_mod.rank_folders(instant_mod._Query('muse'), rows, 10)
+        self.assertEqual([(f['path'], f['song_count']) for f in found],
+                         [('/a/Muse', 22), ('/c/muse-dl/Muse', 7), ('/c/muse-dl', 7), ('/b/Muse - Live', 3)])
+
+    def test_a_folder_with_more_songs_than_are_read(self):
+        with mock.patch.object(instant_mod, 'FOLDER_CANDIDATES', 50):
+            found = self.search('aquafresco')['folders']
+        self.assertEqual([(f['path'], f['song_count']) for f in found], [('/lib/known/Aquafresco', 160)])
 
     def test_a_section_says_when_there_is_more(self):
         few, more = self.search('aqua', limit=1), self.search('aqua', limit=50)
