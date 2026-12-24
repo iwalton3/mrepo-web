@@ -7,6 +7,8 @@ Run: python3 backend/test_instant_search.py   (from the mrepo-web repo root)
 """
 
 import json
+import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -68,6 +70,16 @@ class InstantSearchTest(unittest.TestCase):
         few, more = self.search('aqua', limit=1), self.search('aqua', limit=50)
         self.assertEqual((len(few['artists']), few['artistsHasMore']), (1, True))
         self.assertEqual((len(more['artists']), more['artistsHasMore']), (3, False))
+
+
+@unittest.skipUnless(shutil.which('python3.11'), 'needs python3.11')
+class OldestPythonTest(unittest.TestCase):
+    def test_the_backend_compiles_on_the_images_python(self):
+        """docker/Dockerfile runs 3.11; these tests usually run on something newer"""
+        files = [str(p) for p in (_repo_root / 'backend').rglob('*.py')]
+        code = "import sys\nfor f in sys.argv[1:]: compile(open(f, encoding='utf-8').read(), f, 'exec')"
+        r = subprocess.run(['python3.11', '-c', code, *files], capture_output=True, text=True)
+        self.assertEqual(r.stderr, '')
 
 
 if __name__ == '__main__':

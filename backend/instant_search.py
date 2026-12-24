@@ -31,7 +31,8 @@ def words_of(text) -> list:
 
 def match(columns, words):
     """The FTS5 query: each word is the start of a word in one of the columns"""
-    return f"{{{' '.join(columns)}}} : ({' AND '.join(f'"{w}"*' for w in words)})"
+    starts = ' AND '.join('"' + w + '"*' for w in words)
+    return f"{{{' '.join(columns)}}} : ({starts})"
 
 
 class _Query:
