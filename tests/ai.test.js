@@ -84,19 +84,9 @@ const test = new TestHelper();
             await test.page.keyboard.press('Enter');
             await test.wait(3000); // AI search may take longer
 
-            // Check for results or loading state
-            const hasResults = await test.page.evaluate(() => {
-                return document.querySelector('.results-section, .search-results, .song-item') !== null ||
-                       document.body.textContent.includes('result') ||
-                       document.body.textContent.includes('song');
-            });
-
-            // AI search should return results or show "no results" message
-            const hasResponse = await test.page.evaluate(() => {
-                return document.querySelector('.results-section') !== null ||
-                       document.body.textContent.includes('No results') ||
-                       document.body.textContent.includes('result');
-            });
+            // The song list, or that nothing was found
+            const hasResponse = await test.page.evaluate(() =>
+                document.querySelector('.advanced-results .song-item, .no-results') !== null);
 
             await test.assert(hasResponse, 'AI search should return response');
         }
