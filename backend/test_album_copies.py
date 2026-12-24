@@ -15,6 +15,7 @@ sys.path[:0] = [str(_repo_root), str(_repo_root / 'tests' / 'harness')]
 
 import synthetic_library as lib  # noqa: E402
 from backend.api import queue as queue_mod  # noqa: E402
+from backend.music_search import one_copy  # noqa: E402
 
 DETAILS = {'user_id': 'copies'}
 CASES = lib.load_copies()
@@ -68,6 +69,18 @@ class AlbumCopiesTest(unittest.TestCase):
         queue_mod.queue_clear(details=DETAILS)
         got = queue_mod.queue_add_by_path('/lib/pop2', details=DETAILS)
         self.assertEqual(got['added'], 7)
+
+
+class NoFileTest(unittest.TestCase):
+    """The private server's library has songs without a path; here the column does not allow it."""
+    SONG = {'artist': 'A', 'album': 'B', 'file': None}
+
+    def test_a_song_without_a_file_or_a_title(self):
+        songs = [{**self.SONG, 'title': 'One'},
+                 {**self.SONG, 'title': 'One', 'file': '/x/1.opus'}, {**self.SONG, 'title': 'Two', 'file': '/x/2.opus'}]
+        self.assertEqual([s['file'] for s in one_copy(songs)], ['/x/1.opus', '/x/2.opus'])
+        untitled = [{**self.SONG, 'title': None}]
+        self.assertEqual(list(one_copy(untitled)), untitled)
 
 
 class LibraryTest(unittest.TestCase):

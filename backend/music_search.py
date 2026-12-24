@@ -643,7 +643,7 @@ _DISC = re.compile(r'(?:^|(?<=[\W_]))(?:(?:cd|dis[ck])[\s_.-]*\d+|\d+[\s_.-]*(?:
 
 def _copy_folder(file: str) -> str:
     """The folder a song's copy of its album is in. The discs of one set count as one folder."""
-    parent, _, name = file.rpartition('/')[0].rpartition('/')
+    parent, _, name = (file or '').rpartition('/')[0].rpartition('/')
     return f"{parent}/{_DISC.sub('', name, count=1)}"
 
 
@@ -654,7 +654,7 @@ def album_copies(songs: List) -> Tuple[List, int]:
     folder. A folder with half of the album's titles or more counts as a copy of it."""
     folders = {}
     for s in songs:
-        title = (s['title'] or s['file'].rpartition('/')[2]).strip().casefold()
+        title = (s['title'] or (s['file'] or '').rpartition('/')[2]).strip().casefold()
         folders.setdefault(_copy_folder(s['file']), []).append(title)
     titles = [t for folder in folders.values() for t in set(folder)]
     if len(titles) == len(set(titles)):

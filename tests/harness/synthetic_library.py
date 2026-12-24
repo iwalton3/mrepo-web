@@ -20,10 +20,6 @@ import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))
-
-from backend import db as db_mod  # noqa: E402
-
 SEED = 20261223
 COLUMNS = ('uuid', 'file', 'title', 'artist', 'album', 'album_artist', 'track_number', 'disc_number', 'year',
            'genre', 'category', 'duration_seconds', 'type')
@@ -120,6 +116,8 @@ def insert(conn, songs):
 
 def connect(path=':memory:'):
     """A database on the current schema, without songs."""
+    sys.path.insert(0, str(HERE.parents[1]))
+    from backend import db as db_mod
     conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
     conn.row_factory = sqlite3.Row
     db_mod.register_functions(conn)
