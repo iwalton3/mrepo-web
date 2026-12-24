@@ -144,6 +144,19 @@ export function isRefusedAttr(name, isCustomTag) {
     return REFUSED_ATTR_NAMES.has(lname) || (!isCustomTag && /^on[a-z]/.test(lname));
 }
 
+// Handler attributes Chrome compiles but has no property for (touch: on a device without it)
+const HANDLERS_WITHOUT_PROPERTY = new Set(['onfocusin', 'onfocusout',
+    'ontouchstart', 'ontouchend', 'ontouchmove', 'ontouchcancel']);
+
+/**
+ * SECURITY: whether the browser compiles a string in this attribute, on a component. HTMLElement's
+ * names, not the element's: a component's own `online` prop is no handler.
+ */
+export function isHandlerAttr(name) {
+    const lname = name.toLowerCase();
+    return lname.startsWith('on') && (lname in HTMLElement.prototype || HANDLERS_WITHOUT_PROPERTY.has(lname));
+}
+
 export function refusedAttrMessage(name) {
     return `[VDX Security] Refused "${name}" from a template - use raw() for trusted HTML, on-* for events`;
 }

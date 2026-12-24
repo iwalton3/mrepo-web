@@ -38,9 +38,11 @@ export interface RouteConfig {
    * Optional capability requirement for access control.
    * Enforced by the router via checkCapability (fails closed:
    * denied if no checkCapability is configured).
+   * Nested routes inherit it unless they set their own; `null` or `false`
+   * opens a route (and those nested in it) below a restricted one.
    * @example 'admin', 'authenticated'
    */
-  require?: string;
+  require?: string | null | false;
 
   /**
    * Optional metadata for the route.

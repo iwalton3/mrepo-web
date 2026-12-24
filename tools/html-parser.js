@@ -908,10 +908,12 @@ class Parser {
         const isCustomElement = tag.includes('-');
 
         // Determine context
+        // SECURITY: in any case - HREF is href to the browser
+        const lname = name.toLowerCase();
         let context = 'attribute';
-        if (name === 'href' || name === 'src' || name === 'action') {
+        if (lname === 'href' || lname === 'src' || lname === 'action') {
             context = 'url';
-        } else if (name === 'style' || name === 'srcdoc') {
+        } else if (lname === 'style' || lname === 'srcdoc') {
             context = 'dangerous';
         } else if (isCustomElement) {
             context = 'custom-element-attr';

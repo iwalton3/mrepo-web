@@ -567,6 +567,8 @@ export interface ClSegmentedProps {
  * cl-accordion - Collapsible panels
  */
 export interface ClAccordionProps {
+  /** One per panel; `header` and `content` are text. Markup goes in the slot of the index: `slot="tab-0"` */
+  tabs?: Array<{ header: string; content?: string }>;
   /** Allow multiple panels open. The starting tabs follow the value at the first render; a change takes effect at the next click */
   multiple?: boolean;
   /** Open panel in single mode; null = none open (the user's pick stays until the page passes another) */
@@ -583,7 +585,7 @@ export interface ClCardProps {
   subtitle?: string;
   /** Header content (slot available) */
   header?: string;
-  /** Footer content (slot available) */
+  /** Footer text; markup goes in `slot="footer"` */
   footer?: string;
 }
 
@@ -591,6 +593,8 @@ export interface ClCardProps {
  * cl-tabview - Tabbed content panels
  */
 export interface ClTabviewProps {
+  /** One per panel; `header` and `content` are text. Markup goes in the slot of the index: `slot="tab-0"` */
+  tabs?: Array<{ header: string; content?: string }>;
   /** Index of active tab (the user's pick stays until the page passes another) */
   activeindex?: number;
 }
