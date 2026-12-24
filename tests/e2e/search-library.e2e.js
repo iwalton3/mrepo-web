@@ -115,6 +115,19 @@ const library = (...args) => {
                 return `${card}|${queue}`;
             }), '• 2 songs|qb-0,qb-1');
         });
+
+        await test.test('offline, Load More shows more', async () => {
+            const all = Array.from({ length: 12 }, (_, i) => known(`zed-${i}`, 'T', `Zedd ${i}`, 'A', `/z/${i}`));
+            await test.assertEqual(await offlineWith(all, [], async (all, until) => {
+                const cards = () => document.querySelectorAll('.artist-card').length;
+                location.hash = '/search/?q=zedd&view=instant';
+                await until(() => cards() === 10);
+                const first = cards();
+                document.querySelector('.load-more-btn').click();
+                await until(() => cards() === 12);
+                return `${first}|${cards()}`;
+            }), '10|12');
+        });
     } finally {
         await clear();
         library('--remove');

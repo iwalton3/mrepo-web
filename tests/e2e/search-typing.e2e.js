@@ -153,6 +153,51 @@ const LONG = 'A very long name that goes on and on, as the titles of live record
         await test.assertEqual(titles, 's1,s2,s3');
     });
 
+    await test.test('the songs of another list are gone while the new ones are on their way', async () => {
+        const list = () => test.page.evaluate(() => [...document.querySelectorAll('.advanced-results .song-title')].map((e) => e.textContent).join());
+        await open();
+        await test.page.evaluate(() => {
+            const before = window.fetch;
+            const song = (n) => ({ uuid: n, title: n, artist: n, album: n });
+            window.wait = 0;
+            window.fetch = async (url, options) => {
+                const { method, kwargs } = JSON.parse(options?.body || '{}');
+                const answer = async (result) => {
+                    await new Promise((r) => setTimeout(r, window.wait));
+                    return new Response(JSON.stringify({ success: true, result }), { headers: { 'content-type': 'application/json' } });
+                };
+                if (method === 'songs_search') return answer({ items: [song(`${kwargs.query}-1`)], hasMore: false, nextCursor: null, totalCount: 1 });
+                if (method === 'songs_get') return answer(song('source'));
+                if (/similar/.test(method)) return answer({ items: ['s1'].map(song), songs: ['s1'].map(song) });
+                return before(url, options);
+            };
+        });
+        await type('x');
+        await test.page.click('.all-songs');
+        await test.page.waitForSelector('.advanced-results .song-title');
+        await test.page.evaluate(() => { location.hash = '/search/?similar=source'; });
+        await test.wait(600);
+        await test.assertEqual(await list(), 's1');
+        await test.page.evaluate(() => {
+            window.wait = 1000; window.none = 0;
+            new MutationObserver(() => { if (document.querySelector('.no-results')) window.none++; }).observe(document.body, { childList: true, subtree: true });
+        });
+        await test.page.goBack();
+        await test.wait(400);
+        await test.assertEqual(await list(), '', 'Back from Find Similar');
+        await test.wait(1200);
+        await test.assertEqual(await list(), 'x-1');
+        await test.page.focus('.search-input');
+        await type('y');
+        await test.wait(500);
+        await test.page.click('.all-songs');
+        await test.wait(400);
+        await test.assertEqual(await list(), '', 'All songs for another text');
+        await test.wait(1200);
+        await test.assertEqual(await list(), 'xy-1');
+        await test.assertEqual(await test.page.evaluate(() => window.none), 0, 'no "No Results" in between');
+    });
+
     await test.test('Enter searches at once and keeps the instant results; on a phone the keyboard goes', async () => {
         for (const [viewport, focused] of [[DESKTOP, true], [PHONE, false]]) {
             await test.page.setViewport(viewport);
@@ -169,12 +214,14 @@ const LONG = 'A very long name that goes on and on, as the titles of live record
 
     await test.test('query syntax goes to the song list by itself, a title with a colon does not', async () => {
         for (const [text, shows] of [['a:tennis', 'songs'], ['tennis year:gte:1950', 'songs'], ['tennis -l:nothing', 'songs'],
-            ['Re:Zero', 'instant'], ['ratio 4:3', 'instant'], ['data: one', 'instant']]) {
+            ['coins -tribute', 'songs'], ['coins OR eclipses', 'songs'], ['coins AND ferry', 'songs'], ['NOT coins', 'songs'], ['"dark side"', 'songs'], ['ai: happy', 'songs'],
+            ['Re:Zero', 'instant'], ['ratio 4:3', 'instant'], ['data: one', 'instant'], ['now or never', 'instant'], ['Love and War', 'instant'],
+            ['Ferry - Coins', 'instant'], ['lo-fi', 'instant'], ['12" mix', 'instant'], ['7" and 12"', 'instant'], ['AND ONE', 'instant'], ['coins OR', 'instant'], ['"', 'instant']]) {
             await open();
             await type(text);
             await test.wait(1500);
             const s = await seen();
-            await test.assertEqual(`${text} ${s.text}|${s.shows}`, `${text} ${text}|${shows}`);
+            await test.assertEqual(`${s.text}|${/view=instant/.test(s.route) ? 'instant' : 'songs'}`, `${text}|${shows}`);
         }
     });
 

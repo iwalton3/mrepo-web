@@ -25,8 +25,11 @@ import 'vdxui/button/button.js';
 import 'vdxui/misc/spinner.js';
 
 // The query syntax, as FIELD_MAP in backend/music_search.py has it: only the song list understands it
-const SYNTAX = new RegExp('(^|[\\s(+-])(ai\\(|(ai|c|category|g|genre|a|artist|l|al|album|n|title|t|tag|in|playlist|p|path|file' +
+const SYNTAX = new RegExp('(^|[\\s(+-])(ai\\(|ai:\\s*\\S|(c|category|g|genre|a|artist|l|al|album|n|title|t|tag|in|playlist|p|path|file' +
     '|f|filename|u|uuid|year|bpm|dur|duration|aa|albumartist|album_artist|track|track_number|disc|disc_number):\\S)', 'i');
+
+// Its operators, where they can not be plain words: "now or never", "Artist - Title" and 7" are searches as well
+const OPERATORS = /\S\s+(AND|OR)[\s(]+[^\s(]|(^|[\s(])(NOT[\s(]+[^\s(]|"[^"]*[^"\s][^"]*")|\s-[^\s-]/;
 
 const count = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 
@@ -125,8 +128,7 @@ export class QuickSearchPage extends Component {
         this._search.cancel();
         this._setAddress({});
         this.state.results = null;
-        this.state.advancedResults = [];
-        this.state.advancedTotalCount = 0;
+        this._newList(null);
         this.state.advancedMode = false;
         this.state.searchPerformed = false;
         this.state.isLoading = false;
@@ -151,7 +153,7 @@ export class QuickSearchPage extends Component {
     }
 
     get hasSyntax() {
-        return SYNTAX.test(this.state.searchQuery);
+        return SYNTAX.test(this.state.searchQuery) || OPERATORS.test(this.state.searchQuery);
     }
 
     /** What the text asks for: the song list for query syntax, otherwise instant results */
@@ -257,13 +259,13 @@ export class QuickSearchPage extends Component {
         const albums = [...albumMap.values()].sort(byName);
 
         return {
-            artists: artists.slice(0, 10),
-            albums: albums.slice(0, 10),
-            songs: offlineSongs.slice(0, 50),
+            artists: artists.slice(0, this.state.artistsLimit),
+            albums: albums.slice(0, this.state.albumsLimit),
+            songs: offlineSongs.slice(0, this.state.songsLimit),
             folders: [],  // Not supported offline
-            artistsHasMore: artists.length > 10,
-            albumsHasMore: albums.length > 10,
-            songsHasMore: offlineSongs.length > 50,
+            artistsHasMore: artists.length > this.state.artistsLimit,
+            albumsHasMore: albums.length > this.state.albumsLimit,
+            songsHasMore: offlineSongs.length > this.state.songsLimit,
             foldersHasMore: false
         };
     }
@@ -289,6 +291,15 @@ export class QuickSearchPage extends Component {
         await this.performSearch();
     }
 
+    /** The songs of another list go at once, not when the new ones come: Queue All takes what is on the page */
+    _newList(asked) {
+        if (asked === this._listOf) return;
+        this._listOf = asked;
+        this.state.advancedResults = [];
+        this.state.advancedTotalCount = 0;
+        this.state.similarSong = null;
+    }
+
     _showSongs(list, total = list.length) {
         this.state.advancedResults = list;
         this.state.advancedTotalCount = total;
@@ -305,6 +316,7 @@ export class QuickSearchPage extends Component {
             return;
         }
         this._setAddress({ q: query });
+        this._newList(`q=${query}`);
         this.state.advancedMode = true;
 
         await this._search.run(async (signal) => {
@@ -354,6 +366,7 @@ export class QuickSearchPage extends Component {
     /** Songs that sound like one song (CLAP) */
     performSimilarSearch(uuid) {
         clearTimeout(this._searchTimeout);
+        this._newList(`similar=${uuid}`);
         this.state.similarMode = true;
         this.state.similarSongUuid = uuid;
         this.state.advancedMode = true;
@@ -635,7 +648,7 @@ export class QuickSearchPage extends Component {
                         </div>
 
                         <h4>Boolean Operators</h4>
-                        <p>Combine conditions with <code>AND</code>, <code>OR</code>, <code>NOT</code>:</p>
+                        <p>Combine conditions with <code>AND</code>, <code>OR</code>, <code>NOT</code>, in capitals:</p>
                         <div class="examples">
                             <button class="example-btn" on-click="${() => this.insertExample('g:eq:Rock AND a:Beatles')}">g:eq:Rock AND a:Beatles</button>
                             <button class="example-btn" on-click="${() => this.insertExample('g:eq:Jazz OR g:eq:Blues')}">g:eq:Jazz OR g:eq:Blues</button>
