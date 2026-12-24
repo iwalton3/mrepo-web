@@ -45,7 +45,7 @@ tests/
 ```
 
 ### Lane 0 (optional flag): backend contract tests
-`pytest backend/test_sync_contract.py` via the venv. Fast fail-early gate.
+Every `backend/test_*.py` with the venv's python, a process each. Fast fail-early gate.
 
 ### Lane 1: backend-free injection suites (unchanged)
 queue-reorder + windowing against a static file server the runner starts
@@ -161,7 +161,7 @@ node run-e2e.js --only-errors        # quiet mode (CI)
 node run-e2e.js remote-queue         # single suite (provisions env the same)
 node run-e2e.js --full-library       # scan all 974 files (cached after 1st)
 node run-e2e.js --keep-env           # leave backend running for debugging
-node run-e2e.js --contract           # also run pytest lane 0 first
+node run-e2e.js --contract           # also run lane 0 first
 ```
 
 Time budget: lane 1 ≈ 1 min; lane 2 target < 10 min with curated fixture

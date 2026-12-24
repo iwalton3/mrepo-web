@@ -108,9 +108,9 @@ class AccessTest(unittest.TestCase):
         self.assertEqual(sorted(n for n, m in API_METHODS.items() if m['public'] or not m['require']), [
             'auth_login', 'auth_logout', 'auth_register', 'check_user', 'playlists_by_token',
             'playlists_get_songs_by_token', 'songs_get_by_link'])
-        self.assertEqual(sorted({r.rule for r in self.app.url_map.iter_rules()}), [
-            '/', '/<path:filename>', '/<path:path>', '/api/', '/config.js',  # the first two paths: the app's own files
-            '/stream/<uuid>', '/stream/<uuid>.<ext>', '/stream/module/<uuid>'])
+        self.assertEqual(sorted({f'{m} {r.rule}' for r in self.app.url_map.iter_rules() for m in r.methods - {'HEAD', 'OPTIONS'}}), [
+            'GET /', 'GET /<path:filename>', 'GET /<path:path>', 'GET /config.js',  # the paths: the app's own files
+            'GET /stream/<uuid>', 'GET /stream/<uuid>.<ext>', 'GET /stream/module/<uuid>', 'POST /api/'])
 
     # ---- sessions ----------------------------------------------------------
 

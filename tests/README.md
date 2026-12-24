@@ -13,7 +13,7 @@ node run-e2e.js --only-errors   # quiet mode (CI)
 node run-e2e.js remote-queue    # run only suites whose filename matches
 node run-e2e.js --full-library  # scan the whole music root (cached after 1st run)
 node run-e2e.js --keep-env      # leave the backend running for debugging
-node run-e2e.js --contract      # also run the pytest contract lane first
+node run-e2e.js --contract      # also run the backend's own tests first
 ```
 
 `run-e2e.js` provisions its **own** isolated backend on a free high port with a
@@ -25,7 +25,7 @@ lane 2 against an externally supplied `TEST_URL`.
 
 | Lane | What | Needs |
 |------|------|-------|
-| **0** (opt-in `--contract`) | `pytest backend/test_sync_contract.py` | pytest in the venv |
+| **0** (opt-in `--contract`) | every `backend/test_*.py`, a process each | the venv |
 | **1** | backend-free injection suites (`queue-reorder`, `windowing`) against a static server the runner starts | nothing (no login, no fixtures) |
 | **2** | hermetic e2e: real backend + real auth + real UI | venv + `npm install` in `tests/` |
 
@@ -139,8 +139,6 @@ All 19 legacy suites run green under the harness. Adaptations made:
   bites late: `requests` was once missing, which broke every radio-start
   endpoint (they import it unconditionally) while everything else worked.
   When in doubt: `./venv/bin/python -m pip install -r requirements.txt`.
-- **`--contract` needs pytest** in the venv. If it's missing the lane is skipped
-  with a clear message (we do not install dependencies).
 - **Codecs:** the bundled Chromium here decodes opus/mp3/m4a, so `playback-real`
   exercises all three. On a Chromium without proprietary codecs, m4a/mp3 decode
   may be unavailable (the Range/streaming assertion still holds).

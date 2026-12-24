@@ -4,7 +4,7 @@
  * Hermetic E2E orchestrator for the public mrepo music player.
  *
  * Three lanes, one entry point (see tests/E2E-DESIGN.md):
- *   Lane 0 (--contract, opt-in): pytest backend contract tests.
+ *   Lane 0 (--contract, opt-in): every backend/test_*.py, a process each.
  *   Lane 1: backend-free injection suites against a static server we start.
  *   Lane 2: hermetic e2e — provision an isolated backend + curated fixture
  *           library, seed users via API, scan (snapshot-cached), run suites.
@@ -15,7 +15,7 @@
  *   node run-e2e.js remote-queue    # filter suites by name substring
  *   node run-e2e.js --full-library  # scan the whole music root (cached after)
  *   node run-e2e.js --keep-env      # leave backend running for debugging
- *   node run-e2e.js --contract      # also run pytest lane 0 first
+ *   node run-e2e.js --contract      # also run lane 0 first
  *
  * SAFETY: this never binds :9900 (owner's docker) and refuses to run lane 2
  * against an externally supplied TEST_URL. Use test-runner.js for that.
@@ -115,35 +115,20 @@ function lastMatch(text, re) {
 // ---- lanes ----------------------------------------------------------------
 async function runLane0Contract(results) {
     console.log('\n' + '='.repeat(70));
-    console.log('Lane 0: backend contract tests (pytest)');
+    console.log('Lane 0: backend contract tests');
     console.log('='.repeat(70));
-    // pytest is optional here — if the venv lacks it, report clearly instead of
-    // a confusing traceback (we must not install dependencies).
-    const hasPytest = spawnSync(env.VENV_PYTHON, ['-c', 'import pytest'], { encoding: 'utf8' });
-    if (hasPytest.status !== 0) {
-        console.log('[lane0] pytest is not installed in the venv — skipping the ' +
-            'contract lane. Install it (pip install pytest) to enable --contract.');
-        results.push({ label: 'lane0:pytest-contract', code: 0, passed: 0, failed: 0, skipped: true });
-        return true;
+    // A process per file: several put a database of their own into the backend's modules
+    const files = fs.readdirSync(path.join(REPO_ROOT, 'backend')).filter((f) => /^test_.*\.py$/.test(f)).sort();
+    let ok = true;
+    for (const file of files) {
+        const r = spawnSync(env.VENV_PYTHON, [path.join('backend', file)], { cwd: REPO_ROOT, encoding: 'utf8' });
+        const passed = r.status === 0;
+        if (!passed || !flags.onlyErrors) console.log(`${passed ? '✅' : '❌'} ${file}`);
+        if (!passed) console.log(r.stdout, r.stderr);
+        results.push({ label: `lane0:${file}`, code: r.status, passed: passed ? 1 : 0, failed: passed ? 0 : 1 });
+        ok = ok && passed;
     }
-    const CONTRACT_SUITES = [
-        'backend/test_sync_contract.py',
-        'backend/test_search_scoping.py',
-        'backend/test_sql_schema.py',
-        'backend/test_streaming.py',
-        'backend/test_album_copies.py',
-        'backend/test_instant_search.py',
-        'backend/test_access.py',
-    ];
-    const r = spawnSync(env.VENV_PYTHON, ['-m', 'pytest', ...CONTRACT_SUITES, '-q'], {
-        cwd: REPO_ROOT,
-        stdio: flags.onlyErrors ? 'pipe' : 'inherit',
-        encoding: 'utf8',
-    });
-    const passed = r.status === 0;
-    if (!passed && flags.onlyErrors) console.log(r.stdout, r.stderr);
-    results.push({ label: 'lane0:pytest-contract', code: r.status, passed: passed ? 1 : 0, failed: passed ? 0 : 1 });
-    return passed;
+    return ok;
 }
 
 async function runLane1(results) {
