@@ -319,7 +319,7 @@ const player = (method, ...args) => test.page.evaluate(async (m, a) => (await im
         await test.page.evaluate(() => {
             const real = window.fetch;
             window.restoreFetch = () => { window.fetch = real; };
-            window.fetch = (url, options) => /"queue_add"/.test(options?.body || '')
+            window.fetch = (url, options) => /"queue.add"/.test(options?.body || '')
                 ? Promise.reject(new TypeError('Failed to fetch')) : real(url, options);
         });
         await player('addToQueue', notHere[0], true);

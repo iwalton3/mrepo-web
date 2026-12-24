@@ -106,6 +106,56 @@ const gap = () => {
     }, 10);
     return () => { clearInterval(timer); return Math.round(most); };
 };
+const offline = await import('/offline/offline-api.js'), db = await import('/offline/offline-db.js'), sync = await import('/offline/sync-manager.js');
+const { default: network, setFavoritesPlaylistId } = await import('/offline/offline-store.js');
+const letters = (rows) => rows.map((x) => nm(x.uuid)).join('');
+/** The queue as the server has it. */
+const server = async () => (await elsewhere('queue_list', { limit: 100 })).result;
+/** On the screen, in the stored copy, and on the server. */
+const everywhere = async () => [letters(s.queue), letters((await db.getQueueCache()).items), letters((await server()).items)];
+/** Without a connection. */
+const unplugged = async (f) => { network.state.isOnline = false; try { return await f(); } finally { network.state.isOnline = true; } };
+/** The server does the next thing that matches, and its answer is lost, or is an error status. */
+const lose = (what, status) => {
+    const real = window.fetch;
+    window.fetch = async (url, options) => {
+        const answer = await real(url, options);
+        if (!what.test(options?.body || '')) return answer;
+        window.fetch = real;
+        if (!status) throw new TypeError('Failed to fetch');
+        return new Response('', { status });
+    };
+};
+/** The answer to the next request that matches is held until letGo(). answered: the server has done it. */
+const late = (what) => {
+    const real = window.fetch;
+    let letGo, came, first = true;
+    const free = new Promise((r) => { letGo = r; }), answered = new Promise((r) => { came = r; });
+    window.fetch = async (url, options) => {
+        const mine = first && what.test(options?.body || '');
+        if (mine) first = false;
+        const answer = await real(url, options);
+        if (mine) { came(); await free; }
+        return answer;
+    };
+    return { answered, letGo: () => { window.fetch = real; letGo(); } };
+};
+/** Nothing more can be stored on this device, in the stores that match: the transaction is aborted. */
+const fullDisk = async (f, stores = /./) => {
+    const of = IDBObjectStore.prototype, { put, add } = of;
+    for (const [name, real] of [['put', put], ['add', add]]) {
+        of[name] = function (...args) { const request = real.apply(this, args); if (stores.test(this.name)) this.transaction.abort(); return request; };
+    }
+    try { return await f(); } finally { Object.assign(of, { put, add }); }
+};
+const favorites = async () => {
+    const find = async () => (await elsewhere('playlists_list', {})).result.items.find((p) => p.name === 'Favorites')?.id;
+    const id = await find() ?? (await elsewhere('playlists_create', { name: 'Favorites' }), await find());
+    await elsewhere('playlists_remove_song', { playlist_id: id, song_uuid: B.uuid });  // the user has other cases too
+    await setFavoritesPlaylistId(id);
+    return id;
+};
+const songsOf = async (id) => { const { items, songs } = (await elsewhere('playlists_get_songs', { playlist_id: id })).result; return letters(items || songs || []); };
 /** The stored offline copies' lookup of one song: held, or failing. */
 const lookup = (song, act) => {
     const get = IDBObjectStore.prototype.get;
@@ -677,7 +727,7 @@ const cases = {
         const list = await playlist([E, F]);
         const wrong = [];
         for (const [name, request, press] of [
-            ['Play Now', 'queue_add', () => player.addToQueue(D, true)],
+            ['Play Now', 'queue.add', () => player.addToQueue(D, true)],
             ['Play All by filter', 'queue_add_by_filter', () => player.addByFilter({ artist: C.artist, album: C.album }, { replace: true })],
             ['Play All of a folder', 'queue_add_by_path', () => player.addByPath(C.file.split('/').slice(0, -1).join('/'), { replace: true })],
             ['Play All of a playlist', 'queue_add_by_playlist', () => player.addByPlaylist(list, false, { replace: true })],
@@ -710,7 +760,7 @@ const cases = {
     },
     'L6 Play Now, then a row before the answer: the row plays on': async () => {
         await go([A, B, C]);
-        const letGo = hold(/"queue_add"/);
+        const letGo = hold(/"queue.add"/);
         const pressed = player.addToQueue(D, true);
         await wait(200);
         player.playAtIndex(1);
@@ -763,6 +813,139 @@ const cases = {
         await plays(A);
         is(s.tempQueueMode, false, 'the temporary queue');
     },
+
+    // ---- a change of the queue is made once, and to the song it was meant for
+
+    'a move after another device removed a row moves the song that was dragged': async () => {
+        await go([A, B, C, D]);
+        await elsewhere('queue_remove', { items: [{ position: 0, uuid: A.uuid }] });
+        await ac.reorderQueue(1, 0);
+        is(letters((await server()).items), 'BCD', 'the queue');
+    },
+    'an Add whose answer is lost is made once': async () => {
+        await go([A, B]);
+        lose(/queue[._]add"/);
+        await ac.addToQueue(C);
+        network.state.isOnline = true;
+        await sync.syncPendingWrites();
+        is(letters((await server()).items), 'ABC', 'the queue');
+    },
+    'Play Now that was done but answered 502: it plays, and is there once': async () => {
+        await go([A, B]);
+        lose(/queue[._]add"/, 502);
+        await ac.addToQueue(C, true);
+        await plays(C);
+        await wait(2500);  // the sync that follows
+        is([letters((await server()).items), await db.getPendingWriteCount()], ['ABC', 0], 'the queue, and what waits');
+    },
+    'a sync whose answer is lost, then another Add: each song is there once': async () => {
+        await go([A]);
+        await unplugged(() => ac.addToQueue(B));
+        lose(/"sync_commit"/);
+        await sync.syncPendingWrites();
+        await unplugged(() => ac.addToQueue(C));
+        await sync.syncPendingWrites();
+        is(letters((await server()).items), 'ABC', 'the queue');
+    },
+
+    // ---- a queue that was read before a change is old
+
+    'back online: a queue read before an Add is neither shown nor stored': async () => {
+        await go([A, B]);
+        const list = late(/"queue_list"/);
+        const read = sync.syncQueueState();
+        await list.answered;
+        await ac.addToQueue(C);
+        list.letGo();
+        await read;
+        await wait(300);
+        is(await everywhere(), ['ABC', 'ABC', 'ABC'], 'screen, stored, server');
+    },
+    'on focus: a queue read before an Add is neither shown nor stored': async () => {
+        await go([A, B]);
+        const list = late(/"queue_list"/);
+        const read = ac.refreshQueue();
+        await list.answered;
+        await ac.addToQueue(C);
+        list.letGo();
+        await read;
+        await wait(300);
+        is(await everywhere(), ['ABC', 'ABC', 'ABC'], 'screen, stored, server');
+    },
+
+    // ---- a full disk stops nothing online
+
+    'a full disk: Next tells the server which row plays': async () => {
+        await go([A, B, C]);
+        await preloaded();
+        await fullDisk(async () => { await ac.next(); await wait(500); }, /queue-cache/);
+        is([s.queueIndex, (await server()).queueIndex], [1, 1], 'screen, server');
+    },
+    'a full disk: a song for a playlist and a setting reach the server': async () => {
+        await go([A]);
+        const id = await playlist([B]), errors = [];
+        await fullDisk(async () => {
+            await offline.playlists.addSong(id, C.uuid).catch((e) => errors.push(e.name));
+            await offline.preferences.set({ replayGainPreamp: 3 }).catch((e) => errors.push(e.name));
+        });
+        is([await songsOf(id), (await elsewhere('preferences_get', {})).result.replay_gain_preamp, errors], ['BC', 3, []], 'the playlist, the setting, errors');
+    },
+    'a full disk: a favourite reaches the server, and the heart is on': async () => {
+        await go([A]);
+        const id = await favorites();
+        let error = null;
+        await fullDisk(() => offline.playlists.addSong(id, B.uuid).catch((e) => { error = e.name; }));
+        is([offline.isFavorite(B.uuid), await songsOf(id), error], [true, 'B', null], 'the heart, the server, the error');
+    },
+    'a full disk: what was done offline is sent, and is not sent again': async () => {
+        await go([A, B]);
+        await unplugged(() => ac.addToQueue(C));
+        const { success } = await fullDisk(() => sync.syncPendingWrites());
+        is([letters((await server()).items), success, (await db.getPendingWrites()).length], ['ABC', true, 0], 'the queue, success, what waits');
+    },
+    'a full disk, offline: the heart stays off, as nothing would remember it': async () => {
+        await go([A]);
+        const id = await favorites();
+        let failed = false;
+        await unplugged(() => fullDisk(() => offline.playlists.addSong(id, B.uuid).catch(() => { failed = true; }), /favorites/));
+        is([offline.isFavorite(B.uuid), failed], [false, true], 'the heart, and that it failed');
+    },
+
+    // ---- offline
+
+    'offline, a random sort with a song that is there twice: here and on the server the same row is marked': async () => {
+        await go([A, B]);
+        await elsewhere('queue_add', { song_uuids: [A.uuid, A.uuid, B.uuid], replace: true });
+        await ac.refreshQueue();
+        await ac.playAtIndex(0);
+        await ac._indexSaved;
+        const random = Math.random;
+        Math.random = () => 0;
+        const { queueIndex } = await unplugged(() => offline.queue.sort('random')).finally(() => { Math.random = random; });
+        await sync.syncPendingWrites();
+        is((await server()).queueIndex, queueIndex, 'the row on the server');
+    },
+    'offline, a row whose song is gone from the stored queue: the current row stays': async () => {
+        await go([A, B, C]);
+        await ac._indexSaved;
+        const { queueIndex } = await unplugged(async () => { await offline.queue.setIndex(2, F.uuid); return offline.queue.list(); });
+        is(queueIndex, 0, 'the row');
+    },
+    'what was done offline is sent when the app opens, not at the next loss of the connection': [async () => {
+        await go([A, B]);
+        await ac._indexSaved;
+        await unplugged(async () => { await ac.clearQueue(); await wait(300); });
+    }, async () => {
+        const waiting = async () => (await db.getPendingWrites()).length;
+        for (let i = 0; i < 40 && await waiting(); i++) await wait(200);
+        is([letters((await server()).items), await waiting()], ['', 0], 'the queue, what waits');
+        await ac.addToQueue(C);
+        window.dispatchEvent(new Event('offline'));
+        await wait(300);
+        window.dispatchEvent(new Event('online'));
+        await wait(3000);
+        is(letters((await server()).items), 'C', 'the queue after the connection came back');
+    }],
 };
 
 async function run(browser, user, songs, steps) {

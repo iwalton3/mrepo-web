@@ -1142,7 +1142,10 @@ export async function isFavorite(uuid) {
 // Pending Writes
 // =============================================================================
 
-const pendingRecord = ({ type, operation, payload }) => ({ type, operation, payload, createdAt: Date.now(), retryCount: 0 });
+/** A number of its own for a change, so that it is made once, however often it is sent. (No crypto.randomUUID: http.) */
+export const newOpId = () => Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10)).join('-');
+
+const pendingRecord = ({ type, operation, payload, opId = newOpId() }) => ({ type, operation, payload, opId, createdAt: Date.now(), retryCount: 0 });
 
 /**
  * Add a pending write to the queue

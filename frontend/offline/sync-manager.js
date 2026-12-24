@@ -9,7 +9,7 @@
  */
 
 import * as api from '../api/music-api.js';
-import { getCurrentQueueSeq, keepQueue } from './offline-api.js';
+import { getCurrentQueueSeq, keepHere, keepQueue, queueChangeCount } from './offline-api.js';
 import * as offlineDb from './offline-db.js';
 import offlineStore, {
     setLastSyncTime,
@@ -303,15 +303,10 @@ async function processPlaybackWrite(operation, payload) {
  * Returns true when the write completed (or is permanently unprocessable)
  * and may be deleted; false when it failed transiently and must be retried.
  */
-async function processHistoryWrite(operation, payload, pendingWriteId) {
+async function processHistoryWrite({ operation, payload, id: pendingWriteId, opId = null }) {
     if (operation === 'record') {
         try {
-            const result = await api.history.record(
-                payload.songUuid,
-                payload.durationSeconds,
-                payload.skipped,
-                payload.source || 'browse'
-            );
+            const result = await api.sync.change(opId, 'history.record', payload);
             if (result?.error) {
                 // In-band server rejection won't improve on retry
                 console.warn('[Sync] History record rejected:', result.error);
@@ -435,7 +430,7 @@ async function _doSyncPendingWrites() {
     // permanently failing ones are dropped after MAX_RETRIES.
     let historySynced = 0;
     for (const write of historyWrites) {
-        const done = await processHistoryWrite(write.operation, write.payload, write.id);
+        const done = await processHistoryWrite(write);
         if (done) {
             await offlineDb.deletePendingWrite(write.id);
             historySynced++;
@@ -465,7 +460,7 @@ async function _doSyncPendingWrites() {
             try { await api.sync.discard(storedSession.sessionId); } catch (e) { /* best effort */ }
         }
         sessionId = generateSessionId();
-        await offlineDb.saveSetting('sync-session', { sessionId, batchKey });
+        await keepHere(() => offlineDb.saveSetting('sync-session', { sessionId, batchKey }));  // each write has a number as well
     }
 
     let seq = 0;
@@ -478,7 +473,7 @@ async function _doSyncPendingWrites() {
     for (const write of batchWrites) {
         const { type, operation, payload } = write;
         const opType = toOpType(type, operation);
-        let transformedPayload = transformPayload(type, operation, payload);
+        let transformedPayload = { ...transformPayload(type, operation, payload), opId: write.opId };
 
         // Special handling for createFromQueue - split into create + addSongsBatch
         if (type === 'playlists' && operation === 'createFromQueue') {
@@ -487,7 +482,8 @@ async function _doSyncPendingWrites() {
                 name: payload.name,
                 description: payload.description || '',
                 isPublic: payload.isPublic || false,
-                tempId: payload.tempId
+                tempId: payload.tempId,
+                opId: write.opId
             };
             seqToWrite.set(seq, write);
             const createResult = await api.sync.push(sessionId, seq++, 'playlists.create', createPayload);
@@ -504,7 +500,8 @@ async function _doSyncPendingWrites() {
             if (payload.songUuids?.length > 0 && payload.tempId) {
                 const addSongsPayload = {
                     playlistId: payload.tempId,
-                    songUuids: payload.songUuids
+                    songUuids: payload.songUuids,
+                    opId: write.opId && `${write.opId}-songs`
                 };
                 seqToWrite.set(seq, write);
                 const addResult = await api.sync.push(sessionId, seq++, 'playlists.addSongsBatch', addSongsPayload);
@@ -607,14 +604,17 @@ async function _doSyncPendingWrites() {
     for (const write of batchWrites) {
         await offlineDb.deletePendingWrite(write.id);
     }
-    await offlineDb.saveSetting('sync-session', null);
+    // The server has it all: a full disk makes no failure of that
+    await keepHere(() => offlineDb.saveSetting('sync-session', null));
 
     // Apply the server's pending->real playlist ID mappings: persist for
     // future sync sessions, rewrite the cached playlists entry, and drop the
     // pending-playlist-songs staging data (cross-session pending IDs were
     // previously only resolved by the unused legacy path)
     const tempIdMap = commitResult.tempIdMap || {};
-    if (Object.keys(tempIdMap).length > 0) {
+    Object.entries(tempIdMap).forEach(([tempId, realId]) => resolvedPendingIds.set(tempId, realId));
+    await keepHere(async () => {
+        if (Object.keys(tempIdMap).length === 0) return;
         const idMap = await offlineDb.getSetting('playlist-id-map') || {};
         Object.assign(idMap, tempIdMap);
         await offlineDb.saveSetting('playlist-id-map', idMap);
@@ -622,7 +622,6 @@ async function _doSyncPendingWrites() {
         const cachedPlaylists = await offlineDb.getSetting('playlists') || [];
         let cacheChanged = false;
         for (const [tempId, realId] of Object.entries(tempIdMap)) {
-            resolvedPendingIds.set(tempId, realId);
             const idx = cachedPlaylists.findIndex(p => String(p.id) === String(tempId));
             if (idx >= 0) {
                 cachedPlaylists[idx] = { ...cachedPlaylists[idx], id: realId, pending: false };
@@ -633,10 +632,10 @@ async function _doSyncPendingWrites() {
         if (cacheChanged) {
             await offlineDb.saveSetting('playlists', cachedPlaylists);
         }
-    }
+    });
 
     await refreshPendingWriteCount();
-    await setLastSyncTime();
+    await keepHere(setLastSyncTime);
 
     // Clear any previous sync failure state
     clearSyncFailed();
@@ -829,8 +828,13 @@ export async function syncQueueState() {
     try {
         // After batch sync, server has authoritative state - just fetch it
         // All local changes were already synced via syncPendingWrites()
-        const asked = getCurrentQueueSeq();
-        const fullServerState = await fetchQueueInBatches();
+        let asked, before, fullServerState;
+        for (let tries = 0; tries < 5 && queueChangeCount() !== before; tries++) {
+            if (tries > 0) await new Promise(resolve => setTimeout(resolve, 1000));  // changed here meanwhile
+            [asked, before] = [getCurrentQueueSeq(), queueChangeCount()];
+            fullServerState = await fetchQueueInBatches();
+        }
+        if (queueChangeCount() !== before) return;
 
         await keepQueue(fullServerState);
 

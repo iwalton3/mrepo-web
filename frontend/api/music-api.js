@@ -897,6 +897,11 @@ export const auth = {
  * Sync API - Transactional batch sync for offline operations
  */
 export const sync = {
+    /** One change, by itself. The server makes it once, however often it is asked for under this number. */
+    async change(opId, opType, payload) {
+        return apiCall('sync_change', { op_id: opId, op_type: opType, payload });
+    },
+
     /**
      * Push a sync operation to the pending queue.
      * @param {string} sessionId - UUID identifying this sync batch

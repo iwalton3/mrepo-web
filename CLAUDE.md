@@ -148,10 +148,12 @@ Most errors are false positives. Import/export errors are valuable - run after a
 IndexedDB structured clone can't handle Proxy objects - use `JSON.parse(JSON.stringify(data))` to strip proxy wrapper first.
 
 ### Cache Update in Online Path
-Offline-first operations that succeed online must ALSO update local cache (e.g., `offlineDb.saveQueueCache()`).
+Offline-first operations that succeed online must ALSO update local cache (e.g., `offlineDb.saveQueueCache()`). A local store before a request goes through `keepHere()` in `offline-api.js`: online a full disk must not stop the request.
 
 ### Queue Positions Are Row Numbers
 A queue position is the row's number among the visible rows, from 0. Every change answers with the order, and with the full rows of only the songs it brought in (`_changed()` in `backend/api/queue.py`; the radio's requests do not); `withQueue()` in `offline-api.js` puts the queue together. In the player every change goes through `_change()`. A song deleted from the library leaves a hidden row until the next write (`_close_gaps` in `backend/api/queue.py`).
+
+`sync_change(op_id, op_type, payload)` makes one change by the code of the offline sync, once per number, and to the song it names. Online, Add, Remove, Move and Clear use it (`changeQueue()` in `offline-api.js`), and history entries sent by the sync; adding by filter, folder or playlist, Sort and the radio have calls of their own and no number. A new call that writes the queue has to be wrapped in `changing()`, or a read that it overlaps shows the queue from before it.
 
 ### findIndex vs findLastIndex for Duplicates
 When adding items that may already exist, use `findLastIndex` to find the newly added one.
@@ -169,6 +171,12 @@ Configure Web Audio API ReplayGain nodes BEFORE calling `play()` on secondary au
 **Temp ID resolution**: Operations on offline-created playlists use temp IDs (`pending-xxx`) that get resolved during commit via `temp_id_map`.
 
 **`_conn` parameter pattern**: API methods accept optional `_conn` for transactional use - if provided, caller manages commit; if None, method auto-commits.
+
+**Numbers**: every pending write has an `opId`; the server makes it once, also when it comes again in another batch.
+
+**When**: waiting changes are sent when the app opens, when the connection comes back, after a temporary server error, when "work offline" is switched off, and from Settings.
+
+**Known, and left**: an offline Clear, Play All or sort acts on whatever is there when it arrives, so a song added before the sync is through, or another device's newer queue, is lost. Songs added to a playlist while its offline creation is being sent do not get into it.
 
 ## Audio Player Patterns
 

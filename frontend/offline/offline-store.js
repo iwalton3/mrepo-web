@@ -136,6 +136,9 @@ export async function initializeOfflineStore() {
 
         // Request cache status from service worker now that we're ready
         requestCacheStatus();
+
+        // What was done offline before the app was closed: no `online` event will come for it
+        if (offlineStore.state.pendingWriteCount > 0 && navigator.onLine && !offlineStore.state.workOfflineMode) window.dispatchEvent(new CustomEvent('offline-store-online'));
     } catch (error) {
         console.error('[Offline Store] Initialization failed:', error);
     }

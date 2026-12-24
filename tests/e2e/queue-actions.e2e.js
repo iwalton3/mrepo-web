@@ -195,7 +195,7 @@ const secondTab = async (route) => {
         await fill(songs.slice(0, 5));
         const before = await queue();
         await open('/browse/');
-        await failing('queue_list|queue_remove');
+        await failing('queue_list|queue.remove');
         await press('Play All');
         await test.wait(2500);
         await test.page.evaluate(() => window.restoreFetch());
@@ -289,12 +289,12 @@ const secondTab = async (route) => {
             await fill(songs.slice(0, 5));
             const wrong = [];
             for (const [method, args, request, text] of [
-                ['reorderQueue', [0, 3], 'queue_reorder"', 'Could not move that'],
-                ['reorderQueueBatch', [[0, 1], 4], 'queue_reorder_batch', 'Could not move that'],
+                ['reorderQueue', [0, 3], 'queue.reorder"', 'Could not move that'],
+                ['reorderQueueBatch', [[0, 1], 4], 'queue.reorderBatch', 'Could not move that'],
                 ['sortQueue', ['title', 'desc'], 'queue_sort', 'Could not sort the queue'],
-                ['clearQueue', [], 'queue_clear', 'Could not clear the queue'],
-                ['removeFromQueue', [1], 'queue_remove', 'Could not remove that'],
-                ['addToQueue', [songs[6]], 'queue_add"', 'Could not add to the queue'],
+                ['clearQueue', [], 'queue.clear', 'Could not clear the queue'],
+                ['removeFromQueue', [1], 'queue.remove', 'Could not remove that'],
+                ['addToQueue', [songs[6]], 'queue.add"', 'Could not add to the queue'],
             ]) {
                 await open('/');
                 await make(request);
@@ -352,7 +352,7 @@ const secondTab = async (route) => {
             const real = window.fetch;
             let letGo;
             const later = new Promise((r) => { letGo = r; });
-            window.fetch = async (url, options) => { const answer = await real(url, options); if ((options?.body || '').includes(c.uuid) && /queue_add/.test(options.body)) await later; return answer; };
+            window.fetch = async (url, options) => { const answer = await real(url, options); if ((options?.body || '').includes(c.uuid) && /queue.add/.test(options.body)) await later; return answer; };
             const first = player.addToQueue(c);
             await new Promise((r) => setTimeout(r, 200));
             await player.addToQueue(d, true);
@@ -389,7 +389,7 @@ const secondTab = async (route) => {
     });
 
     await test.test('an answer that comes in the temporary queue leaves that queue alone', async () => {
-        for (const [what, request] of [['a change', 'queue_add"'], ['a read', 'queue_list"']]) {
+        for (const [what, request] of [['a change', 'queue.add"'], ['a read', 'queue_list"']]) {
             await fill(songs.slice(0, 2));
             await open('/');
             const rows = await inPage(async (player, ac, [request, c]) => {
@@ -397,7 +397,7 @@ const secondTab = async (route) => {
                 let letGo;
                 const later = new Promise((r) => { letGo = r; });
                 window.fetch = async (url, options) => { const answer = await real(url, options); if ((options?.body || '').includes(request)) await later; return answer; };
-                const asked = request.startsWith('queue_add') ? player.addToQueue(c) : ac.refreshQueue();
+                const asked = request.startsWith('queue.add') ? player.addToQueue(c) : ac.refreshQueue();
                 await new Promise((r) => setTimeout(r, 200));
                 await player.enterTempQueueMode();
                 letGo();
@@ -420,7 +420,7 @@ const secondTab = async (route) => {
             let refuse = 2;
             window.fetch = async (url, options) => {
                 const body = options?.body || '';
-                if (/"queue_reorder"/.test(body)) { await real(url, options); throw new Error('the connection broke'); }
+                if (/"queue.reorder"/.test(body)) { await real(url, options); throw new Error('the connection broke'); }
                 if (/"queue_list"/.test(body) && refuse-- > 0) return new Response(JSON.stringify({ success: false, error: 'E', message: 'busy' }), { headers: { 'Content-Type': 'application/json' } });
                 return real(url, options);
             };
@@ -585,7 +585,7 @@ const secondTab = async (route) => {
             const real = window.fetch;
             let letGo;
             const later = new Promise((r) => { letGo = r; });
-            window.fetch = async (url, options) => { const answer = await real(url, options); if (/"queue_reorder"/.test(options?.body || '')) await later; return answer; };
+            window.fetch = async (url, options) => { const answer = await real(url, options); if (/"queue.reorder"/.test(options?.body || '')) await later; return answer; };
             const names = () => [...page.state.selectedIndices].map((i) => player.state.queue[i].uuid).join();
             const [a, b] = player.state.queue.map((s) => s.uuid);
             page.state.selectionMode = true;
