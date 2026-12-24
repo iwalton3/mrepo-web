@@ -18,7 +18,7 @@ _repo_root = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(_repo_root), str(_repo_root / 'tests' / 'harness')]
 
 import synthetic_library as lib  # noqa: E402
-from backend import instant_search as instant_mod  # noqa: E402
+from backend import db as db_mod, instant_search as instant_mod  # noqa: E402
 from backend.api import songs as songs_mod  # noqa: E402
 from backend.instant_search import instant_search  # noqa: E402
 
@@ -107,6 +107,15 @@ class InstantSearchTest(unittest.TestCase):
         with mock.patch.object(instant_mod, 'FOLDER_CANDIDATES', 50):
             found = self.search('aquafresco')['folders']
         self.assertEqual([(f['path'], f['song_count']) for f in found], [('/lib/known/Aquafresco', 160)])
+
+    def test_a_library_without_the_index(self):
+        conn = lib.build(count=0)
+        for part in ('TRIGGER songs_ai', 'TRIGGER songs_ad', 'TRIGGER songs_au', 'TABLE songs_fts'):
+            conn.execute(f'DROP {part}')
+        db_mod._run_migrations(conn)
+        self.assertEqual(instant_search(conn, 'aqua')['artists'][0]['name'], 'Aqua')
+        conn.execute("DELETE FROM songs WHERE artist = 'Aqua'")
+        self.assertNotEqual(instant_search(conn, 'aqua')['artists'][0]['name'], 'Aqua')
 
     def test_a_section_says_when_there_is_more(self):
         few, more = self.search('aqua', limit=1), self.search('aqua', limit=50)

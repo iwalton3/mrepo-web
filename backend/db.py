@@ -145,38 +145,6 @@ def _run_migrations(db):
         cur.execute('CREATE INDEX idx_songs_category ON songs(category)')
         cur.execute('CREATE INDEX idx_songs_file ON songs(file)')
 
-        # Full-text search
-        cur.execute('''
-            CREATE VIRTUAL TABLE IF NOT EXISTS songs_fts USING fts5(
-                uuid, title, artist, album, album_artist, genre, category, file,
-                content='songs',
-                content_rowid='rowid',
-                tokenize='unicode61'
-            )
-        ''')
-
-        # FTS sync triggers
-        cur.execute('''
-            CREATE TRIGGER IF NOT EXISTS songs_ai AFTER INSERT ON songs BEGIN
-                INSERT INTO songs_fts(rowid, uuid, title, artist, album, album_artist, genre, category, file)
-                VALUES (NEW.rowid, NEW.uuid, NEW.title, NEW.artist, NEW.album, NEW.album_artist, NEW.genre, NEW.category, NEW.file);
-            END
-        ''')
-        cur.execute('''
-            CREATE TRIGGER IF NOT EXISTS songs_ad AFTER DELETE ON songs BEGIN
-                INSERT INTO songs_fts(songs_fts, rowid, uuid, title, artist, album, album_artist, genre, category, file)
-                VALUES ('delete', OLD.rowid, OLD.uuid, OLD.title, OLD.artist, OLD.album, OLD.album_artist, OLD.genre, OLD.category, OLD.file);
-            END
-        ''')
-        cur.execute('''
-            CREATE TRIGGER IF NOT EXISTS songs_au AFTER UPDATE ON songs BEGIN
-                INSERT INTO songs_fts(songs_fts, rowid, uuid, title, artist, album, album_artist, genre, category, file)
-                VALUES ('delete', OLD.rowid, OLD.uuid, OLD.title, OLD.artist, OLD.album, OLD.album_artist, OLD.genre, OLD.category, OLD.file);
-                INSERT INTO songs_fts(rowid, uuid, title, artist, album, album_artist, genre, category, file)
-                VALUES (NEW.rowid, NEW.uuid, NEW.title, NEW.artist, NEW.album, NEW.album_artist, NEW.genre, NEW.category, NEW.file);
-            END
-        ''')
-
     # Playlists table
     if 'playlists' not in existing_tables:
         cur.execute('''
@@ -453,6 +421,8 @@ def _run_migrations(db):
         if 'bpm' not in columns:
             cur.execute("ALTER TABLE songs ADD COLUMN bpm REAL")
 
+    _make_search_index(cur)
+
     # Migration: fix radio_sessions schema (change from INTEGER id to TEXT session_id)
     if 'radio_sessions' in existing_tables:
         cur.execute("PRAGMA table_info(radio_sessions)")
@@ -557,6 +527,55 @@ def _run_migrations(db):
             cur.execute("ALTER TABLE user_preferences ADD COLUMN ai_radio_queue_diversity REAL DEFAULT 0.3")
         except Exception:
             pass
+
+
+def _make_search_index(cur):
+    """The full-text index of the songs and the triggers that keep it: made and filled when a part is missing, as in
+    a library whose songs table came from elsewhere."""
+    def complete():
+        return cur.execute("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('songs_fts', 'songs_ai', 'songs_ad', 'songs_au')"
+                           ).fetchone()[0] == 4
+
+    if complete():
+        return
+    # Several workers start at once: one makes it, the others wait and find it there
+    cur.execute('BEGIN IMMEDIATE')
+    try:
+        if not complete():
+            cur.execute('''
+                CREATE VIRTUAL TABLE IF NOT EXISTS songs_fts USING fts5(
+                    uuid, title, artist, album, album_artist, genre, category, file,
+                    content='songs',
+                    content_rowid='rowid',
+                    tokenize='unicode61'
+                )
+            ''')
+
+            cur.execute('''
+                CREATE TRIGGER IF NOT EXISTS songs_ai AFTER INSERT ON songs BEGIN
+                    INSERT INTO songs_fts(rowid, uuid, title, artist, album, album_artist, genre, category, file)
+                    VALUES (NEW.rowid, NEW.uuid, NEW.title, NEW.artist, NEW.album, NEW.album_artist, NEW.genre, NEW.category, NEW.file);
+                END
+            ''')
+            cur.execute('''
+                CREATE TRIGGER IF NOT EXISTS songs_ad AFTER DELETE ON songs BEGIN
+                    INSERT INTO songs_fts(songs_fts, rowid, uuid, title, artist, album, album_artist, genre, category, file)
+                    VALUES ('delete', OLD.rowid, OLD.uuid, OLD.title, OLD.artist, OLD.album, OLD.album_artist, OLD.genre, OLD.category, OLD.file);
+                END
+            ''')
+            cur.execute('''
+                CREATE TRIGGER IF NOT EXISTS songs_au AFTER UPDATE ON songs BEGIN
+                    INSERT INTO songs_fts(songs_fts, rowid, uuid, title, artist, album, album_artist, genre, category, file)
+                    VALUES ('delete', OLD.rowid, OLD.uuid, OLD.title, OLD.artist, OLD.album, OLD.album_artist, OLD.genre, OLD.category, OLD.file);
+                    INSERT INTO songs_fts(rowid, uuid, title, artist, album, album_artist, genre, category, file)
+                    VALUES (NEW.rowid, NEW.uuid, NEW.title, NEW.artist, NEW.album, NEW.album_artist, NEW.genre, NEW.category, NEW.file);
+                END
+            ''')
+            cur.execute("INSERT INTO songs_fts(songs_fts) VALUES('rebuild')")
+        cur.execute('COMMIT')
+    except Exception:
+        cur.execute('ROLLBACK')
+        raise
 
 
 def _create_index_if_not_exists(cur, index_name, table_name, columns):
