@@ -113,7 +113,7 @@ The parser creates AST nodes: `AITextSearch` for `ai:` and `AISubquerySearch` fo
 
 ### Frontend AI Integration
 - Context menu "Find Similar" uses `ai(uuid:...)` syntax (`frontend/components/song-context-menu.js`)
-- Search page accepts all syntax (`frontend/pages/quick-search-page.js`): `SYNTAX` there decides that a text is a query for the song list, and has to know the fields of `FIELD_MAP`; `OPERATORS` has the forms of AND, OR, NOT, `-word` and quotes that can not be plain words
+- Search page accepts all syntax (`frontend/pages/quick-search-page.js`): `SYNTAX` there decides that a text is a query for the song list, and has to know the fields of `FIELD_MAP`; `OPERATORS` has the forms of AND, OR, NOT, `-word` and quotes that can not be plain words. The parser reads them by the same rule, and `tests/harness/query-cases.json` tests both: a new form goes there first
 - AI status checked via `aiEnabled` state; controls conditionally rendered
 
 ## Radio Algorithms

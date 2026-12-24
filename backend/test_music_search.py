@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Unit tests for music_search.py parser, particularly compound AI search."""
 
+import json
 import sys
 from pathlib import Path
 
 # Add backend to path
 sys.path.insert(0, str(Path(__file__).parent))
 
-from music_search import parse_query, extract_ai_info, build_sql
+from music_search import parse_query, extract_ai_info, build_sql, OrNode, NotNode
 
 
 def test_simple_ai_query():
@@ -158,6 +159,21 @@ def test_sql_case_insensitive():
     print("  ✅ Case insensitive SQL")
 
 
+def test_query_cases():
+    """What is an operator and what is a word: the same file as the page's test"""
+    assert isinstance(parse_query('"a" OR "b"'), OrNode) and isinstance(parse_query('NOT "a"'), NotNode)
+    cases = Path(__file__).parents[1] / 'tests' / 'harness' / 'query-cases.json'
+    wrong = []
+    for case in json.loads(cases.read_text())['cases']:
+        try:
+            if 'reads' in case and parse_query(case['text']) != parse_query(case['reads']):
+                wrong.append(case['text'])
+        except ValueError as e:
+            wrong.append(f"{case['text']} ({e})")
+    assert not wrong, f"read otherwise: {wrong}"
+    print("  ✅ Operators and words")
+
+
 def main():
     print("=" * 60)
     print("MUSIC SEARCH PARSER TESTS")
@@ -177,6 +193,7 @@ def main():
         test_traditional_not,
         test_sql_build_basic,
         test_sql_case_insensitive,
+        test_query_cases,
     ]
 
     passed = 0

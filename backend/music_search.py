@@ -2,7 +2,8 @@
 Advanced Search Query Parser for Music Player
 
 Supports:
-- Boolean operators: AND, OR, NOT
+- Boolean operators, in capitals: AND, OR, NOT. +x is AND x, and -x, after a space, is NOT x. In small letters, or
+  as "Artist - Title", they are words; tests/harness/query-cases.json has the forms
 - Grouping with parentheses: (a OR b) AND c
 - Field-specific queries: g:eq:Rock, a:mt:Beatles, a:Beatles (shorthand)
 - Numeric comparisons: year:gte:1980, bpm:lt:120
@@ -201,9 +202,14 @@ class Lexer:
     # Stops at: AND, OR, NOT keywords, +, " -" (space before dash), ), or end of string
     # Note: - requires preceding space to avoid matching "j-pop", "lo-fi", etc.
     AI_TEXT_PATTERN = re.compile(
-        r'ai:("(?:[^"\\]|\\.)*"|.+?)(?=\s+(?:AND|OR|NOT)\s|[+)]|\s-|$)',
-        re.IGNORECASE
+        r'(?i:ai):("(?:[^"\\]|\\.)*"|.+?)(?=\s+(?:AND|OR|NOT)[\s(]|[+)]|\s-[^\s-]|$)'
     )
+
+    KEYWORD = re.compile(r'(AND|OR|NOT)(?=[\s(])')
+    MINUS = re.compile(r'(?<=\s)-(?=[^\s-])')
+
+    # What stands between two tokens: a hyphen on its own too
+    GAP = re.compile(r'(?:\s+(?:-+(?=\s|$))?)*')
 
     def __init__(self, text: str):
         self.text = text
@@ -211,8 +217,7 @@ class Lexer:
         self.length = len(text)
 
     def _skip_whitespace(self):
-        while self.pos < self.length and self.text[self.pos].isspace():
-            self.pos += 1
+        self.pos = self.GAP.match(self.text, self.pos).end()
 
     def _read_quoted_string(self) -> str:
         """Read a quoted string, handling escapes."""
@@ -294,17 +299,10 @@ class Lexer:
         # Check for keywords
         remaining = self.text[self.pos:]
 
-        if remaining.upper().startswith('AND ') or remaining.upper().startswith('AND)'):
-            self.pos += 3
-            return Token(TokenType.AND, 'AND')
-
-        if remaining.upper().startswith('OR ') or remaining.upper().startswith('OR)'):
-            self.pos += 2
-            return Token(TokenType.OR, 'OR')
-
-        if remaining.upper().startswith('NOT ') or remaining.upper().startswith('NOT('):
-            self.pos += 3
-            return Token(TokenType.NOT, 'NOT')
+        keyword = self.KEYWORD.match(remaining)
+        if keyword:
+            self.pos += keyword.end()
+            return Token(TokenType[keyword.group()], keyword.group())
 
         # + as shorthand for AND (useful for compound AI queries: ai:happy +ai:piano)
         if ch == '+':
@@ -313,7 +311,7 @@ class Lexer:
 
         # - as shorthand for NOT (useful for compound AI queries: ai:dreamy -ai:electronic)
         # Require space before - to avoid matching "j-pop", "lo-fi", etc.
-        if ch == '-' and self.pos > 0 and self.text[self.pos - 1] == ' ':
+        if self.MINUS.match(self.text, self.pos):
             self.pos += 1
             return Token(TokenType.NOT, '-')
 
@@ -449,7 +447,8 @@ class Parser:
                 return AITextSearch(value)
             return FieldCondition(field, op, value)
 
-        if self.current.type == TokenType.VALUE:
+        # "AND ONE": a keyword that joins nothing is a word
+        if self.current.type == TokenType.VALUE or self.current.value in ('AND', 'OR'):
             value = self.current.value
             self._advance()
             return TextSearch(value)

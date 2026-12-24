@@ -29,7 +29,7 @@ const SYNTAX = new RegExp('(^|[\\s(+-])(ai\\(|ai:\\s*\\S|(c|category|g|genre|a|a
     '|f|filename|u|uuid|year|bpm|dur|duration|aa|albumartist|album_artist|track|track_number|disc|disc_number):\\S)', 'i');
 
 // Its operators, where they can not be plain words: "now or never", "Artist - Title" and 7" are searches as well
-const OPERATORS = /\S\s+(AND|OR)[\s(]+[^\s(]|(^|[\s(])(NOT[\s(]+[^\s(]|"[^"]*[^"\s][^"]*")|\s-[^\s-]/;
+const OPERATORS = /([^\s(]\s+|\))(AND|OR)[\s(]+[^\s(]|(^|[\s()])(NOT[\s(]+[^\s(]|"[^"]*[^"\s][^"]*")|\s-[^\s-]/;
 
 const count = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 
@@ -682,7 +682,8 @@ export class QuickSearchPage extends Component {
                             <button class="example-btn" on-click="${() => this.insertExample('ai:japanese pop -ai:rock')}">ai:japanese pop -ai:rock</button>
                             <button class="example-btn" on-click="${() => this.insertExample('ai:melancholic +ai:acoustic -ai:electronic')}">ai:melancholic +ai:acoustic -ai:electronic</button>
                         </div>
-                        <p class="help-note">Note: <code>-</code> requires a space before it (to allow terms like "j-pop", "lo-fi").</p>
+                        <p class="help-note">Note: <code>-</code> requires a space before it and none after (to allow terms like "j-pop" and "Artist - Title").</p>
+                        <p class="help-note">Quotes find text with a hyphen in it: <code>"-word"</code>.</p>
                     </div>
                 `)}
                 `)}

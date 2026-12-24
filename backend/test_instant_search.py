@@ -90,6 +90,19 @@ class InstantSearchTest(unittest.TestCase):
             for query in ('love', 'rain', 'sun'):
                 self.assertEqual({s['title'].lower() for s in self.search(query)['songs']}, {query})
 
+    def _library(self, *songs):
+        conn = lib.build(count=0)
+        conn.executemany("INSERT INTO songs (uuid, file, title) VALUES (?, ?, ?)", [(f'own-{i}', *s) for i, s in enumerate(songs)])
+        return conn
+
+    def test_a_hyphen_in_a_title_is_no_obstacle(self):
+        conn = self._library(('/x/1.opus', '-apple'), ('/x/2.opus', 'Red -apple-'), ('/x/3.opus', 'Red Pear'))
+        with mock.patch.object(songs_mod, 'get_db', lambda: conn):
+            for query in ('apple', '"apple"', '"-apple"'):
+                with self.subTest(query):
+                    self.assertEqual(sorted(s['title'] for s in self.search(query)['songs']), ['-apple', 'Red -apple-'])
+                    self.assertEqual(sorted(s['title'] for s in songs_mod.songs_search(query, details=DETAILS)['items']), ['-apple', 'Red -apple-'])
+
     def test_a_folder_above_with_the_name(self):
         found = {q: [(f['path'], f['song_count']) for f in self.search(q)['folders']] for q in ('marlo quay', 'pale ferry')}
         self.assertEqual(found['marlo quay'], [('/lib/pop/Marlo Quay', 6), ('/lib/pop2/Marlo Quay - Tidewater', 6),

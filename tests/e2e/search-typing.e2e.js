@@ -213,16 +213,19 @@ const LONG = 'A very long name that goes on and on, as the titles of live record
     });
 
     await test.test('query syntax goes to the song list by itself, a title with a colon does not', async () => {
-        for (const [text, shows] of [['a:tennis', 'songs'], ['tennis year:gte:1950', 'songs'], ['tennis -l:nothing', 'songs'],
-            ['coins -tribute', 'songs'], ['coins OR eclipses', 'songs'], ['coins AND ferry', 'songs'], ['NOT coins', 'songs'], ['"dark side"', 'songs'], ['ai: happy', 'songs'],
-            ['Re:Zero', 'instant'], ['ratio 4:3', 'instant'], ['data: one', 'instant'], ['now or never', 'instant'], ['Love and War', 'instant'],
-            ['Ferry - Coins', 'instant'], ['lo-fi', 'instant'], ['12" mix', 'instant'], ['7" and 12"', 'instant'], ['AND ONE', 'instant'], ['coins OR', 'instant'], ['"', 'instant']]) {
+        for (const [text, shows] of [['tennis -l:nothing', 'songs'], ['coins OR(eclipses)', 'songs'], ['now or never', 'instant'], ['Ferry - Coins', 'instant']]) {
             await open();
             await type(text);
             await test.wait(1500);
             const s = await seen();
             await test.assertEqual(`${s.text}|${/view=instant/.test(s.route) ? 'instant' : 'songs'}`, `${text}|${shows}`);
         }
+        const { cases } = require('../harness/query-cases.json');
+        const wrong = await test.page.evaluate((cases) => {
+            const page = document.querySelector('quick-search-page');
+            return cases.filter((c) => { page.state.searchQuery = c.text; return page.hasSyntax !== c.query; }).map((c) => c.text);
+        }, cases);
+        await test.assertEqual(wrong.join(' | '), '');
     });
 
     await test.test('copies are marked, one of a kind is not', async () => {
