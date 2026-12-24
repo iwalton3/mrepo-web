@@ -9,6 +9,7 @@
 
 import { profile } from '#profile';
 import { moduleStreamUrl } from '../modules/engine.js';
+import { heard, signingOut } from './session.js';
 import { rememberSigs } from './song-links.js';
 
 /**
@@ -51,7 +52,13 @@ export async function apiCall(method, args = {}, kwargs = {}) {
         // Public dispatch envelope: {error: <ExceptionName>, message: <human text>}.
         // Private envelope carries the human text in `error` itself (no message
         // field), so this fallback shows the right string on both backends.
-        throw new Error(data.message || data.error);
+        const error = new Error(data.message || data.error);
+        // The server failed, or it refused what was asked. An error without either got no answer
+        error.fault = !!profile.endpoints.isFault?.(data);
+        error.refused = !error.fault;
+        error.signedOut = !!profile.auth.isSignedOut?.(data);
+        if (error.signedOut) heard(false);
+        throw error;
     }
 
     return data.result;
@@ -890,7 +897,9 @@ export const auth = {
      * Check current user authentication status.
      */
     async checkUser() {
-        return apiCall('check_user');
+        const result = await apiCall('check_user');
+        heard(result.authenticated);
+        return result;
     },
 
     /**
@@ -904,6 +913,7 @@ export const auth = {
      * Log out current user.
      */
     async logout() {
+        signingOut();
         return apiCall('auth_logout');
     }
 };

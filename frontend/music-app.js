@@ -12,6 +12,7 @@ import { profile } from '#profile';
 import './components/music-shell.js';
 import 'vdxui/overlay/toast.js';
 import { rememberScroll } from './scroll-memory.js';
+import { notify } from './stores/notify.js';
 
 // Import pages (lazy loaded). Deployment-specific pages (login, admin) are NOT
 // referenced here - their lazy imports live in profile.auth.extraRoutes so the
@@ -82,6 +83,7 @@ export class MusicApp extends Component {
         // Set initial active item based on hash
         this._updateRoute();
         window.addEventListener('hashchange', this._updateRoute);
+        window.addEventListener('session-ended', this._sessionEnded);
 
         // Check authentication AFTER routing is live. This only populates the
         // user badge/admin menu and warms the playlist/favorites cache - pages
@@ -249,7 +251,16 @@ export class MusicApp extends Component {
 
     unmounted() {
         window.removeEventListener('hashchange', this._updateRoute);
+        window.removeEventListener('session-ended', this._sessionEnded);
         this._forgetScroll?.();
+    }
+
+    /** Not a reload: what is downloaded plays on, and the plays that wait for a sync stay (api/session.js) */
+    _sessionEnded() {
+        this.state.authenticated = this.state.isAdmin = false;
+        this.state.user = null;
+        this.state.menuItems = this.state.menuItems.filter(i => i.key !== 'admin');
+        notify('You have been signed out. Sign in to go on.', 'warn');
     }
 
     async handleLogout() {

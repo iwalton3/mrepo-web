@@ -61,6 +61,12 @@ export const profile = {
         basePath: BASE_PATH,
 
         /**
+         * Whether this answer of the backend, one with an error, says that it failed (a locked database, a bug).
+         * That is no judgement of what was asked: the same may work later.
+         */
+        isFault: (answer) => answer.error === 'InternalError',
+
+        /**
          * Whether a loop link needs a signature to play without signing in (songs.link()).
          */
         signedLinks: true
@@ -135,6 +141,10 @@ export const profile = {
         supportsLogout: true,
         supportsRegister: true,
         supportsChangePassword: true,
+        /**
+         * Whether this answer of the backend, one with an error, says that nobody is signed in.
+         */
+        isSignedOut: (answer) => answer.error === 'NotAuthenticated',
         register(username, password) {
             return apiCall('auth_register', { username, password });
         },

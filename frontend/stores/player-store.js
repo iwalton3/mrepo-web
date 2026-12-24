@@ -12,6 +12,7 @@
 import { createStore, versionedList } from 'vdx/framework.js';
 import { oneCopy } from '../offline/album-copies.js';
 import { rememberSigs } from '../api/song-links.js';
+import { isSignedIn, justEnded } from '../api/session.js';
 import { notify } from './notify.js';
 import { withEngine, moduleFailed, setElements } from '../modules/engine.js';
 import { queueChangeCount, getStreamUrl, history, queue as queueApi, playback, sca, radio, ai, auth, preferences, songs as songsApi, playlists as playlistsApi, getDeviceId, getCurrentQueueSeq, canPlayAny, sortSongs, NONE_DOWNLOADED, shouldUseOffline } from '../offline/offline-api.js';
@@ -1265,8 +1266,31 @@ class AudioController {
         this._skipBroken();
     }
 
+    /**
+     * The current song did not load. Was it refused, so that the next one would be too? Then the player stops, and
+     * says why. An audio element does not tell: the server is asked.
+     */
+    async _refused() {
+        const op = this._advanceSeq;
+        if (!profile.endpoints.signedLinks || this.audio.src.startsWith('blob:')) return false;
+        await auth.checkUser().catch(() => {});
+        if (op !== this._advanceSeq || this._silent) return true;  // something newer was asked for
+        if (isSignedIn() !== false) return false;
+        this._stopWith('Sign in to play this song', justEnded());
+        return true;
+    }
+
+    _stopWith(why, said = false) {
+        this.store.state.error = why;
+        this.store.state.isLoading = false;
+        this._consecutiveErrors = 0;
+        this._silence('user');
+        if (!said) notify(why, 'warn');
+    }
+
     /** The current song will not play: go on with the next one, a few times. */
-    _skipBroken() {
+    async _skipBroken() {
+        if (await this._refused()) return;
         // Track consecutive errors to prevent infinite skip loops
         this._consecutiveErrors = (this._consecutiveErrors || 0) + 1;
 
@@ -1729,6 +1753,7 @@ class AudioController {
             console.warn('Resume failed (autoplay blocked?):', error.message);
             this.store.state.isLoading = false;
             this._settle();
+            if (this.audio.error) await this._refused();
         }
     }
 

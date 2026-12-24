@@ -1,10 +1,11 @@
 {
-  "version": "4e2bc759",
-  "timestamp": 1798093550442,
-  "generatedAt": "2026-12-24T06:25:50.442Z",
-  "fileCount": 80,
+  "version": "9667c7ee",
+  "timestamp": 1798127609512,
+  "generatedAt": "2026-12-24T15:53:29.512Z",
+  "fileCount": 81,
   "files": [
     "/api/music-api.js",
+    "/api/session.js",
     "/api/song-links.js",
     "/componentlib/button/button.js",
     "/componentlib/data/virtual-list.js",

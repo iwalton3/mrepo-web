@@ -301,9 +301,16 @@ async function processPlaybackWrite(operation, payload) {
 /**
  * Process history writes.
  * Returns true when the write completed (or is permanently unprocessable)
- * and may be deleted; false when it failed transiently and must be retried.
+ * and may be deleted; false when the server refused it; null when the server
+ * failed at it, which is no try. Throws when the next one would fare no better:
+ * no answer, or nobody is signed in.
  */
 async function processHistoryWrite({ operation, payload, id: pendingWriteId, opId = null }) {
+    const failed = (e) => {
+        if (e.signedOut || !(e.refused || e.fault)) throw e;
+        console.warn('[Sync] History write failed, will retry:', e.message);
+        return e.fault ? null : false;
+    };
     if (operation === 'record') {
         try {
             const result = await api.sync.change(opId, 'history.record', payload);
@@ -319,9 +326,7 @@ async function processHistoryWrite({ operation, payload, id: pendingWriteId, opI
             }
             return true;
         } catch (e) {
-            // Network failure mid-sync: keep the write so the plays aren't lost
-            console.warn('[Sync] History record failed, will retry:', e.message);
-            return false;
+            return failed(e);
         }
     } else if (operation === 'update') {
         // Update an existing history entry (e.g., song started online, skipped offline)
@@ -336,8 +341,7 @@ async function processHistoryWrite({ operation, payload, id: pendingWriteId, opI
             }
             return true;
         } catch (e) {
-            console.warn('[Sync] History update failed, will retry:', e.message);
-            return false;
+            return failed(e);
         }
     }
     return true; // Unknown operation - drop it
@@ -434,6 +438,8 @@ async function _doSyncPendingWrites() {
         if (done) {
             await offlineDb.deletePendingWrite(write.id);
             historySynced++;
+        } else if (done === null) {
+            continue;
         } else if ((write.retryCount || 0) + 1 >= MAX_RETRIES) {
             await offlineDb.deletePendingWrite(write.id);
             console.error('[Sync] Dropped history write after repeated failures');
@@ -670,8 +676,10 @@ export async function syncPendingWrites() {
         result = await _doSyncPendingWrites();
     } catch (error) {
         console.error('[Sync] Unexpected error:', error);
-        setSyncFailed(error.message);
-        showSyncToast('Sync Failed', 'Go to Settings to retry or discard changes.', 'error');
+        await refreshPendingWriteCount();
+        setSyncFailed(error.signedOut ? 'sign in to send your changes' : error.message);
+        if (error.signedOut) showSyncToast('Not synced yet', 'Sign in to send your changes.', 'warn');
+        else showSyncToast('Sync Failed', 'Go to Settings to retry or discard changes.', 'error');
         result = { success: false, error: error.message };
     } finally {
         releaseLock(result);
