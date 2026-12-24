@@ -143,6 +143,8 @@ async function run({ stored, how }) {
     await test.setup();
     await test.login();
     const songs = (await test.apiCall('songs_list', { limit: 60 })).result.items.filter((s) => s.duration_seconds > 20).slice(0, 6);
+    const inHistory = async () => (await test.apiCall('history_list', { limit: 1 })).result.totalCount;
+    const before = await inHistory();  // what the suites before this one have played
     await test.apiCall('queue_clear');
     await test.apiCall('queue_add', { song_uuids: songs.map((s) => s.uuid) });
     await test.apiCall('queue_set_index', { index: 0 });
@@ -166,9 +168,8 @@ async function run({ stored, how }) {
     }
 
     await test.test('each song started is in the history once', async () => {
-        const plays = (await test.apiCall('history_list', { limit: 200 })).result.items;
         // The play button goes on with the song on show, which starts no new entry
-        await test.assertEqual(plays.length, cases.filter((c) => c.how !== 'play button').length);
+        await test.assertEqual(await inHistory() - before, cases.filter((c) => c.how !== 'play button').length);
     });
 
     await test.teardown();

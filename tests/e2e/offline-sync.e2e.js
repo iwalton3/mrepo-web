@@ -178,11 +178,13 @@ const offline = async (writes, f, ...args) => {
     });
 
     await test.test('a song heard offline is in the history once, with how long it was heard', async () => {
+        const plays = async () => (await call('history_list', { limit: 100 })).items.filter((x) => x.uuid === E);
+        const before = (await plays()).map((x) => x.played_at);  // a suite before this one may have played it
         await offline('history.record', async ({ offline }, e) => {
             const { id } = await offline.history.record(e, 0, false, 'browse');
             await offline.history.update(id, 42, true);
         }, E);
-        const heard = (await call('history_list', { limit: 100 })).items.filter((x) => x.uuid === E);
+        const heard = (await plays()).filter((x) => !before.includes(x.played_at));
         await test.assertEqual(JSON.stringify(heard.map((x) => [x.play_duration_seconds, !!x.skipped])), '[[42,true]]');
     });
 
