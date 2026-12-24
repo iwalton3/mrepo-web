@@ -69,86 +69,60 @@ export class QuickSearchPage extends Component {
     }
 
     unmounted() {
+        clearTimeout(this._searchTimeout);
         this._win.destroy();
     }
 
     mounted() {
-        // Check for similar mode first
-        const similarUuid = this.props.query?.similar;
-        if (similarUuid) {
-            this.performSimilarSearch(similarUuid);
-            return;  // Don't focus input in similar mode
-        }
+        this._follow(this.props.query);
+        if (this.props.query?.similar) return;  // no box to focus
 
-        // Read query from URL if present
-        const urlQuery = this.props.query?.q;
-        if (urlQuery) {
-            this.state.searchQuery = urlQuery;
-            // Perform search automatically
-            this.performAdvancedSearch();
-        }
-
-        // Focus search input on mount
         this.nextRender().then(() => {
             const input = this.querySelector('.search-input');
             if (input) input.focus();
         });
     }
 
-    propsChanged(prop, newValue, oldValue) {
-        // Handle URL query changes (e.g., browser back/forward)
-        if (prop === 'query') {
-            // Check for similar mode
-            const newSimilar = newValue?.similar;
-            const oldSimilar = oldValue?.similar;
-            if (newSimilar !== oldSimilar) {
-                if (newSimilar) {
-                    this.performSimilarSearch(newSimilar);
-                    return;
-                }
+    propsChanged(prop, newValue) {
+        // The page writes the address itself while someone types, and hears of it here a moment
+        // later. By then the box may hold more: only an address that came from elsewhere is followed.
+        if (prop !== 'query' || window.location.hash === this._ownHash) return;
+        this._ownHash = null;
+        this._follow(newValue);
+    }
 
-                // Exiting similar mode (e.g. browser back out of similar-songs).
-                // The CLAP results + advanced view are now stale relative to the
-                // URL, so fully reset result-mode state and (re)load whatever the
-                // current URL describes. Without this, the URL says ?q=beatles
-                // while the page still shows the similar-songs list.
-                this.state.similarMode = false;
-                this.state.similarSong = null;
-                this.state.similarSongUuid = null;
-                this.state.advancedMode = false;
-                this.state.advancedResults = [];
-                this.state.advancedTotalCount = 0;
-                this.state.results = null;
-                this.state.searchPerformed = false;
-                // Invalidate any in-flight similar search so a late CLAP response
-                // can't repopulate the list we just cleared.
-                this._similarSearchTask.cancel();
-
-                const urlQuery = newValue?.q || '';
-                this.state.searchQuery = urlQuery;
-                if (urlQuery) {
-                    // _updateUrl inside performAdvancedSearch is a no-op here: the
-                    // URL already carries this q, so it won't re-fire propsChanged.
-                    this.performAdvancedSearch();
-                }
-                return;
-            }
-
-            // Handle regular query changes
-            if (newValue?.q !== oldValue?.q) {
-                const urlQuery = newValue?.q || '';
-                if (urlQuery !== this.state.searchQuery) {
-                    this.state.searchQuery = urlQuery;
-                    if (urlQuery) {
-                        this.performAdvancedSearch();
-                    } else {
-                        this.state.results = null;
-                        this.state.advancedMode = false;
-                        this.state.searchPerformed = false;
-                    }
-                }
-            }
+    /** Show what an address asks for: ?similar=<uuid>, ?q=<text>&view=instant, or ?q=<text> for the song list */
+    _follow({ q = '', view, similar } = {}) {
+        if (similar) {
+            this.performSimilarSearch(similar);
+            return;
         }
+        this.state.similarMode = false;
+        this.state.similarSong = null;
+        this.state.similarSongUuid = null;
+        this.state.searchQuery = q;
+        if (q && view !== 'instant') this.performAdvancedSearch();
+        else this.performSearch();
+    }
+
+    _setAddress(query) {
+        // A page that is still loading after a click leaves this one in place for a moment
+        if (!/^#\/search\/?(\?|$)/.test(window.location.hash)) return;
+        // Through the router, never history.replaceState: currentRoute has to know
+        getRouter()?.replace('/search/', query);
+        this._ownHash = window.location.hash;
+    }
+
+    /** No query: an empty page */
+    _reset() {
+        this._search.cancel();
+        this._setAddress({});
+        this.state.results = null;
+        this.state.advancedResults = [];
+        this.state.advancedTotalCount = 0;
+        this.state.advancedMode = false;
+        this.state.searchPerformed = false;
+        this.state.isLoading = false;
     }
 
     getDisplayTitle(song) {
@@ -160,13 +134,6 @@ export class QuickSearchPage extends Component {
         return filename.replace(/\.[^.]+$/, '') || 'Unknown';
     }
 
-    handleQueryChange(e) {
-        this.state.searchQuery = e.target.value;
-        // Reset to quick search mode when typing
-        this.state.advancedMode = false;
-        this._debouncedSearch();
-    }
-
     handleKeyDown(e) {
         if (e.key === 'Enter') {
             e.preventDefault();
@@ -174,155 +141,110 @@ export class QuickSearchPage extends Component {
         }
     }
 
-    _debouncedSearch() {
-        // Debounce search to avoid excessive API calls
-        if (this._searchTimeout) {
-            clearTimeout(this._searchTimeout);
+    /** Typing always asks for instant results, also when the song list is shown */
+    handleInput() {
+        clearTimeout(this._searchTimeout);
+        if (this.state.advancedMode) {
+            this._search.cancel();
+            this.state.advancedMode = false;
+            this.state.results = null;
         }
+        this.state.artistsLimit = this.state.albumsLimit = this.state.songsLimit = this.state.foldersLimit = 10;
+        if (!this.state.searchQuery.trim()) {
+            this._reset();
+            return;
+        }
+        this.state.isLoading = true;
         this._searchTimeout = setTimeout(() => this.performSearch(), 300);
     }
 
-    _updateUrl(query) {
-        // Update URL with search query for deeplinking.
-        // Write through the router (never raw history.replaceState) so that
-        // in hash mode the replace fires a hashchange -> router re-delivers
-        // props, keeping router.currentRoute/props.query in sync with the
-        // address bar. A raw replaceState fires no hashchange and silently
-        // desyncs them (see state-management-audit A5).
-        const router = getRouter();
-        if (!router) return;
-
-        const nextQ = query || '';
-        const currentQ = router.currentRoute.state.query?.q || '';
-        // Skip the write when the URL already carries this query. This keeps
-        // the propsChanged loop airtight: replace -> hashchange ->
-        // propsChanged; if the query is unchanged we must NOT replace again,
-        // otherwise an identical write could re-enter propsChanged.
-        if (nextQ === currentQ) return;
-
-        if (nextQ) {
-            router.replace('/search/', { q: nextQ });
-        } else {
-            router.replace('/search/');
-        }
-    }
-
-    async performSearch() {
-        const query = this.state.searchQuery.trim();
-        if (!query) {
-            this.state.results = null;
-            this.state.searchPerformed = false;
-            this.state.advancedMode = false;
-            return;
-        }
-
-        // Don't run quick search if advanced mode is active
-        if (this.state.advancedMode) return;
-
-        // Track request ID to avoid interfering with advanced search
-        this._quickSearchId = (this._quickSearchId || 0) + 1;
-        const thisSearchId = this._quickSearchId;
-
-        const isOffline = this.stores.offline.workOfflineMode || !this.stores.offline.isOnline;
-
+    // Every search goes through this one task, so the newest is the only one that can change the page.
+    // `load` calls signal.throwIfAborted() after each answer, before it touches the state.
+    _search = this.createTask(async (signal, load) => {
         this.state.isLoading = true;
         this.state.searchPerformed = true;
+        try {
+            await load(signal);
+        } finally {
+            if (!signal.aborted) this.state.isLoading = false;
+        }
+    });
 
-        if (isOffline) {
-            // Offline search - use local IndexedDB song metadata
-            try {
-                const offlineSongs = await searchOfflineSongs(query);
-                const queryLower = query.toLowerCase();
+    _isOffline() {
+        return this.stores.offline.workOfflineMode || !this.stores.offline.isOnline;
+    }
 
-                // Compute matching artists from songs
-                const artistMap = new Map();
-                for (const song of offlineSongs) {
-                    if (song.artist && song.artist.toLowerCase().includes(queryLower)) {
-                        if (!artistMap.has(song.artist)) {
-                            artistMap.set(song.artist, { name: song.artist, song_count: 0 });
-                        }
-                        artistMap.get(song.artist).song_count++;
-                    }
-                }
-                const artists = [...artistMap.values()].sort((a, b) => b.song_count - a.song_count);
-
-                // Compute matching albums from songs
-                const albumMap = new Map();
-                for (const song of offlineSongs) {
-                    if (song.album && song.album.toLowerCase().includes(queryLower)) {
-                        const key = `${song.artist || ''}|${song.album}`;
-                        if (!albumMap.has(key)) {
-                            albumMap.set(key, { name: song.album, artist: song.artist || 'Unknown Artist', song_count: 0 });
-                        }
-                        albumMap.get(key).song_count++;
-                    }
-                }
-                const albums = [...albumMap.values()].sort((a, b) => b.song_count - a.song_count);
-
-                // Only apply if still current and not in advanced mode
-                // (a slower earlier query must not clobber newer results)
-                if (this._quickSearchId === thisSearchId && !this.state.advancedMode) {
-                    this.state.results = {
-                        artists: artists.slice(0, 10),
-                        albums: albums.slice(0, 10),
-                        songs: offlineSongs.slice(0, 50),
-                        folders: [],  // Not supported offline
-                        artistsHasMore: artists.length > 10,
-                        albumsHasMore: albums.length > 10,
-                        songsHasMore: offlineSongs.length > 50,
-                        foldersHasMore: false
-                    };
-                    this._updateUrl(query);
-                }
-            } catch (e) {
-                if (this._quickSearchId === thisSearchId && !this.state.advancedMode) {
-                    console.error('Offline search failed:', e);
-                    this.state.results = {
-                        artists: [], albums: [], songs: [], folders: [],
-                        artistsHasMore: false, albumsHasMore: false,
-                        songsHasMore: false, foldersHasMore: false
-                    };
-                }
-            } finally {
-                // Only clear loading if this is still current and not in advanced mode
-                if (this._quickSearchId === thisSearchId && !this.state.advancedMode) {
-                    this.state.isLoading = false;
-                }
-            }
+    /** Instant results: artists, albums, songs, folders */
+    async performSearch() {
+        clearTimeout(this._searchTimeout);
+        const query = this.state.searchQuery.trim();
+        if (!query) {
+            this._reset();
             return;
         }
+        this._setAddress({ q: query, view: 'instant' });
+        this.state.advancedMode = false;
 
-        // Online search
-        // Use the max limit from all sections
-        const maxLimit = Math.max(
-            this.state.artistsLimit,
-            this.state.albumsLimit,
-            this.state.songsLimit,
-            this.state.foldersLimit
-        );
-
-        try {
-            const results = await songs.quickSearch(query, maxLimit);
-            // Only apply if still current and not in advanced mode
-            if (this._quickSearchId === thisSearchId && !this.state.advancedMode) {
-                this.state.results = results;
-                this._updateUrl(query);
-            }
-        } catch (e) {
-            if (this._quickSearchId === thisSearchId && !this.state.advancedMode) {
+        await this._search.run(async (signal) => {
+            let results;
+            try {
+                results = this._isOffline()
+                    ? await this._searchOffline(query)
+                    : await songs.quickSearch(query, Math.max(this.state.artistsLimit, this.state.albumsLimit,
+                        this.state.songsLimit, this.state.foldersLimit));
+            } catch (e) {
+                signal.throwIfAborted();
                 console.error('Quick search failed:', e);
-                this.state.results = {
+                results = {
                     artists: [], albums: [], songs: [], folders: [],
                     artistsHasMore: false, albumsHasMore: false,
                     songsHasMore: false, foldersHasMore: false
                 };
             }
-        } finally {
-            // Only clear loading if this is still current and not in advanced mode
-            if (this._quickSearchId === thisSearchId && !this.state.advancedMode) {
-                this.state.isLoading = false;
+            signal.throwIfAborted();
+            this.state.results = results;
+        });
+    }
+
+    async _searchOffline(query) {
+        const offlineSongs = await searchOfflineSongs(query);
+        const queryLower = query.toLowerCase();
+
+        // Compute matching artists from songs
+        const artistMap = new Map();
+        for (const song of offlineSongs) {
+            if (song.artist && song.artist.toLowerCase().includes(queryLower)) {
+                if (!artistMap.has(song.artist)) {
+                    artistMap.set(song.artist, { name: song.artist, song_count: 0 });
+                }
+                artistMap.get(song.artist).song_count++;
             }
         }
+        const artists = [...artistMap.values()].sort((a, b) => b.song_count - a.song_count);
+
+        // Compute matching albums from songs
+        const albumMap = new Map();
+        for (const song of offlineSongs) {
+            if (song.album && song.album.toLowerCase().includes(queryLower)) {
+                const key = `${song.artist || ''}|${song.album}`;
+                if (!albumMap.has(key)) {
+                    albumMap.set(key, { name: song.album, artist: song.artist || 'Unknown Artist', song_count: 0 });
+                }
+                albumMap.get(key).song_count++;
+            }
+        }
+        const albums = [...albumMap.values()].sort((a, b) => b.song_count - a.song_count);
+
+        return {
+            artists: artists.slice(0, 10),
+            albums: albums.slice(0, 10),
+            songs: offlineSongs.slice(0, 50),
+            folders: [],  // Not supported offline
+            artistsHasMore: artists.length > 10,
+            albumsHasMore: albums.length > 10,
+            songsHasMore: offlineSongs.length > 50,
+            foldersHasMore: false
+        };
     }
 
     // Load more handlers for each section
@@ -346,210 +268,96 @@ export class QuickSearchPage extends Component {
         await this.performSearch();
     }
 
+    _showSongs(list, total = list.length) {
+        this.state.advancedResults = list;
+        this.state.advancedTotalCount = total;
+        // Recompute the window once the new results have rendered
+        requestAnimationFrame(() => this._win.refresh());
+    }
+
+    /** Every matching song, as one list */
     async performAdvancedSearch() {
+        clearTimeout(this._searchTimeout);
         const query = this.state.searchQuery.trim();
         if (!query) {
-            // Clear any prior results so stale advanced output doesn't linger
-            this.state.results = null;
-            this.state.advancedResults = [];
-            this.state.advancedTotalCount = 0;
-            this.state.advancedMode = false;
-            this.state.searchPerformed = false;
-            this.state.isLoading = false;
+            this._reset();
             return;
         }
-
-        // Cancel any pending quick search debounce
-        if (this._searchTimeout) {
-            clearTimeout(this._searchTimeout);
-            this._searchTimeout = null;
-        }
-
-        // Track request ID to handle race conditions with quick search
-        this._advancedSearchId = (this._advancedSearchId || 0) + 1;
-        const thisSearchId = this._advancedSearchId;
-
-        const isOffline = this.stores.offline.workOfflineMode || !this.stores.offline.isOnline;
-
-        // Update URL
-        this._updateUrl(query);
-
-        this.state.isLoading = true;
-        this.state.searchPerformed = true;
+        this._setAddress({ q: query });
         this.state.advancedMode = true;
-        this._currentSearchQuery = query;
 
-        if (isOffline) {
-            // Offline advanced search - returns all results from IndexedDB
+        await this._search.run(async (signal) => {
             try {
-                const offlineSongs = await searchOfflineSongs(query);
-                // Only apply if this is still the current search
-                if (this._advancedSearchId !== thisSearchId) return;
-                this.state.advancedResults = offlineSongs;
-                this.state.advancedTotalCount = offlineSongs.length;
-                requestAnimationFrame(() => this._win.refresh());
-            } catch (e) {
-                if (this._advancedSearchId === thisSearchId) {
-                    console.error('Offline advanced search failed:', e);
-                    this.state.advancedResults = [];
-                    this.state.advancedTotalCount = 0;
+                if (this._isOffline()) {
+                    const found = await searchOfflineSongs(query);
+                    signal.throwIfAborted();
+                    this._showSongs(found);
+                    return;
                 }
-            } finally {
-                if (this._advancedSearchId === thisSearchId) {
-                    this.state.isLoading = false;
-                }
-            }
-            return;
-        }
-
-        // Online search
-        try {
-            const result = await songs.search(query, { limit: 200 });
-            // Only apply if this is still the current search
-            if (this._advancedSearchId !== thisSearchId) return;
-
-            const totalCount = result.totalCount || result.items?.length || 0;
-
-            // Create sparse array
-            const items = new Array(totalCount).fill(null);
-            (result.items || []).forEach((item, i) => {
-                items[i] = item;
-            });
-
-            this.state.advancedResults = items;
-            this.state.advancedTotalCount = totalCount;
-
-            // Recompute the window once the new results have rendered
-            requestAnimationFrame(() => this._win.refresh());
-
-            // Background load remaining
-            if (result.hasMore && result.nextCursor) {
-                this._loadAdvancedInBackground(query, result.nextCursor, result.items?.length || 0, thisSearchId);
-            }
-        } catch (e) {
-            if (this._advancedSearchId === thisSearchId) {
-                console.error('Advanced search failed:', e);
-                this.state.advancedResults = [];
-                this.state.advancedTotalCount = 0;
-            }
-        } finally {
-            if (this._advancedSearchId === thisSearchId) {
+                const result = await songs.search(query, { limit: 200 });
+                signal.throwIfAborted();
+                const first = result.items || [];
+                const totalCount = result.totalCount || first.length;
+                const items = new Array(totalCount).fill(null);
+                first.forEach((item, i) => { items[i] = item; });
+                this._showSongs(items, totalCount);
                 this.state.isLoading = false;
+                if (result.hasMore) await this._loadRest(signal, query, result.nextCursor, first.length);
+            } catch (e) {
+                signal.throwIfAborted();
+                console.error('Advanced search failed:', e);
+                this._showSongs([]);
             }
+        });
+    }
+
+    async _loadRest(signal, query, cursor, offset) {
+        while (cursor) {
+            let result;
+            try {
+                result = await songs.search(query, { cursor, limit: 500 });
+            } catch (e) {
+                // What is loaded stays
+                console.error('Background loading failed:', e);
+                return;
+            }
+            signal.throwIfAborted();
+            const items = [...this.state.advancedResults];
+            (result.items || []).forEach((item, i) => { items[offset + i] = item; });
+            this.state.advancedResults = items;
+            offset += result.items?.length || 0;
+            cursor = result.nextCursor;
         }
     }
 
-    // Similar search mode - uses CLAP similarity API. createTask gives the
-    // latest-wins semantics the old _similarSearchId guard hand-rolled: run()
-    // aborts the prior in-flight lookup so a slower earlier ?similar=
-    // navigation can't overwrite newer results. propsChanged cancels it when
-    // leaving similar mode. (No background pagination here, so it's a clean
-    // latest-wins fit.)
-    _similarSearchTask = this.createTask(async (signal, uuid) => {
+    /** Songs that sound like one song (CLAP) */
+    performSimilarSearch(uuid) {
+        clearTimeout(this._searchTimeout);
         this.state.similarMode = true;
         this.state.similarSongUuid = uuid;
         this.state.advancedMode = true;
-        this.state.isLoading = true;
-        this.state.searchPerformed = true;
 
-        try {
-            // Fetch the source song info for the header
-            const sourceSong = await songs.get(uuid);
-            signal.throwIfAborted();
-            this.state.similarSong = sourceSong;
+        return this._search.run(async (signal) => {
+            try {
+                const sourceSong = await songs.get(uuid);
+                signal.throwIfAborted();
+                this.state.similarSong = sourceSong;
 
-            // Search for similar songs via the AI adapter (normalized -> { items })
-            const result = await ai.findSimilar(uuid, 200);
-            signal.throwIfAborted();
-
-            if (result.error) {
-                console.error('Similar search failed:', result.error);
-                this.state.advancedResults = [];
-                this.state.advancedTotalCount = 0;
-                return;
+                const result = await ai.findSimilar(uuid, 200);
+                signal.throwIfAborted();
+                if (result.error) throw new Error(result.error);
+                this._showSongs(result.items || []);
+            } catch (e) {
+                signal.throwIfAborted();
+                console.error('Similar search failed:', e);
+                this._showSongs([]);
             }
-
-            const similarSongs = result.items || [];
-            this.state.advancedResults = similarSongs;
-            this.state.advancedTotalCount = similarSongs.length;
-
-            // Recompute the window once the new results have rendered
-            requestAnimationFrame(() => this._win.refresh());
-        } catch (e) {
-            if (signal.aborted) throw e;  // superseded: let the task swallow the abort
-            console.error('Similar search failed:', e);
-            this.state.advancedResults = [];
-            this.state.advancedTotalCount = 0;
-        } finally {
-            if (!signal.aborted) this.state.isLoading = false;
-        }
-    });
-
-    performSimilarSearch(uuid) {
-        return this._similarSearchTask.run(uuid);
-    }
-
-    backToQuickSearch() {
-        // Leave advanced mode and ensure the sectioned quick-search results
-        // are populated. If the search was started via Enter / URL ?q= /
-        // example button, performAdvancedSearch ran but performSearch never
-        // did, so this.state.results is still null and the template would
-        // otherwise show a false "No Results".
-        this.state.advancedMode = false;
-        if (!this.hasResults() && this.state.searchQuery.trim()) {
-            this.performSearch();
-        }
+        });
     }
 
     exitSimilarMode() {
-        this.state.similarMode = false;
-        this.state.similarSong = null;
-        this.state.similarSongUuid = null;
-        this.state.advancedMode = false;
-        this.state.advancedResults = [];
-        this.state.advancedTotalCount = 0;
-        this.state.searchPerformed = false;
-        // Route the URL change through the router (not raw replaceState) so
-        // router.currentRoute drops the stale ?similar= and stays in sync.
-        // The resulting hashchange -> propsChanged just re-applies this same
-        // reset, so it's idempotent (no double load).
-        const router = getRouter();
-        if (router) {
-            router.replace('/search/');
-        } else {
-            window.location.hash = '/search/';
-        }
-    }
-
-    async _loadAdvancedInBackground(query, cursor, offset, searchId) {
-        let currentCursor = cursor;
-        let currentOffset = offset;
-
-        // Guard on the request ID, not the query text: re-running the same
-        // query starts a fresh search with a new (reallocated) results array,
-        // so an old background loop must stop rather than fill the new array.
-        while (currentCursor && this._advancedSearchId === searchId) {
-            try {
-                const result = await songs.search(query, {
-                    cursor: currentCursor,
-                    limit: 500
-                });
-
-                if (this._advancedSearchId !== searchId) break;
-
-                const items = [...this.state.advancedResults];
-                (result.items || []).forEach((item, i) => {
-                    items[currentOffset + i] = item;
-                });
-                this.state.advancedResults = items;
-
-                currentOffset += result.items?.length || 0;
-                currentCursor = result.nextCursor;
-            } catch (e) {
-                console.error('Background loading failed:', e);
-                break;
-            }
-        }
+        this._setAddress({});
+        this._follow({});
     }
 
     toggleHelp() {
@@ -753,7 +561,7 @@ export class QuickSearchPage extends Component {
                                class="search-input"
                                placeholder="Artists, albums, songs, folders"
                                x-model="searchQuery"
-                               on-input="${() => this._debouncedSearch()}"
+                               on-input="handleInput"
                                on-keydown="handleKeyDown">
                         ${when(isLoading, html`
                             <cl-spinner size="small" class="search-spinner"></cl-spinner>
@@ -885,7 +693,7 @@ export class QuickSearchPage extends Component {
                                             on-click="handleRadioFromSearch">
                                         <i class="mi mi-radio"></i> Radio
                                     </button>
-                                    <button class="back-to-quick" on-click="backToQuickSearch">
+                                    <button class="back-to-quick" on-click="performSearch">
                                         <i class="mi mi-arrow-left"></i> Back
                                     </button>
                                 </div>
@@ -1675,7 +1483,7 @@ export class QuickSearchPage extends Component {
 
             .artists-grid,
             .albums-grid {
-                grid-template-columns: 1fr;
+                grid-template-columns: minmax(0, 1fr);
                 gap: 0.25rem;
             }
 
