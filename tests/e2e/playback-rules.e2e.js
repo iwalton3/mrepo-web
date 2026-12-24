@@ -72,6 +72,12 @@ const hold = (what) => {
     window.fetch = async (url, options) => { if (what.test(options?.body || '')) await free; return real(url, options); };
     return () => { window.fetch = real; letGo(); };
 };
+/** The page as on a phone (or not), in the hand or put away. */
+const on_a = (device, visibility) => {
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => device === 'phone' ? 'Mozilla/5.0 (Linux; Android 16) Mobile' : 'Mozilla/5.0 (X11; Linux x86_64)' });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+    document.dispatchEvent(new Event('visibilitychange'));
+};
 /** What another device does. */
 const elsewhere = (method, kwargs) => window.fetch('/api/', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ method, args: [], kwargs, version: 2 }) }).then((r) => r.json());
@@ -406,7 +412,8 @@ const cases = {
         await plays(B);
         is([ac.audio.loop, ac.preloadAudio.loop], [false, false], 'loops');
     },
-    'L1 the next song is 6 s late, as a plain song: how loud': async () => {
+    'L1 the next song is 6 s late, as a plain song: how loud on a phone that is put away': async () => {
+        on_a('phone', 'hidden');
         player.setVolume(1);
         mode[B.uuid] = 'slow10000';
         await go([A, B, C], 0);
@@ -428,7 +435,8 @@ const cases = {
         is(quiet > 20 && heardAt.filter(([, a, b]) => !b && a !== 1 && a !== 0.05).length <= 1, true, 'then the old one at 0.05: ' + quiet + ' of ' + late);
         await plays(B);
     },
-    'L1 the next song is 6 s late, through Web Audio: how loud': async () => {
+    'L1 the next song is 6 s late, through Web Audio: how loud on a phone that is put away': async () => {
+        on_a('phone', 'hidden');
         await ac._ensureAudioPipeline();
         player.setVolume(1);
         mode[B.uuid] = 'slow10000';
@@ -452,7 +460,8 @@ const cases = {
         is(quiet > 20 && heardAt.filter(([, a, b]) => !b && a !== 1 && a !== 0.05).length <= 1, true, 'then the old one at 0.05: ' + quiet + ' of ' + late);
         await plays(B);
     },
-    'L1 the next song is 6 s late, with crossfade: how loud': async () => {
+    'L1 the next song is 6 s late, with crossfade: how loud on a phone that is put away': async () => {
+        on_a('phone', 'hidden');
         player.setVolume(1);
         mode[B.uuid] = 'slow10000';
         await go([A, B, C], 3);
@@ -474,7 +483,8 @@ const cases = {
         is(quiet > 20 && heardAt.filter(([, a, b]) => !b && a !== 1 && a !== 0.05).length <= 1, true, 'then the old one at 0.05: ' + quiet + ' of ' + late);
         await plays(B);
     },
-    'L1 the next song is 6 s late, with Pause and Play in between: how loud': async () => {
+    'L1 the next song is 6 s late, with Pause and Play in between: how loud on a phone that is put away': async () => {
+        on_a('phone', 'hidden');
         player.setVolume(1);
         mode[B.uuid] = 'slow10000';
         await go([A, B, C], 0);
@@ -496,6 +506,42 @@ const cases = {
         is(heardAt[0].slice(1), [1, 0], 'at first');
         is(quiet > 20 && heardAt.filter(([, a, b]) => !b && a !== 1 && a !== 0.05).length <= 1, true, 'then the old one at 0.05: ' + quiet + ' of ' + late);
         await plays(B);
+    },
+
+    'the next song is late: nothing is heard until it comes, but on a phone that is put away the old one, at 0.05': async () => {
+        player.setVolume(1);
+        for (const dual of [false, true]) {
+            if (dual) await ac._ensureAudioPipeline();
+            mode[B.uuid] = 'slow9000';
+            on_a('desktop', 'visible');
+            await go([A, B, C], 0);
+            is(ac._dualPipelineActive, dual, 'Web Audio');
+            const a = ac.audio;
+            is(loud(a), 1, 'as it plays');
+            end(1);
+            await until('it comes round', () => a._over);
+            for (const [device, visibility, level] of [['desktop', 'visible', 0], ['desktop', 'hidden', 0], ['phone', 'visible', 0], ['phone', 'hidden', 0.05], ['phone', 'visible', 0], ['phone', 'hidden', 0.05]]) {
+                on_a(device, visibility);
+                is([on(a), loud(a)], [true, level], device + ', ' + visibility + (dual ? ', Web Audio' : ''));
+                await wait(300);  // some timeupdates
+                is([on(a), loud(a)], [true, level], device + ', ' + visibility + (dual ? ', Web Audio' : '') + ', later');
+            }
+            on_a('desktop', 'visible');
+            await plays(B, 12000);
+        }
+    },
+    'Next, and the next song is late: the old one is silent at once, but not on a phone that is put away': async () => {
+        player.setVolume(1);
+        for (const [device, visibility, level] of [['desktop', 'hidden', 0], ['phone', 'visible', 0], ['phone', 'hidden', 0.05]]) {
+            mode[B.uuid] = 'slow2500';
+            on_a(device, visibility);
+            await go([A, B, C], 0);
+            const a = ac.audio;
+            void player.next();
+            await wait(700);
+            is([nm(s.currentSong.uuid), loud(a)], ['B', level], device + ', ' + visibility);
+            await plays(B);
+        }
     },
 
     'the last song stalls, then Pause and Play: the song before it stays silent': async () => {
@@ -750,7 +796,8 @@ const cases = {
         }
         is(wrong, [], 'not silent');
     },
-    'L3 the next song is late, and Play Next is pressed: the old one goes on': async () => {
+    'L3 the next song is late, and Play Next is pressed: the old one goes on, on a phone that is put away': async () => {
+        on_a('phone', 'hidden');
         mode[B.uuid] = 'slow9000';
         await go([A, B, C]);
         end(2);
@@ -1016,7 +1063,8 @@ const cases = {
         is([nm(s.currentSong.uuid), again], ['C', false], 'shown, and whether A plays');
         await plays(C);
     },
-    'a row is chosen while a fade waits for its song: the old one goes quiet': async () => {
+    'a row is chosen while a fade waits for its song: the old one goes quiet on a phone that is put away, else silent': async () => {
+        on_a('phone', 'hidden');
         mode[B.uuid] = mode[C.uuid] = 'slow12000';
         await go([A, B, C], 10);
         const a = ac.audio;
@@ -1025,6 +1073,8 @@ const cases = {
         void ac.playAtIndex(2);
         await wait(1200);
         is(loud(a), 0.05, 'the old one');
+        on_a('phone', 'visible');
+        is(loud(a), 0, 'the old one, in the hand');
     },
     'Pause in the overlap of two songs, then the new one has to load: the old one stays away': async () => {
         await go([A, B, C]);

@@ -78,7 +78,8 @@ const PRELOAD_LEAD_S = 30;
 const HANDOFF_LEAD_S = 0.3;
 // Within this of its end the old element is left to finish rather than silenced
 const HANDOFF_FINISH_S = 0.5;
-// A song that has come round, or was skipped, until the next one is heard: hardly audible, but not silent
+// A song that has come round, or was skipped, until the next one is heard, where silence stops the page (see
+// silenceStopsUs()): hardly audible, but not silent
 const LOOP_VOLUME = 0.05;
 
 /**
@@ -163,6 +164,14 @@ function clearShuffleHistory() {
 export function isMobileDevice() {
     return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
            (navigator.maxTouchPoints > 0 && window.innerWidth < 768);
+}
+
+/**
+ * Whether the system may freeze this page as soon as it is silent: on a phone or tablet, in the background.
+ * The pointer tells of tablets, which can ask for desktop pages and then name themselves a desktop.
+ */
+function silenceStopsUs() {
+    return document.visibilityState === 'hidden' && (isMobileDevice() || matchMedia('(pointer: coarse)').matches);
 }
 
 /**
@@ -730,6 +739,7 @@ class AudioController {
         // Save on visibility change (e.g., switching tabs on mobile)
         // Also refresh queue when becoming visible again (cross-device sync)
         document.addEventListener('visibilitychange', () => {
+            this._applyVolumes();  // an old song that waits for the next one, see _level()
             if (document.visibilityState === 'hidden') {
                 saveLocalState(this.store.state);
                 // Auto-activate sleep timer in "time" mode when going to background
@@ -1109,12 +1119,13 @@ class AudioController {
 
     /**
      * How much of its song's volume an element gives. One song sounds, at its own volume. Until it does the old
-     * one goes on, round and round if need be: quietly, except for the last moments of a song that was not skipped.
+     * one goes on, round and round if need be: silently, or quietly where silence would stop the page. Except for
+     * the last moments of a song that was not skipped.
      */
     _level(el) {
-        const out = this._out;
-        if (el === this.audio) return out?.fade ? 0 : el._over ? LOOP_VOLUME : 1;
-        return !out || el.paused ? 0 : this._isFinishing(el) || (out.full && !el._over) ? 1 : LOOP_VOLUME;
+        const out = this._out, waiting = silenceStopsUs() ? LOOP_VOLUME : 0;
+        if (el === this.audio) return out?.fade ? 0 : el._over ? waiting : 1;
+        return !out || el.paused ? 0 : this._isFinishing(el) || (out.full && !el._over) ? 1 : waiting;
     }
 
     /** The volume of both elements. Follows from the state: call it whenever that has changed. */
@@ -1131,7 +1142,8 @@ class AudioController {
             } else {
                 const own = state.muted ? 0 : calculateReplayGainVolume(state.volume, song,
                     state.replayGainMode, state.replayGainPreamp, state.replayGainFallback);
-                el.volume = level === LOOP_VOLUME ? Math.min(own, level) : own;
+                const waits = el === this.audio ? el._over && !out?.fade : out && !el.paused;
+                el.volume = waits ? Math.min(own, level) : own;
             }
         });
     }
@@ -1190,8 +1202,8 @@ class AudioController {
 
     /**
      * Near its end the current song is set to loop, if another one follows. Should anything keep that one
-     * from starting, the song comes round, quietly, instead of leaving a silence, in which Android freezes
-     * a page in the background. The advance it owes is then tried until it succeeds.
+     * from starting, the song comes round instead of ending, as Android freezes a silent page in the
+     * background. How much of it is heard: _level(). The advance it owes is then tried until it succeeds.
      */
     _checkLoop() {
         const el = this.audio, at = el.currentTime, back = at < el._at;
