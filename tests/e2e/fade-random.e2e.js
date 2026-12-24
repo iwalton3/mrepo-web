@@ -28,7 +28,7 @@ const round = async (page, seed, songs) => page.evaluate(async (seed, songs) => 
     // The server takes up to 300 ms for each change of the queue
     window.fetch_ ??= window.fetch;
     window.fetch = async (url, options) => {
-        if (/"queue_/.test(options?.body || '')) await sleep(rnd2() * 300);
+        if (/"queue[_.]/.test(options?.body || '')) await sleep(rnd2() * 300);
         return window.fetch_(url, options);
     };
     const { profile } = await import('/profile.js');
@@ -38,7 +38,7 @@ const round = async (page, seed, songs) => page.evaluate(async (seed, songs) => 
     profile.endpoints.audioUrl = (...a) => { const u = window.audioUrl_(...a); return `${u}${u.includes('?') ? '&' : '?'}load=${window.loads_++}`; };
     const s = player.state, begun = performance.now(), log = [];
     const name = (uuid) => 'ABCDEFGH'[songs.findIndex((x) => uuid && uuid.includes(x.uuid))] ?? '-';
-    const fading = () => '_crossfadeInProgress' in ac ? ac._crossfadeInProgress : !!ac._fade;
+    const fading = () => !!ac._out?.fade;
     const on = (el) => !el.paused && !el.ended;
     const now = () => `${name(s.currentSong?.uuid)}@${s.queueIndex} hears ${name(ac.audio.src)}${on(ac.audio) ? '' : ' stopped'} ${ac.audio.currentTime.toFixed(1)}/${(ac.audio.duration || 0).toFixed(1)}`
         + ` gain ${ac._fadeGains[ac._primaryIndex]?.gain.value.toFixed(2)}${on(ac.preloadAudio) ? ` and ${name(ac.preloadAudio.src)}` : ''}${fading() ? ' fading' : ''} ${ac._audioContext?.state} ${ac._audioContext?.currentTime.toFixed(1)} ${s.isPlaying ? '' : 'shows paused'}${s.error ? ` (${s.error})` : ''}`;
