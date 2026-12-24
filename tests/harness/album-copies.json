@@ -49,7 +49,7 @@
       "folders": { "/lib/ost/Day and Night/CD1 - Day": ["Intro", "Noon", "Heat"], "/lib/ost/Day and Night/CD2 - Night": ["Intro", "Owl"] },
       "keep": ["/lib/ost/Day and Night/CD1 - Day", "/lib/ost/Day and Night/CD2 - Night"] },
     { "name": "a second disc in a folder of the first: both", "artist": "Nadir", "album": "Harvest",
-      "folders": { "/lib/ost/Harvest": ["Intro", "Plough", "Sheaf"], "/lib/ost/Harvest/Disc 2": ["Intro", "Barn", "Mill"] },
+      "folders": { "/lib/ost/Harvest": ["Intro", "Plough", "Sheaf"], "/lib/ost/Harvest/Disc 2": ["Intro", "Sheaf", "Mill"] },
       "keep": ["/lib/ost/Harvest", "/lib/ost/Harvest/Disc 2"] },
     { "name": "scattered songs and no second copy: everything, except a folder that mostly repeats it", "artist": "Sandoval", "album": "The Very Finest",
       "folders": { "/lib/a/Finest": ["Oye", "Smooth", "Maria", "Europa", "Samba"], "/lib/b/Hits": ["Oye", "Jingo", "Evil Ways", "Toussaint"],

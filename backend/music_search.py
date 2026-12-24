@@ -660,7 +660,7 @@ def copy_folder(file: str) -> str:
     """The folder a song's copy of its album is in. The discs of one set count as one folder."""
     parent, _, name = (file or '').rpartition('/')[0].rpartition('/')
     # "CD1 - Day" is a disc whatever it is called; "Album (Disc 1)" is a disc of "Album ()"
-    return f"{parent}/{'' if _DISC.match(name) else _DISC.sub('', name, count=1)}"
+    return parent if _DISC.match(name) else f"{parent}/{_DISC.sub('', name, count=1)}"
 
 
 def album_copies(songs: List) -> Tuple[List, int]:

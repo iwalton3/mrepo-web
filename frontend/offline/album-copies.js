@@ -14,7 +14,7 @@ function copyFolder(song) {
     const parts = fileOf(song).split('/').slice(0, -1);
     const name = parts.pop() ?? '';
     // "CD1 - Day" is a disc whatever it is called; "Album (Disc 1)" is a disc of "Album ()"
-    return `${parts.join('/')}/${name.search(DISC) === 0 ? '' : name.replace(DISC, '')}`;
+    return parts.join('/') + (name.search(DISC) === 0 ? '' : `/${name.replace(DISC, '')}`);
 }
 
 /** What makes two songs one title: no case, accents or punctuation; the file's name for a song without a title */
