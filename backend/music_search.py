@@ -704,32 +704,26 @@ def prefix_range(column: str, text: str) -> Tuple[str, List]:
     return f"{column} >= ? AND {column} < ?", [text, text + chr(0x10FFFF)]
 
 
-# Convenience function for direct use
-def search_to_sql(query: str, user_id: Optional[str] = None) -> Tuple[str, List]:
-    """
-    Convert a search query string directly to SQL.
+def fts_words(text: str) -> str:
+    """The FTS5 query for the words of a text, the last perhaps unfinished; '' without a word. In quotes: a bare OR is an
+    operator there, and nothing before the * an error"""
+    words = words_of(text)
+    return ' '.join(f'"{w}"' for w in words) + '*' if words else ''
 
-    Args:
-        query: Search query string
-        user_id: Optional user ID for tag queries
 
-    Returns:
-        Tuple of (where_clause, params)
+def words_sql(text: str) -> Tuple[str, List]:
+    """For a text that parse_query() can not read: the songs with its words. Without a word that is none, never all."""
+    words = fts_words(text)
+    return ("uuid IN (SELECT uuid FROM songs_fts WHERE songs_fts MATCH ?)", [words]) if words else ("1=0", [])
 
-    Examples:
-        >>> search_to_sql("Beatles")
-        ("(title LIKE ? OR artist LIKE ? OR album LIKE ? OR category LIKE ? OR genre LIKE ?)",
-         ['%Beatles%', '%Beatles%', '%Beatles%', '%Beatles%', '%Beatles%'])
 
-        >>> search_to_sql("g:eq:Rock AND a:mt:Beatles")
-        ("(genre = ? AND artist LIKE ?)", ['Rock', '%Beatles%'])
-    """
+def filter_sql(query: str, user_id: Optional[str]) -> Tuple[str, List]:
+    """The WHERE clause and parameters for a query, whether it can be read or not. user_id, whose tags and playlists count,
+    has no default: left out, `in:` and `tag:` would find too little without a word"""
     try:
-        ast = parse_query(query)
-        return build_sql(ast, user_id)
-    except Exception as e:
-        # Fallback: treat entire query as text search
-        return _build_text_search(TextSearch(query))
+        return build_sql(parse_query(query), user_id)
+    except Exception:
+        return words_sql(query)
 
 
 # AI search analysis functions

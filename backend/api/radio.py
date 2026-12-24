@@ -6,17 +6,17 @@ API-compatible with the original swapi-apps music.py radio methods.
 """
 
 import secrets
-import re
 from datetime import datetime
 
 from ..app import api_method
 from ..db import get_db, rows_to_list, row_to_dict
+from ..music_search import filter_sql
 
 
 def _parse_filter_query(filter_query, user_id=None):
     """
     Compile a radio filter into a SQL WHERE clause, using the SAME query
-    language as the search box (music_search.parse_query + build_sql).
+    language as the search box (music_search.filter_sql).
 
     Radio filters are not written by hand -- they are produced by the search and
     browse UIs, which speak the full language. This module used to carry its own
@@ -47,18 +47,7 @@ def _parse_filter_query(filter_query, user_id=None):
     if not filter_query:
         return "1=1", []
 
-    from ..music_search import parse_query, build_sql
-
-    try:
-        return build_sql(parse_query(filter_query), user_id)
-    except Exception:
-        # Mirror songs_search's fallback so a filter the parser chokes on still
-        # FILTERS (via FTS) instead of degrading to the whole library.
-        safe_query = re.sub(r'[^\w\s]', ' ', filter_query).strip()
-        if not safe_query:
-            return "1=1", []
-        return ("uuid IN (SELECT uuid FROM songs_fts WHERE songs_fts MATCH ?)",
-                [safe_query + '*'])
+    return filter_sql(filter_query, user_id)
 
 
 def _get_song_by_uuid(cur, uuid):

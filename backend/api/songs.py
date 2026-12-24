@@ -4,11 +4,9 @@ Songs API module for mrepo.
 Provides song listing, searching, and retrieval endpoints.
 """
 
-import re
-
 from ..app import api_method
 from ..db import get_db, row_to_dict, rows_to_list
-from ..music_search import filter_conditions, prefix_range
+from ..music_search import filter_conditions, filter_sql, fts_words, prefix_range, words_sql
 
 
 @api_method('songs_list', require='user')
@@ -153,10 +151,7 @@ def songs_search(query, cursor=None, offset=None, limit=50, details=None):
         # user_id scopes in:/playlist: and tag: conditions to the caller
         where_clause, params = build_sql(ast, details.get('user_id') if details else None)
     except Exception:
-        # Fall back to FTS for simple queries
-        where_clause = "uuid IN (SELECT uuid FROM songs_fts WHERE songs_fts MATCH ?)"
-        safe_query = re.sub(r'[^\w\s]', ' ', query)
-        params = [safe_query + '*']
+        where_clause, params = words_sql(query)
 
     # Get total count
     count_sql = f"SELECT COUNT(*) as cnt FROM songs WHERE {where_clause}"
@@ -503,18 +498,7 @@ def songs_random(filter_query=None, count=1, details=None):
 
     count = min(int(count), 50)
 
-    if filter_query:
-        from ..music_search import parse_query, build_sql
-        try:
-            ast = parse_query(filter_query)
-            # user_id scopes in:/playlist: and tag: conditions to the caller
-            where_clause, params = build_sql(ast, user_id)
-        except Exception:
-            where_clause = "1=1"
-            params = []
-    else:
-        where_clause = "1=1"
-        params = []
+    where_clause, params = filter_sql(filter_query, user_id) if filter_query else ("1=1", [])
 
     cur.execute(f"""
         SELECT uuid, key, type, category, genre, artist, album, title, file,
@@ -653,12 +637,9 @@ def songs_fts_ranked(query, limit=50):
     if not query or not query.strip():
         return {'items': [], 'totalCount': 0}
 
-    # Sanitize query for FTS
-    safe_query = re.sub(r'[^\w\s]', ' ', query.strip())
-    if not safe_query:
+    fts_query = fts_words(query)
+    if not fts_query:
         return {'items': [], 'totalCount': 0}
-
-    fts_query = safe_query + '*'
 
     try:
         # Use BM25 ranking with field weights:
@@ -687,7 +668,7 @@ def songs_fts_ranked(query, limit=50):
 
     except Exception:
         # Fallback to simple LIKE search if FTS fails
-        like_pattern = f'%{safe_query}%'
+        like_pattern = f'%{query}%'
         cur.execute("""
             SELECT uuid, key, type, category, genre, artist, album, title, file,
                    album_artist, track_number, disc_number, year, duration_seconds,
@@ -700,7 +681,7 @@ def songs_fts_ranked(query, limit=50):
                 title
             LIMIT ?
         """, (like_pattern, like_pattern, like_pattern,
-              f'{safe_query.lower()}%', f'{safe_query.lower()}%', limit))
+              f'{query.lower()}%', f'{query.lower()}%', limit))
 
         rows = cur.fetchall()
         items = rows_to_list(rows)

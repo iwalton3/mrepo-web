@@ -19,7 +19,7 @@ sys.path[:0] = [str(_repo_root), str(_repo_root / 'tests' / 'harness')]
 
 import synthetic_library as lib  # noqa: E402
 from backend import db as db_mod, instant_search as instant_mod  # noqa: E402
-from backend.api import songs as songs_mod  # noqa: E402
+from backend.api import radio as radio_mod, songs as songs_mod  # noqa: E402
 from backend.instant_search import instant_search  # noqa: E402
 
 DETAILS = {'user_id': 'searcher'}
@@ -117,6 +117,19 @@ class InstantSearchTest(unittest.TestCase):
         conn = self._library(('/x/1.opus', 'Red Apple'), ('/x/2.opus', 'Red Pear'))
         with mock.patch.object(songs_mod, 'get_db', lambda: conn):
             self.assertEqual([s['title'] for s in songs_mod.songs_search('red -apple', details=DETAILS)['items']], ['Red Pear'])
+
+    def test_a_query_that_can_not_be_read_finds_its_words(self):
+        conn = self._library(('/x/1.opus', 'Quill or Stars'), ('/x/2.opus', 'Ferry'))
+        with mock.patch.object(songs_mod, 'get_db', lambda: conn), mock.patch.object(radio_mod, 'get_db', lambda: conn):
+            for query, titles in {'quill OR -': ['Quill or Stars'], '(quill': ['Quill or Stars'], 'foo:quill': [], '() !': []}.items():
+                for name, ask in {
+                    'search': lambda: songs_mod.songs_search(query, details=DETAILS)['items'],
+                    'ranked': lambda: songs_mod.songs_fts_ranked(query)['items'],
+                    'random': lambda: songs_mod.songs_random(query, count=9, details=DETAILS),
+                    'radio': lambda: radio_mod.radio_start(filter_query=query, details=DETAILS).get('queue', []),
+                }.items():
+                    with self.subTest(query, by=name):
+                        self.assertEqual([s['title'] for s in ask()], titles)
 
     def test_a_folder_has_all_its_songs(self):
         conn = self._library(('/x/Straße/Album/Strasse.flac', 'One'), ('/x/Straße/Album/Other.flac', 'Two'))
