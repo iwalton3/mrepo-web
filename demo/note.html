@@ -1,0 +1,23 @@
+<!-- Shown once to a visitor of the demo. Put into index.html by tools/build-demo.mjs -->
+<aside id="demo-note" hidden>
+    <p><strong>This is mrepo running without a server.</strong> Everything happens in your browser, and what you change stays on this device.
+    The music is not recorded: instruments and voices are computed from formulas while they play.</p>
+    <p><a href="credits.html" target="_blank" rel="noopener">About the music</a> <button type="button">Got it</button></p>
+</aside>
+<style>
+    #demo-note { position: fixed; z-index: 900; right: 1rem; bottom: calc(var(--dock-h, 5rem) + 1rem); width: min(24rem, calc(100vw - 2rem)); padding: 1rem 1.1rem; box-sizing: border-box;
+        background: var(--surface-elevated, #1c2126); color: var(--text-primary, #e6e9ec); border: 1px solid var(--input-border, #333b43); border-radius: 10px; box-shadow: 0 8px 30px rgb(0 0 0 / .45); font-size: .92rem; line-height: 1.5; }
+    #demo-note[hidden] { display: none; }
+    #demo-note p + p { margin-top: .7rem; display: flex; align-items: center; justify-content: space-between; }
+    #demo-note a { color: inherit; }
+    #demo-note button { min-height: 2.5rem; padding: 0 1.1rem; border: 0; border-radius: 8px; background: var(--primary-500, #3b82f6); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+</style>
+<script>
+    {
+        const note = document.getElementById('demo-note'), KEY = 'mrepo-demo-note';
+        let seen = false;
+        try { seen = localStorage.getItem(KEY) === '1'; } catch { /* no storage: show it */ }
+        note.hidden = seen;
+        note.querySelector('button').onclick = () => { note.hidden = true; try { localStorage.setItem(KEY, '1'); } catch { /* shown again next time */ } };
+    }
+</script>

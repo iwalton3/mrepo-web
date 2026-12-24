@@ -40,3 +40,6 @@ docker/docker-compose.yml
 
 #tests
 tests/node_modules
+
+# Static demo build (run: node tools/build-demo.mjs --library <folder>)
+demo-dist/
