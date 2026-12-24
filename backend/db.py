@@ -7,6 +7,7 @@ Thread-local connections for WSGI compatibility.
 
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 from flask import current_app, g
@@ -60,8 +61,16 @@ def _create_connection(db_path, timeout=30):
     register_functions(conn)
 
     # Enable WAL mode and set busy timeout
-    conn.execute('PRAGMA journal_mode=WAL')
     conn.execute(f'PRAGMA busy_timeout={timeout * 1000}')
+    for wait in (0.05, 0.1, 0.2, 0.4, 0.8, 1.6, None):
+        try:
+            conn.execute('PRAGMA journal_mode=WAL')
+            break
+        except sqlite3.OperationalError:
+            # In a new database, while another worker does the same: SQLite does not wait here
+            if wait is None:
+                raise
+            time.sleep(wait)
 
     return conn
 
@@ -81,9 +90,40 @@ def init_db(app):
 
 
 def _run_migrations(db):
-    """Run database migrations to ensure schema is up to date."""
+    """
+    Run database migrations to ensure schema is up to date. Several workers start at once: one makes what is
+    missing, the others wait and find it there. The look comes first, because a start with nothing to do must
+    not need the lock: it would fail while another program writes.
+    """
     cur = db.cursor()
+    cur.execute('PRAGMA query_only = ON')
+    try:
+        _make_tables(cur)
+        missing = False
+    except sqlite3.OperationalError:  # it tried to write
+        missing = True
+    finally:
+        cur.execute('PRAGMA query_only = OFF')
 
+    if missing:
+        cur.execute('BEGIN IMMEDIATE')
+        try:
+            _make_tables(cur)
+            cur.execute('COMMIT')
+        except Exception:
+            cur.execute('ROLLBACK')
+            raise
+
+    # Not in there: a start goes on without them if it can not have the lock
+    # The instant search counts the songs of every folder it shows: 1.6 s without this, on 2 million songs
+    _create_index_if_not_exists(cur, 'idx_songs_file', 'songs', 'file')
+    _create_index_if_not_exists(cur, 'idx_playlists_public', 'playlists', 'is_public')
+    _create_index_if_not_exists(cur, 'idx_play_history_song', 'play_history', 'song_uuid')
+    _create_index_if_not_exists(cur, 'idx_user_queue_user', 'user_queue', 'user_id')
+
+
+def _make_tables(cur):
+    """The tables and columns that are missing. It must write nothing when none is, and swallow no error: see _run_migrations()"""
     # Check existing tables
     cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
     existing_tables = {row[0] for row in cur.fetchall()}
@@ -461,13 +501,6 @@ def _run_migrations(db):
                 )
             ''')
 
-    # Add missing indexes if tables exist
-    # The instant search counts the songs of every folder it shows: 1.6 s without this, on 2 million songs
-    _create_index_if_not_exists(cur, 'idx_songs_file', 'songs', 'file')
-    _create_index_if_not_exists(cur, 'idx_playlists_public', 'playlists', 'is_public')
-    _create_index_if_not_exists(cur, 'idx_play_history_song', 'play_history', 'song_uuid')
-    _create_index_if_not_exists(cur, 'idx_user_queue_user', 'user_queue', 'user_id')
-
     # AI embeddings table - tracks which songs have CLAP embeddings
     if 'ai_embeddings' not in existing_tables:
         cur.execute('''
@@ -512,29 +545,17 @@ def _run_migrations(db):
     cur.execute("PRAGMA table_info(user_preferences)")
     columns = {col[1] for col in cur.fetchall()}
     if 'radio_algorithm' not in columns:
-        try:
-            cur.execute("ALTER TABLE user_preferences ADD COLUMN radio_algorithm TEXT DEFAULT 'sca'")
-        except Exception:
-            pass
+        cur.execute("ALTER TABLE user_preferences ADD COLUMN radio_algorithm TEXT DEFAULT 'sca'")
 
     # Migration: add AI settings columns to user_preferences
     cur.execute("PRAGMA table_info(user_preferences)")
     columns = {col[1] for col in cur.fetchall()}
     if 'ai_search_max' not in columns:
-        try:
-            cur.execute("ALTER TABLE user_preferences ADD COLUMN ai_search_max INTEGER DEFAULT 2000")
-        except Exception:
-            pass
+        cur.execute("ALTER TABLE user_preferences ADD COLUMN ai_search_max INTEGER DEFAULT 2000")
     if 'ai_search_diversity' not in columns:
-        try:
-            cur.execute("ALTER TABLE user_preferences ADD COLUMN ai_search_diversity REAL DEFAULT 0.3")
-        except Exception:
-            pass
+        cur.execute("ALTER TABLE user_preferences ADD COLUMN ai_search_diversity REAL DEFAULT 0.3")
     if 'ai_radio_queue_diversity' not in columns:
-        try:
-            cur.execute("ALTER TABLE user_preferences ADD COLUMN ai_radio_queue_diversity REAL DEFAULT 0.3")
-        except Exception:
-            pass
+        cur.execute("ALTER TABLE user_preferences ADD COLUMN ai_radio_queue_diversity REAL DEFAULT 0.3")
 
 
 def _make_search_index(cur):
@@ -546,44 +567,36 @@ def _make_search_index(cur):
 
     if complete():
         return
-    # Several workers start at once: one makes it, the others wait and find it there
-    cur.execute('BEGIN IMMEDIATE')
-    try:
-        if not complete():
-            cur.execute('''
-                CREATE VIRTUAL TABLE IF NOT EXISTS songs_fts USING fts5(
-                    uuid, title, artist, album, album_artist, genre, category, file,
-                    content='songs',
-                    content_rowid='rowid',
-                    tokenize='unicode61'
-                )
-            ''')
+    cur.execute('''
+        CREATE VIRTUAL TABLE IF NOT EXISTS songs_fts USING fts5(
+            uuid, title, artist, album, album_artist, genre, category, file,
+            content='songs',
+            content_rowid='rowid',
+            tokenize='unicode61'
+        )
+    ''')
 
-            cur.execute('''
-                CREATE TRIGGER IF NOT EXISTS songs_ai AFTER INSERT ON songs BEGIN
-                    INSERT INTO songs_fts(rowid, uuid, title, artist, album, album_artist, genre, category, file)
-                    VALUES (NEW.rowid, NEW.uuid, NEW.title, NEW.artist, NEW.album, NEW.album_artist, NEW.genre, NEW.category, NEW.file);
-                END
-            ''')
-            cur.execute('''
-                CREATE TRIGGER IF NOT EXISTS songs_ad AFTER DELETE ON songs BEGIN
-                    INSERT INTO songs_fts(songs_fts, rowid, uuid, title, artist, album, album_artist, genre, category, file)
-                    VALUES ('delete', OLD.rowid, OLD.uuid, OLD.title, OLD.artist, OLD.album, OLD.album_artist, OLD.genre, OLD.category, OLD.file);
-                END
-            ''')
-            cur.execute('''
-                CREATE TRIGGER IF NOT EXISTS songs_au AFTER UPDATE ON songs BEGIN
-                    INSERT INTO songs_fts(songs_fts, rowid, uuid, title, artist, album, album_artist, genre, category, file)
-                    VALUES ('delete', OLD.rowid, OLD.uuid, OLD.title, OLD.artist, OLD.album, OLD.album_artist, OLD.genre, OLD.category, OLD.file);
-                    INSERT INTO songs_fts(rowid, uuid, title, artist, album, album_artist, genre, category, file)
-                    VALUES (NEW.rowid, NEW.uuid, NEW.title, NEW.artist, NEW.album, NEW.album_artist, NEW.genre, NEW.category, NEW.file);
-                END
-            ''')
-            cur.execute("INSERT INTO songs_fts(songs_fts) VALUES('rebuild')")
-        cur.execute('COMMIT')
-    except Exception:
-        cur.execute('ROLLBACK')
-        raise
+    cur.execute('''
+        CREATE TRIGGER IF NOT EXISTS songs_ai AFTER INSERT ON songs BEGIN
+            INSERT INTO songs_fts(rowid, uuid, title, artist, album, album_artist, genre, category, file)
+            VALUES (NEW.rowid, NEW.uuid, NEW.title, NEW.artist, NEW.album, NEW.album_artist, NEW.genre, NEW.category, NEW.file);
+        END
+    ''')
+    cur.execute('''
+        CREATE TRIGGER IF NOT EXISTS songs_ad AFTER DELETE ON songs BEGIN
+            INSERT INTO songs_fts(songs_fts, rowid, uuid, title, artist, album, album_artist, genre, category, file)
+            VALUES ('delete', OLD.rowid, OLD.uuid, OLD.title, OLD.artist, OLD.album, OLD.album_artist, OLD.genre, OLD.category, OLD.file);
+        END
+    ''')
+    cur.execute('''
+        CREATE TRIGGER IF NOT EXISTS songs_au AFTER UPDATE ON songs BEGIN
+            INSERT INTO songs_fts(songs_fts, rowid, uuid, title, artist, album, album_artist, genre, category, file)
+            VALUES ('delete', OLD.rowid, OLD.uuid, OLD.title, OLD.artist, OLD.album, OLD.album_artist, OLD.genre, OLD.category, OLD.file);
+            INSERT INTO songs_fts(rowid, uuid, title, artist, album, album_artist, genre, category, file)
+            VALUES (NEW.rowid, NEW.uuid, NEW.title, NEW.artist, NEW.album, NEW.album_artist, NEW.genre, NEW.category, NEW.file);
+        END
+    ''')
+    cur.execute("INSERT INTO songs_fts(songs_fts) VALUES('rebuild')")
 
 
 def _create_index_if_not_exists(cur, index_name, table_name, columns):

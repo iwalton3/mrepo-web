@@ -4,6 +4,7 @@ Configuration management for mrepo.
 Loads configuration from YAML file with environment variable overrides.
 """
 
+import fcntl
 import os
 import secrets
 from pathlib import Path
@@ -154,7 +155,15 @@ class Config:
         # Try to save it (create directory if needed)
         try:
             secret_file.parent.mkdir(parents=True, exist_ok=True)
-            secret_file.write_text(key)
+            with open(os.open(secret_file, os.O_RDWR | os.O_CREAT, 0o600), 'r+') as f:
+                # Several workers start at once: the first one's key is everybody's
+                fcntl.flock(f, fcntl.LOCK_EX)
+                stored = f.read().strip()
+                if len(stored) >= 32:
+                    return stored
+                f.seek(0)
+                f.truncate()
+                f.write(key)
             # Restrict permissions
             secret_file.chmod(0o600)
         except Exception:
