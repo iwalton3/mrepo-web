@@ -25,6 +25,8 @@
     { "about": "what + adds, and how often the album is there", "query": "tidewater", "album": "Marlo Quay / Tidewater", "song_count": 6, "copies": 2 },
     { "query": "crossing lane", "album": "The Cardigan Set / Crossing Lane", "song_count": 4, "copies": 3 },
     { "query": "bouquet", "album": "Chouka / Bouquet", "song_count": 5, "copies": 2 },
-    { "query": "garden ost", "album": "Iro Hayashi / Garden OST", "song_count": 5, "copies": 1 }
+    { "query": "garden ost", "album": "Iro Hayashi / Garden OST", "song_count": 5, "copies": 1 },
+    { "query": "day and night", "album": "Nadir / Day and Night", "song_count": 5, "copies": 1 },
+    { "query": "very finest", "album": "Sandoval / The Very Finest", "song_count": 9, "copies": 1 }
   ]
 }

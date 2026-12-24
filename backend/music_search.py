@@ -63,6 +63,7 @@ Examples:
 """
 
 import re
+import unicodedata
 from itertools import groupby
 from typing import List, Tuple, Dict, Any, Iterable, Iterator, Optional
 from dataclasses import dataclass
@@ -641,29 +642,51 @@ def filter_conditions(category=None, genre=None, artist=None, album=None) -> Tup
 _DISC = re.compile(r'(?:^|(?<=[\W_]))(?:(?:cd|dis[ck])[\s_.-]*\d+|\d+[\s_.-]*(?:cd|dis[ck]))(?![^\W_])', re.IGNORECASE)
 
 
-def _copy_folder(file: str) -> str:
+def fold(text) -> str:
+    """As the full-text index compares: no case, no accents"""
+    plain = unicodedata.normalize('NFKD', text or '')
+    return ''.join(c for c in plain if not unicodedata.combining(c)).casefold()
+
+
+def words_of(text) -> list:
+    return re.findall(r'[^\W_]+', text or '')
+
+
+def song_name(song) -> str:
+    """The title, or the file's name for a song without one"""
+    return song['title'] or (song['file'] or '').rpartition('/')[2]
+
+
+def copy_folder(file: str) -> str:
     """The folder a song's copy of its album is in. The discs of one set count as one folder."""
     parent, _, name = (file or '').rpartition('/')[0].rpartition('/')
-    return f"{parent}/{_DISC.sub('', name, count=1)}"
+    # "CD1 - Day" is a disc whatever it is called; "Album (Disc 1)" is a disc of "Album ()"
+    return f"{parent}/{'' if _DISC.match(name) else _DISC.sub('', name, count=1)}"
 
 
 def album_copies(songs: List) -> Tuple[List, int]:
     """Of the songs of one album: those to add, and how many copies of the album there are.
 
-    When a song is in two folders, only the fullest folder is added; the discs of one set count as one
-    folder. A folder with half of the album's titles or more counts as a copy of it."""
+    A folder with half of the fullest folder's titles or more is a second copy, and then only the fullest is
+    added. Without one everything is, except folders of which half or more is there already."""
     folders = {}
     for s in songs:
-        title = (s['title'] or (s['file'] or '').rpartition('/')[2]).strip().casefold()
-        folders.setdefault(_copy_folder(s['file']), []).append(title)
-    titles = [t for folder in folders.values() for t in set(folder)]
-    if len(titles) == len(set(titles)):
-        return songs, 1
+        name = song_name(s)
+        folders.setdefault(copy_folder(s['file']), []).append(''.join(words_of(fold(name))) or name.strip().casefold())
     # Most titles; then nothing twice in it; then any, but always the same
-    best = min(folders, key=lambda f: (-len(set(folders[f])), len(folders[f]), f))
-    wanted = set(folders[best])
-    copies = sum(len(wanted & set(folder)) * 2 >= len(wanted) for folder in folders.values())
-    return [s for s in songs if _copy_folder(s['file']) == best], copies
+    ranked = sorted(folders, key=lambda f: (-len(set(folders[f])), len(folders[f]), f))
+    if not ranked:
+        return songs, 1
+    best = set(folders[ranked[0]])
+    copies = sum(len(best & set(folder)) * 2 >= len(best) for folder in folders.values())
+    kept, there = {ranked[0]}, set(best)
+    if copies == 1:
+        for f in ranked[1:]:
+            own = set(folders[f])
+            if len(own & there) * 2 < len(own):
+                kept.add(f)
+                there |= own
+    return [s for s in songs if copy_folder(s['file']) in kept], copies
 
 
 def one_copy(songs: Iterable) -> Iterator:

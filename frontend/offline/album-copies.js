@@ -13,15 +13,26 @@ const fileOf = (song) => song.file || song.filepath || '';
 function copyFolder(song) {
     const parts = fileOf(song).split('/').slice(0, -1);
     const name = parts.pop() ?? '';
-    return `${parts.join('/')}/${name.replace(DISC, '')}`;
+    // "CD1 - Day" is a disc whatever it is called; "Album (Disc 1)" is a disc of "Album ()"
+    return `${parts.join('/')}/${name.search(DISC) === 0 ? '' : name.replace(DISC, '')}`;
 }
 
+/** What makes two songs one title: no case, accents or punctuation; the file's name for a song without a title */
+function titleOf(song) {
+    const name = song.title || fileOf(song).split('/').pop();
+    return name.normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '').toUpperCase().toLowerCase() || name.trim().toLowerCase();
+}
+
+/** Whether half of `titles` or more are in `there` */
+const halfIn = (titles, there) => [...titles].filter(t => there.has(t)).length * 2 >= titles.size;
+
 /**
- * The songs, in their order, without the further copies of an album: of an album that has a song in two
- * folders, only the fullest folder.
+ * The songs, in their order, without the further copies of an album. A folder with half of the fullest folder's
+ * titles or more is a second copy, and then only the fullest stays. Without one every folder does, except those
+ * of which half or more is there already.
  * @param {Function} playable - (song) => whether it can play now; the fullest folder is the one with most of these
  */
-export function oneCopy(songs, playable = () => true) {
+export function oneCopy(songs, playable) {
     const albums = new Map();
     for (const song of songs) {
         if (!song.album) continue;
@@ -31,16 +42,18 @@ export function oneCopy(songs, playable = () => true) {
         if (!folders.has(folder)) folders.set(folder, []);
         folders.get(folder).push(song);
     }
-    const title = (song) => (song.title || fileOf(song).split('/').pop()).trim().toLowerCase();
-    const count = (list) => new Set(list.map(title)).size;
     const dropped = new Set();
     for (const folders of albums.values()) {
-        const lists = [...folders.values()];
-        if (lists.reduce((n, list) => n + count(list), 0) === count(lists.flat())) continue;  // nothing is in two
         // Most titles; then nothing twice in it; then any, but always the same
-        const [best] = [...folders].map(([folder, list]) => [folder, count(list.filter(playable)), count(list), list.length])
-            .sort((a, b) => b[1] - a[1] || b[2] - a[2] || a[3] - b[3] || (a[0] < b[0] ? -1 : 1))[0];
-        for (const [folder, list] of folders) if (folder !== best) list.forEach(s => dropped.add(s));
+        const [best, ...others] = [...folders].map(([folder, list]) => ({ folder, list, titles: new Set(list.map(titleOf)),
+            here: new Set(list.filter(playable).map(titleOf)).size }))
+            .sort((a, b) => b.here - a.here || b.titles.size - a.titles.size || a.list.length - b.list.length || (a.folder < b.folder ? -1 : 1));
+        const second = others.some(f => halfIn(best.titles, f.titles));
+        const there = new Set(best.titles);
+        for (const { list, titles } of others) {
+            if (second || halfIn(titles, there)) list.forEach(s => dropped.add(s));
+            else titles.forEach(t => there.add(t));
+        }
     }
     return songs.filter(s => !dropped.has(s));
 }

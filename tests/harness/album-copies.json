@@ -1,5 +1,5 @@
 {
-  "about": "Which songs one press adds when an album is in the library more than once: the fullest folder only. Shapes seen in a real library, names invented. Each folder lists its titles; `keep` names the folders that are added. Read by backend/test_album_copies.py, tests/album-copies.test.js and synthetic_library.py.",
+  "about": "Which songs one press adds when an album is in several folders: the fullest only if there is a second copy, else all that do not mostly repeat it. Shapes seen in a real library, names invented. Each folder lists its titles; `keep` names the folders that are added. Read by backend/test_album_copies.py, tests/album-copies.test.js and synthetic_library.py.",
   "cases": [
     { "name": "two whole copies and strays: one copy, no strays", "artist": "Marlo Quay", "album": "Tidewater",
       "folders": {
@@ -41,6 +41,19 @@
       "keep": ["/lib/net/Salts EP"] },
     { "name": "titles that differ in case are one title", "artist": "Fen & Moor", "album": "Lowlands",
       "folders": { "/lib/x/Lowlands": ["The Reed", "Heron"], "/lib/y/Lowlands": ["the reed", "HERON", "Ditch"] },
-      "keep": ["/lib/y/Lowlands"] }
+      "keep": ["/lib/y/Lowlands"] },
+    { "name": "titles that differ in accents and punctuation are one title", "artist": "Lune Rousse", "album": "Marées",
+      "folders": { "/lib/x/Marees": ["Dont Wait", "Ete", "Interlude"], "/lib/y/Marées": ["Don't Wait!", "Été", "Interlude (I)", "Fin"] },
+      "keep": ["/lib/y/Marées"] },
+    { "name": "two discs with names of their own and one title in both: both discs", "artist": "Nadir", "album": "Day and Night",
+      "folders": { "/lib/ost/Day and Night/CD1 - Day": ["Intro", "Noon", "Heat"], "/lib/ost/Day and Night/CD2 - Night": ["Intro", "Owl"] },
+      "keep": ["/lib/ost/Day and Night/CD1 - Day", "/lib/ost/Day and Night/CD2 - Night"] },
+    { "name": "a second disc in a folder of the first: both", "artist": "Nadir", "album": "Harvest",
+      "folders": { "/lib/ost/Harvest": ["Intro", "Plough", "Sheaf"], "/lib/ost/Harvest/Disc 2": ["Intro", "Barn", "Mill"] },
+      "keep": ["/lib/ost/Harvest", "/lib/ost/Harvest/Disc 2"] },
+    { "name": "scattered songs and no second copy: everything, except a folder that mostly repeats it", "artist": "Sandoval", "album": "The Very Finest",
+      "folders": { "/lib/a/Finest": ["Oye", "Smooth", "Maria", "Europa", "Samba"], "/lib/b/Hits": ["Oye", "Jingo", "Evil Ways", "Toussaint"],
+        "/lib/c/Mix": ["Smooth", "Maria", "Corazon"] },
+      "keep": ["/lib/a/Finest", "/lib/b/Hits"] }
   ]
 }

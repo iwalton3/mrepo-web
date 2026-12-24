@@ -9,24 +9,11 @@ It needs only a connection with the tables songs and songs_fts. What it should a
 tests/harness/search-cases.json.
 """
 
-import re
-import unicodedata
-
-from .music_search import album_copies
+from .music_search import album_copies, fold, words_of
 
 # How many songs are read to choose the best from; the full-text rank decides which
 SONG_CANDIDATES = 400
 FOLDER_CANDIDATES = 50000
-
-
-def fold(text) -> str:
-    """As the full-text index compares: no case, no accents"""
-    plain = unicodedata.normalize('NFKD', text or '')
-    return ''.join(c for c in plain if not unicodedata.combining(c)).casefold()
-
-
-def words_of(text) -> list:
-    return re.findall(r'[^\W_]+', text or '')
 
 
 def match(columns, words):

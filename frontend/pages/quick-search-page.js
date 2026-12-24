@@ -244,7 +244,7 @@ export class QuickSearchPage extends Component {
                 artistMap.get(song.artist).song_count++;
             }
         }
-        for (const song of oneCopy(offlineSongs)) {
+        for (const song of oneCopy(offlineSongs, s => this.stores.offline.offlineSongUuids.has(s.uuid))) {
             if (song.album && hasWords(`${song.artist || ''} ${song.album}`)) {
                 const key = `${song.artist || ''}|${song.album}`;
                 if (!albumMap.has(key)) {

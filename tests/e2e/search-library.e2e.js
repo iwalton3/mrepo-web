@@ -80,6 +80,41 @@ const library = (...args) => {
             });
             await test.assertEqual(found, 'words-1');
         });
+        /** Offline with these songs known, of which `here` are downloaded: what `look` sees, in the page */
+        const offlineWith = (all, here, look) => test.page.evaluate(async (all, here, look) => {
+            const db = await import('/offline/offline-db.js');
+            const { default: store, setWorkOfflineMode } = await import('/offline/offline-store.js');
+            for (const s of all) await db.saveSongMetadata(s);
+            await setWorkOfflineMode(true);
+            store.state.offlineSongUuids = new Set(here);
+            const until = async (f) => { for (let i = 0; i < 40 && !f(); i++) await new Promise((r) => setTimeout(r, 100)); return f(); };
+            try {
+                return await eval(look)(all, until);
+            } finally {
+                store.state.offlineSongUuids = new Set();
+                await setWorkOfflineMode(false);
+            }
+        }, all, here, `(${look})`);
+        const known = (uuid, title, artist, album, folder) => ({ uuid, title, artist, album, file: `${folder}/${uuid}.opus`, filepath: `${folder}/${uuid}.opus` });
+
+        await test.test('offline, the copy that is downloaded: on the card, and into the temporary queue', async () => {
+            const all = [...['One', 'Two', 'Three'].map((t, i) => known(`qa-${i}`, t, 'Quince', 'Quinces', '/a/Quinces')),
+                ...['One', 'Two'].map((t, i) => known(`qb-${i}`, t, 'Quince', 'Quinces', '/b/Quinces'))];
+            await test.assertEqual(await offlineWith(all, ['qb-0', 'qb-1'], async (all, until) => {
+                const { player, playerStore } = await import('/stores/player-store.js');
+                location.hash = '/search/?q=quinces&view=instant';
+                const card = await until(() => document.querySelector('.album-card .album-counts')?.textContent.trim());
+                const before = playerStore.state.tempQueueMode, fetched = player._fetchAllSongsByFilter;
+                playerStore.state.tempQueueMode = true;
+                player._fetchAllSongsByFilter = async () => all;
+                playerStore.state.queue.replace([]);
+                await player.addByFilter({ album: 'Quinces' });
+                const queue = playerStore.state.queue.map((s) => s.uuid).join();
+                player._fetchAllSongsByFilter = fetched;
+                playerStore.state.tempQueueMode = before;
+                return `${card}|${queue}`;
+            }), '• 2 songs|qb-0,qb-1');
+        });
     } finally {
         await clear();
         library('--remove');

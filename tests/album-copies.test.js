@@ -20,7 +20,7 @@ const folderOf = (file) => file.slice(0, file.lastIndexOf('/'));
     const kept = (songs, offline = null) => test.page.evaluate(async (songs, offline) => {
         const { oneCopy } = await import('/offline/album-copies.js');
         const file = (s) => s.file || s.filepath;
-        return oneCopy(songs, offline ? (s) => offline.some(f => file(s).startsWith(f + '/')) : undefined).map(file);
+        return oneCopy(songs, offline ? (s) => offline.some(f => file(s).startsWith(f + '/')) : () => true).map(file);
     }, songs, offline);
 
     console.log('Album Copies Tests');
@@ -48,6 +48,14 @@ const folderOf = (file) => file.slice(0, file.lastIndexOf('/'));
         const second = Object.keys(c.folders)[1];
         const stored = songsOf(c).map(({ file, ...s }) => ({ ...s, filepath: file }));  // as IndexedDB has them
         await test.assertEqual([...new Set((await kept(stored, [second])).map(folderOf))].join(), second);
+    });
+
+    await test.test('a caller has to say what can play', async () => {
+        const error = await test.page.evaluate(async (songs) => {
+            const { oneCopy } = await import('/offline/album-copies.js');
+            try { oneCopy(songs); return 'none'; } catch (e) { return e.name; }
+        }, songsOf(cases[0]));
+        await test.assertEqual(error, 'TypeError');
     });
 
     await test.teardown();

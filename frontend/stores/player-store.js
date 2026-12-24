@@ -4638,7 +4638,7 @@ class AudioController {
 
     /** Add the songs that match the filters; an album that is there more than once, once. See _addFrom. */
     addByFilter(filters, { replace = false } = {}) {
-        return this._addFrom(async () => oneCopy(await this._fetchAllSongsByFilter(filters)), () => queueApi.addByFilter(filters, null, replace), replace);
+        return this._addFrom(async () => oneCopy(await this._fetchAllSongsByFilter(filters), s => canPlayAny([s.uuid])), () => queueApi.addByFilter(filters, null, replace), replace);
     }
 
     /**
