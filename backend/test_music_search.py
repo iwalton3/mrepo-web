@@ -8,7 +8,7 @@ from pathlib import Path
 # Add backend to path
 sys.path.insert(0, str(Path(__file__).parent))
 
-from music_search import parse_query, extract_ai_info, build_sql, OrNode, NotNode
+from music_search import parse_query, extract_ai_info, build_sql, OrNode, NotNode, TextSearch
 
 
 def test_simple_ai_query():
@@ -162,6 +162,7 @@ def test_sql_case_insensitive():
 def test_query_cases():
     """What is an operator and what is a word: the same file as the page's test"""
     assert isinstance(parse_query('"a" OR "b"'), OrNode) and isinstance(parse_query('NOT "a"'), NotNode)
+    assert parse_query('"dark side"') == TextSearch('dark side')
     cases = Path(__file__).parents[1] / 'tests' / 'harness' / 'query-cases.json'
     wrong = []
     for case in json.loads(cases.read_text())['cases']:
