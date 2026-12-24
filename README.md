@@ -4,6 +4,10 @@ This is a fully-featured PWA music app, supporting extremely large music librari
 
 It builds on a decade of me managing a music collection and being really frustrated with less than ideal systems such as mpd, Plex music support, Jellyfin music support, local application, a bespoke command line music player, and several more minimal webapps. I've tried to build on top of other systems but they always felt like they came short in some area.
 
+## [Try the live demo](https://iwalton3.github.io/mrepo-web/)
+
+Nothing to install and nothing to sign up for. The whole app runs in your browser, without a server, and its music is computed while it plays: over a hundred songs, not one recording ([how](demo/README.md)).
+
 ![Now Playing, Browse, the visualizer and Settings on a desktop, and the player on a phone](docs/screenshots/player.png)
 
 ## Features

@@ -11,8 +11,9 @@ const SCOPE = new URL('./', self.location.href).pathname, RATE = 44100, CHUNK = 
 
 // ---- the library, and what the visitor changes in it
 
+/** Asks the server whether it has changed: after an update the engine is new at once, and the songs have to fit it. */
 const fetchJson = async (path) => {
-    const res = await fetch(SCOPE + 'demo/library/' + path);
+    const url = SCOPE + 'demo/library/' + path, res = await fetch(url, { cache: 'no-cache' }).catch(() => fetch(url, { cache: 'force-cache' }));
     if (!res.ok) throw new Error(`Could not load ${path} (${res.status}).`);
     return res.json();
 };
@@ -42,6 +43,9 @@ const start = () => started ??= (async () => {
     const library = await fetchJson('songs.json');
     return { backend: DemoBackend.create({ library, store }), paths: new Map(library.map((s) => [s.uuid, s.demo_path])) };
 })().catch((e) => { started = null; throw e; });
+
+/** What a call changed is written a moment later, in one go with its neighbours; the browser must not stop the worker before that. */
+const saved = () => start().then(({ backend }) => backend.saved()).catch((e) => console.error('[Demo] Not saved:', e));
 
 async function answerApi(request) {
     let body;
@@ -122,6 +126,7 @@ self.addEventListener('fetch', (event) => {
     else if (request.method === 'GET' && song) answer = answerStream(song[1], request.headers.get('Range'));
     else return;
     event.stopImmediatePropagation();
+    if (request.method === 'POST') event.waitUntil(answer.then(saved));
     event.respondWith(answer.catch((e) => new Response(e.message, { status: 502 })));
 });
 })();
