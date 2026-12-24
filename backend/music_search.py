@@ -490,7 +490,7 @@ def build_sql(ast: ASTNode, user_id: Optional[str] = None) -> Tuple[str, List]:
 
     if isinstance(ast, NotNode):
         child_sql, child_params = build_sql(ast.child, user_id)
-        return f"NOT ({child_sql})", child_params
+        return f"({child_sql}) IS NOT TRUE", child_params  # NOT NULL is NULL: a song without a genre would never be in
 
     if isinstance(ast, FieldCondition):
         return _build_field_condition(ast, user_id)

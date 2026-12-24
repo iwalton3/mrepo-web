@@ -113,6 +113,11 @@ class InstantSearchTest(unittest.TestCase):
         found = {q: [s['uuid'] for s in instant_search(conn, q)['songs']] for q in ('zest', 'quince lemon', 'muse zest', 'opus')}
         self.assertEqual(found, {'zest': ['own-2', 'own-0'], 'quince lemon': ['own-0'], 'muse zest': [], 'opus': []})
 
+    def test_an_exclusion_keeps_songs_with_missing_tags(self):
+        conn = self._library(('/x/1.opus', 'Red Apple'), ('/x/2.opus', 'Red Pear'))
+        with mock.patch.object(songs_mod, 'get_db', lambda: conn):
+            self.assertEqual([s['title'] for s in songs_mod.songs_search('red -apple', details=DETAILS)['items']], ['Red Pear'])
+
     def test_a_folder_has_all_its_songs(self):
         conn = self._library(('/x/Straße/Album/Strasse.flac', 'One'), ('/x/Straße/Album/Other.flac', 'Two'))
         self.assertEqual([(f['path'], f['song_count']) for f in instant_search(conn, 'strasse')['folders']], [('/x/Straße', 2)])
