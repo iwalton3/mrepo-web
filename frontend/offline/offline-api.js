@@ -10,6 +10,7 @@
 import * as api from '../api/music-api.js';
 import { profile } from '#profile';
 import * as offlineDb from './offline-db.js';
+import { oneCopy } from './album-copies.js';
 import offlineStore, {
     shouldUseOffline,
     addFavorite,
@@ -638,7 +639,8 @@ export const queue = {
     /** Add the songs that match Browse's filters. */
     addByFilter: changing(async (filters, position = null, replace = false) => {
         if (!shouldUseOffline()) return withQueue(await api.queue.addByFilter(filters, position, replace));
-        const matching = (await offlineDb.getAllSongMetadata()).filter(song => matchesFilters(song, filters));
+        const matching = oneCopy((await offlineDb.getAllSongMetadata()).filter(song => matchesFilters(song, filters)),
+            song => offlineStore.state.offlineSongUuids.has(song.uuid));
         return addOrReplaceOffline(matching.map(s => s.uuid), position, replace);
     }),
 

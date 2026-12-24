@@ -35,7 +35,7 @@ const FRONTEND_DIR = path.join(REPO_ROOT, 'frontend');
 const E2E_DIR = path.join(TESTS_DIR, 'e2e');
 
 // Lane 1 = backend-free injection suites. Everything else *.test.js = lane 2 legacy.
-const LANE1_SUITES = ['queue-reorder.test.js', 'windowing.test.js', 'noise-dsp.test.js', 'loudness-dsp.test.js', 'biquad-q.test.js'];
+const LANE1_SUITES = ['queue-reorder.test.js', 'windowing.test.js', 'noise-dsp.test.js', 'loudness-dsp.test.js', 'biquad-q.test.js', 'album-copies.test.js'];
 
 // ---- args -----------------------------------------------------------------
 const argv = process.argv.slice(2);
@@ -131,6 +131,7 @@ async function runLane0Contract(results) {
         'backend/test_search_scoping.py',
         'backend/test_sql_schema.py',
         'backend/test_streaming.py',
+        'backend/test_album_copies.py',
     ];
     const r = spawnSync(env.VENV_PYTHON, ['-m', 'pytest', ...CONTRACT_SUITES, '-q'], {
         cwd: REPO_ROOT,

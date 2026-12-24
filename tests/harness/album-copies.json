@@ -1,0 +1,46 @@
+{
+  "about": "Which songs one press adds when an album is in the library more than once: the fullest folder only. Shapes seen in a real library, names invented. Each folder lists its titles; `keep` names the folders that are added. Read by backend/test_album_copies.py, tests/album-copies.test.js and synthetic_library.py.",
+  "cases": [
+    { "name": "two whole copies and strays: one copy, no strays", "artist": "Marlo Quay", "album": "Tidewater",
+      "folders": {
+        "/lib/pop/Marlo Quay/1997 - Tidewater": ["Harbour", "Lanterns", "Salt", "Undertow", "Ferry", "Gulls"],
+        "/lib/pop2/Marlo Quay - Tidewater": ["Harbour", "Lanterns", "Salt", "Undertow", "Ferry", "Gulls"],
+        "/lib/loose": ["Harbour"],
+        "/lib/pop2/Marlo Quay - Remixes": ["Salt (Night Mix)"] },
+      "keep": ["/lib/pop/Marlo Quay/1997 - Tidewater"] },
+    { "name": "a copy that holds one of its songs twice is not the fuller one", "artist": "The Cardigan Set", "album": "Crossing Lane",
+      "folders": {
+        "/lib/a-classics/Crossing Lane": ["Come Along", "Sunrise", "Sunrise", "Octagon", "The Last"],
+        "/lib/b-rock/1969 - Crossing Lane": ["Come Along", "Sunrise", "Octagon", "The Last"],
+        "/lib/c-rock/Crossing Lane": ["Come Along", "Sunrise", "Octagon", "The Last"] },
+      "keep": ["/lib/b-rock/1969 - Crossing Lane"] },
+    { "name": "a box set with demo discs of the same songs: the album's own folder", "artist": "Violet Mast", "album": "The Fence",
+      "folders": {
+        "/lib/classic/The Fence": ["In the Flesh Again", "Thin Snow", "Mothers", "Goodbye Sky", "Hey There", "Run", "The Trial Run"],
+        "/lib/box/The Fence (Box)/05 Work in Progress, Part 1": ["Thin Snow", "Mothers", "Goodbye Sky", "Sketch"],
+        "/lib/box2/The Fence (Box)/05 Work in Progress, Part 1": ["Thin Snow", "Mothers", "Goodbye Sky", "Sketch"] },
+      "keep": ["/lib/classic/The Fence"] },
+    { "name": "two discs in two folders, nothing twice: everything", "artist": "Iro Hayashi", "album": "Garden OST",
+      "folders": { "/lib/ost/Garden OST/Disc 1": ["Gate", "Moss", "Rain"], "/lib/ost/Garden OST/Disc 2": ["Pond", "Stone"] },
+      "keep": ["/lib/ost/Garden OST/Disc 1", "/lib/ost/Garden OST/Disc 2"] },
+    { "name": "two copies of a two-disc set: both discs of one copy", "artist": "Chouka", "album": "Bouquet",
+      "folders": {
+        "/lib/anime/Bouquet/CD1": ["Rose", "Iris", "Fern"], "/lib/anime/Bouquet/CD2": ["Lily", "Moth"],
+        "/lib/jpop/Chouka - Bouquet (Disc 1)": ["Rose", "Iris", "Fern"], "/lib/jpop/Chouka - Bouquet (Disc 2)": ["Lily", "Moth"] },
+      "keep": ["/lib/anime/Bouquet/CD1", "/lib/anime/Bouquet/CD2"] },
+    { "name": "numbered discs, number first", "artist": "Vivaro", "album": "Complete Concertos",
+      "folders": {
+        "/lib/classical/Concertos/01 disc": ["RV 1", "RV 2", "RV 3"], "/lib/classical/Concertos/02 disc": ["RV 4"],
+        "/lib/classical/Best of": ["RV 1", "RV 4"] },
+      "keep": ["/lib/classical/Concertos/01 disc", "/lib/classical/Concertos/02 disc"] },
+    { "name": "an album and a song of it that is only elsewhere: nothing is twice, everything", "artist": "Unlucky Hare", "album": "Jealous",
+      "folders": { "/lib/metal/Jealous": ["One", "Two", "Three"], "/lib/loose": ["Four"] },
+      "keep": ["/lib/metal/Jealous", "/lib/loose"] },
+    { "name": "the same title twice in one folder is the album's business", "artist": "Bath House", "album": "Salts EP",
+      "folders": { "/lib/net/Salts EP": ["Untitled", "Untitled", "Untitled", "Coda"] },
+      "keep": ["/lib/net/Salts EP"] },
+    { "name": "titles that differ in case are one title", "artist": "Fen & Moor", "album": "Lowlands",
+      "folders": { "/lib/x/Lowlands": ["The Reed", "Heron"], "/lib/y/Lowlands": ["the reed", "HERON", "Ditch"] },
+      "keep": ["/lib/y/Lowlands"] }
+  ]
+}

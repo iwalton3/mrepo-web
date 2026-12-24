@@ -1,8 +1,8 @@
 {
-  "version": "3dbdd884",
-  "timestamp": 1798077828355,
-  "generatedAt": "2026-12-24T02:03:48.355Z",
-  "fileCount": 78,
+  "version": "940692fe",
+  "timestamp": 1798078717602,
+  "generatedAt": "2026-12-24T02:18:37.602Z",
+  "fileCount": 79,
   "files": [
     "/api/music-api.js",
     "/componentlib/button/button.js",
@@ -42,6 +42,7 @@
     "/modules/xmp-stream.js",
     "/modules/xmp.js",
     "/music-app.js",
+    "/offline/album-copies.js",
     "/offline/offline-api.js",
     "/offline/offline-audio.js",
     "/offline/offline-db.js",

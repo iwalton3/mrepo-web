@@ -63,7 +63,8 @@ Examples:
 """
 
 import re
-from typing import List, Tuple, Dict, Any, Optional
+from itertools import groupby
+from typing import List, Tuple, Dict, Any, Iterable, Iterator, Optional
 from dataclasses import dataclass
 from enum import Enum
 
@@ -634,6 +635,37 @@ def filter_conditions(category=None, genre=None, artist=None, album=None) -> Tup
             conditions.append(f"{field} = ?")
             params.append(value)
     return conditions, params
+
+
+# "CD1", "Disc 2", "01 disc", and the end of "Album (Disc 1)"
+_DISC = re.compile(r'(?:^|(?<=[\W_]))(?:(?:cd|dis[ck])[\s_.-]*\d+|\d+[\s_.-]*(?:cd|dis[ck]))(?![^\W_])', re.IGNORECASE)
+
+
+def _copy_folder(file: str) -> str:
+    """The folder a song's copy of its album is in. The discs of one set count as one folder."""
+    parent, _, name = file.rpartition('/')[0].rpartition('/')
+    return f"{parent}/{_DISC.sub('', name, count=1)}"
+
+
+def one_copy(songs: Iterable) -> Iterator:
+    """The songs, without the further copies of an album: of an album that has a song in two folders,
+    only the fullest folder. `songs` need artist, album, title and file, and each album's together.
+
+    The page has the same rule in frontend/offline/album-copies.js; both are tested with
+    tests/harness/album-copies.json."""
+    for (_, album), group in groupby(songs, key=lambda s: (s['artist'], s['album'])):
+        group = list(group)
+        folders = {}
+        if album:
+            for s in group:
+                title = (s['title'] or s['file'].rpartition('/')[2]).strip().casefold()
+                folders.setdefault(_copy_folder(s['file']), []).append(title)
+        titles = [t for folder in folders.values() for t in set(folder)]
+        if len(titles) > len(set(titles)):
+            # Most titles; then nothing twice in it; then any, but always the same
+            best = min(folders, key=lambda f: (-len(set(folders[f])), len(folders[f]), f))
+            group = [s for s in group if _copy_folder(s['file']) == best]
+        yield from group
 
 
 def prefix_range(column: str, text: str) -> Tuple[str, List]:

@@ -10,6 +10,7 @@
  */
 
 import { createStore, versionedList } from 'vdx/framework.js';
+import { oneCopy } from '../offline/album-copies.js';
 import { notify } from './notify.js';
 import { withEngine, moduleFailed, setElements } from '../modules/engine.js';
 import { queueChangeCount, getStreamUrl, history, queue as queueApi, playback, sca, radio, ai, auth, preferences, songs as songsApi, playlists as playlistsApi, getDeviceId, getCurrentQueueSeq, canPlayAny, sortSongs, NONE_DOWNLOADED, shouldUseOffline } from '../offline/offline-api.js';
@@ -4635,9 +4636,9 @@ class AudioController {
         return allSongs;
     }
 
-    /** Add every song that matches the filters. See _addFrom. */
+    /** Add the songs that match the filters; an album that is there more than once, once. See _addFrom. */
     addByFilter(filters, { replace = false } = {}) {
-        return this._addFrom(() => this._fetchAllSongsByFilter(filters), () => queueApi.addByFilter(filters, null, replace), replace);
+        return this._addFrom(async () => oneCopy(await this._fetchAllSongsByFilter(filters)), () => queueApi.addByFilter(filters, null, replace), replace);
     }
 
     /**

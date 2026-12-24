@@ -6,10 +6,11 @@ Provides server-side queue management for playback.
 
 from collections import defaultdict, deque
 from datetime import datetime
+from itertools import islice
 
 from ..app import api_method
 from ..db import get_db, rows_to_list
-from ..music_search import filter_conditions, prefix_range
+from ..music_search import filter_conditions, one_copy, prefix_range
 
 
 # A row whose song has left the library stays in user_queue, hidden: foreign keys are off. Every
@@ -241,7 +242,7 @@ def queue_add_by_path(path, position=None, limit=1000, replace=False, details=No
 @api_method('queue_add_by_filter', require='user')
 def queue_add_by_filter(category=None, genre=None, artist=None, album=None,
                         position=None, limit=1000, replace=False, details=None):
-    """Add songs matching filters to the queue."""
+    """Add songs matching filters to the queue; of an album with several copies, one (see one_copy)."""
     conn = get_db()
     cur = conn.cursor()
 
@@ -253,10 +254,10 @@ def queue_add_by_filter(category=None, genre=None, artist=None, album=None,
     order_by = "artist, album, disc_number, track_number"
 
     cur.execute(f"""
-        SELECT uuid FROM songs WHERE {where_clause} ORDER BY {order_by} LIMIT ?
-    """, params + [limit])
+        SELECT uuid, artist, album, title, file FROM songs WHERE {where_clause} ORDER BY {order_by}
+    """, params)
 
-    uuids = [row['uuid'] for row in cur.fetchall()]
+    uuids = [row['uuid'] for row in islice(one_copy(cur), limit)]
 
     return queue_add(uuids, position=position, replace=replace, details=details)
 
