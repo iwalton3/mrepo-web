@@ -9,7 +9,7 @@ from datetime import datetime
 
 from ..app import api_method
 from ..db import get_db, row_to_dict, rows_to_list
-from ..signing import for_a_visitor
+from ..signing import for_a_visitor, sign_shared_song
 
 
 def _renumber_playlist(cur, playlist_id):
@@ -274,25 +274,31 @@ def playlists_get_songs_by_token(share_token, cursor=None, offset=None, limit=10
     Least-privilege by construction: the unguessable share token is the
     capability, and it grants read access to exactly the playlist it was
     minted for - no user context, no playlist_id parameter to confuse,
-    no other playlists, no writes. Each song comes with the signature that
-    lets it be played (signing.py), and without its path.
+    no other playlists, no writes. Each song comes with a signature that
+    lets it be played for some hours (signing.py), and without its path.
     """
-    if not share_token:
-        raise ValueError('Playlist not found')
+    cur = get_db().cursor()
+    page = _playlist_songs_page(cur, _shared_playlist(cur, share_token), cursor, offset, limit)
+    return {**page, 'items': [for_a_visitor(song, sign_shared_song(song['uuid'])) for song in page['items']]}
 
-    conn = get_db()
-    cur = conn.cursor()
 
-    cur.execute("""
-        SELECT id FROM playlists WHERE share_token = ?
-    """, (share_token,))
-    playlist = cur.fetchone()
+@api_method('playlists_song_address', require=None, public=True)
+def playlists_song_address(share_token, uuid):
+    """A new signature for a song of a shared playlist (public access): the ones from the list end by themselves."""
+    cur = get_db().cursor()
+    if not cur.execute('SELECT 1 FROM playlist_songs WHERE playlist_id = ? AND song_uuid = ?',
+                       (_shared_playlist(cur, share_token), uuid)).fetchone():
+        raise ValueError('Song not found')
+    return {'sig': sign_shared_song(uuid)}
 
+
+def _shared_playlist(cur, share_token):
+    """The id of the playlist that this link shares"""
+    cur.execute('SELECT id FROM playlists WHERE share_token = ?', (share_token,))
+    playlist = cur.fetchone() if share_token else None
     if not playlist:
         raise ValueError('Playlist not found')
-
-    page = _playlist_songs_page(cur, playlist['id'], cursor, offset, limit)
-    return {**page, 'items': [for_a_visitor(song) for song in page['items']]}
+    return playlist['id']
 
 
 @api_method('playlists_add_song', require='user')
@@ -676,6 +682,16 @@ def playlists_share(playlist_id, details=None):
     """, (token, playlist_id))
 
     return {'share_token': token}
+
+
+@api_method('playlists_unshare', require='user')
+def playlists_unshare(playlist_id, details=None):
+    """End a playlist's share link. Songs somebody has from it can be played for some hours more (signing.py)."""
+    cur = get_db().cursor()
+    cur.execute('UPDATE playlists SET share_token = NULL WHERE id = ? AND user_id = ?', (playlist_id, details['user_id']))
+    if not cur.rowcount:
+        raise ValueError('Playlist not found or access denied')
+    return {'success': True}
 
 
 @api_method('playlists_by_token', require=None, public=True)

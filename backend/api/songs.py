@@ -111,7 +111,7 @@ def songs_get_by_link(uuid, sig):
     song = songs_get(uuid) if is_signed(uuid, sig) else None
     if not song or song.get('error'):
         raise ValueError('Song not found')
-    return for_a_visitor(song)
+    return for_a_visitor(song, sig)
 
 
 @api_method('songs_get_bulk', require='user')

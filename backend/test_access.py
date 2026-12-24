@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -23,7 +24,7 @@ ROOT = Path(_tmp.name)
 os.environ.update(DATABASE_PATH=str(ROOT / 'data' / 'music.db'), MEDIA_PATH=str(ROOT / 'media'))
 
 from backend.app import API_METHODS, create_app  # noqa: E402
-from backend import auth as auth_mod, db as db_mod  # noqa: E402
+from backend import auth as auth_mod, db as db_mod, signing  # noqa: E402
 
 PASSWORD, OTHER = 'correct horse', 'battery staple'
 
@@ -99,15 +100,51 @@ class AccessTest(unittest.TestCase):
         self.assertNotIn(str(ROOT), json.dumps(answer))
         for song in answer['items']:
             self.assertEqual(nobody.get(f"/stream/{song['uuid']}?s={song['sig']}").status_code, 200)
+            # Not for ever, and not as a loop link
+            self.assertFalse(self.call(nobody, 'songs_get_by_link', uuid=song['uuid'], sig=song['sig'])['success'])
+        end, _, mac = answer['items'][1]['sig'].partition('.')
+        for wrong in (f'{int(end) + 60}.{mac}', f'.{mac}', mac, f'{end}.', f'{"9" * 5000}.{mac}', '.', answer['items'][0]['sig']):
+            with self.subTest(wrong[:20]):
+                self.assertEqual(nobody.get('/stream/one', query_string={'s': wrong}).status_code, 401)
         # The owner's own view is as it was
         own = self.call(user, 'playlists_get_songs', playlist_id=playlist)['result']['items']
         self.assertTrue(own[0]['file'].startswith(str(ROOT)))
+
+    def test_the_songs_of_a_playlist_that_is_no_longer_shared_end_by_themselves(self):
+        user, friend, nobody = self.client('alice'), self.client('admin'), self.client()
+        for how in ('unshared', 'deleted', 'song removed'):
+            with self.subTest(how):
+                playlist = self.call(user, 'playlists_create', name=how)['result']['id']
+                self.call(user, 'playlists_add_songs', playlist_id=playlist, song_uuids=['one', 'two'])
+                loop = self.call(user, 'songs_link', uuid='one')['result']['sig']
+                token = self.call(user, 'playlists_share', playlist_id=playlist)['result']['share_token']
+                sig = self.call(nobody, 'playlists_get_songs_by_token', share_token=token)['result']['items'][0]['sig']
+                renew = lambda uuid='one': self.call(nobody, 'playlists_song_address', share_token=token, uuid=uuid)
+                self.assertFalse(renew('mod')['success'])  # not in it
+                later = time.time() + signing.SHARED_SECONDS
+                with mock.patch.object(signing.time, 'time', lambda: later - 60):
+                    self.assertEqual(nobody.get(f'/stream/one?s={sig}').status_code, 200)
+                    fresh = renew()['result']['sig']
+                with mock.patch.object(signing.time, 'time', lambda: later + 60):
+                    self.assertEqual([nobody.get(f'/stream/one?s={s}').status_code for s in (sig, fresh, loop)], [401, 200, 200])
+
+                if how == 'unshared':
+                    self.assertFalse(self.call(friend, 'playlists_unshare', playlist_id=playlist)['success'])
+                    self.assertTrue(renew()['success'])
+                    self.call(user, 'playlists_unshare', playlist_id=playlist)
+                    self.assertNotEqual(self.call(user, 'playlists_share', playlist_id=playlist)['result']['share_token'], token)
+                elif how == 'deleted':
+                    self.call(user, 'playlists_delete', playlist_id=playlist)
+                else:
+                    self.call(user, 'playlists_remove_song', playlist_id=playlist, song_uuid='one')
+                self.assertFalse(renew()['success'])
+                self.assertEqual(self.call(nobody, 'playlists_get_songs_by_token', share_token=token)['success'], how == 'song removed')
 
     def test_what_is_public(self):
         """A new public method or route has to be written down here"""
         self.assertEqual(sorted(n for n, m in API_METHODS.items() if m['public'] or not m['require']), [
             'auth_login', 'auth_logout', 'auth_register', 'check_user', 'playlists_by_token',
-            'playlists_get_songs_by_token', 'songs_get_by_link'])
+            'playlists_get_songs_by_token', 'playlists_song_address', 'songs_get_by_link'])
         self.assertEqual(sorted({f'{m} {r.rule}' for r in self.app.url_map.iter_rules() for m in r.methods - {'HEAD', 'OPTIONS'}}), [
             'GET /', 'GET /<path:filename>', 'GET /<path:path>', 'GET /config.js',  # the paths: the app's own files
             'GET /stream/<uuid>', 'GET /stream/<uuid>.<ext>', 'GET /stream/module/<uuid>', 'POST /api/'])

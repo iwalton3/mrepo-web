@@ -14,7 +14,7 @@ from flask import Blueprint, Response, abort, request, current_app, send_file
 
 from .auth import get_current_user
 from .db import get_db
-from .signing import is_signed
+from .signing import may_play
 
 
 bp = Blueprint('stream', __name__)
@@ -86,8 +86,8 @@ def _song_path(song):
 
 @bp.before_request
 def _need_session_or_signature():
-    """For every route here: a signed-in user, or the song's own signed link (signing.py)"""
-    if get_current_user() is None and not is_signed((request.view_args or {}).get('uuid'), request.args.get('s')):
+    """For every route here: a signed-in user, or the song's own signed address (signing.py)"""
+    if get_current_user() is None and not may_play((request.view_args or {}).get('uuid'), request.args.get('s')):
         abort(401)
 
 
