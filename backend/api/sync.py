@@ -97,6 +97,44 @@ def _is_harmless_error(error_msg):
     return any(pattern in error_lower for pattern in harmless_patterns)
 
 
+def _once(cur, user_id, op_id, run):
+    """Run a change that has a number of its own, unless it was made already: the client asks again if it got no answer."""
+    if not op_id:
+        return run()
+    cur.execute("SELECT result FROM sync_committed_sessions WHERE session_id = ? AND user_id = ?", (op_id, user_id))
+    made = cur.fetchone()
+    if made:
+        return json.loads(made['result'])
+    result = run()
+    cur.execute("INSERT INTO sync_committed_sessions (session_id, user_id, result) VALUES (?, ?, ?)",
+                (op_id, user_id, json.dumps(result)))
+    return result
+
+
+@api_method('sync_change', require='user')
+def sync_change(op_id, op_type, payload, details=None):
+    """One change, by the same code as one made offline. A change of the queue answers with the new queue."""
+    from . import queue
+    conn = get_db()
+    _ensure_committed_table(conn)
+    cur, user_id = conn.cursor(), details['user_id']
+    cur.execute("BEGIN IMMEDIATE")
+    try:
+        try:
+            result = _once(cur, user_id, op_id, lambda: _execute_sync_op(op_type, payload, details, _conn=conn))
+        except ValueError as e:
+            if not _is_harmless_error(str(e)):
+                raise
+            result = {'success': True, 'skipped': True}  # its song is gone
+        if op_type.startswith('queue.'):
+            result = {**result, **queue._changed(cur, user_id, payload.get('songUuids') or ())}
+        cur.execute("COMMIT")
+        return result
+    except Exception:
+        cur.execute("ROLLBACK")
+        raise
+
+
 @api_method('sync_commit', require='user')
 def sync_commit(session_id, details=None):
     """Execute all pending operations for a session atomically.
@@ -162,7 +200,8 @@ def sync_commit(session_id, details=None):
             payload = _resolve_temp_ids(payload, temp_id_map)
 
             try:
-                result = _execute_sync_op(op_type, payload, details, _conn=conn)
+                op_id = payload.pop('opId', None)
+                result = _once(cur, user_id, op_id, lambda: _execute_sync_op(op_type, payload, details, _conn=conn))
 
                 # Track playlist creation results for temp ID resolution
                 if op_type == 'playlists.create' and result:
@@ -268,6 +307,19 @@ def _get_param(payload, *keys, default=None):
     return default
 
 
+def _place(p, details, _conn):
+    """Where queue.add puts its songs: behind the song `after`, wherever its row is by now."""
+    from . import queue
+    position = p.get('position')
+    if p.get('after') and position is not None:
+        cur = _conn.cursor()
+        queue._close_gaps(cur, details['user_id'])
+        found, _ = queue._resolve_verified_queue_positions(cur, details['user_id'], [{'position': position - 1, 'uuid': p['after']}])
+        if found:
+            return found[0] + 1
+    return position
+
+
 def _sync_queue_remove(p, details, _conn):
     """queue.remove: items=[{position,uuid}], or raw positions from older clients."""
     from . import queue
@@ -335,7 +387,7 @@ def _execute_sync_op(op_type, payload, details, _conn=None):
         # Queue operations - support both camelCase (original) and snake_case
         'queue.add': lambda p: queue.queue_add(
             _get_param(p, 'songUuids', 'song_uuids', default=[]),
-            _get_param(p, 'position'),
+            _place(p, details, _conn),
             details=details, _conn=_conn),
         # Its own name, not a key inside queue.add: an older server would ignore the key and append
         'queue.replace': lambda p: queue.queue_add(

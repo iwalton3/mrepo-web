@@ -765,7 +765,8 @@ def playlists_sort(playlist_id, sort_by='artist', order='asc', details=None, _co
             'random': 'RANDOM()',
         }
         order_by = sort_map.get(sort_by, 's.artist, s.album, s.disc_number, s.track_number')
-        order_dir = 'DESC' if order.lower() == 'desc' else 'ASC'
+        if order.lower() == 'desc' and sort_by != 'random':
+            order_by = ', '.join(f'{column} DESC' for column in order_by.split(', '))
 
         # Get sorted songs
         cur.execute(f"""
@@ -773,7 +774,7 @@ def playlists_sort(playlist_id, sort_by='artist', order='asc', details=None, _co
             FROM playlist_songs ps
             JOIN songs s ON ps.song_uuid = s.uuid
             WHERE ps.playlist_id = ?
-            ORDER BY {order_by} {order_dir if sort_by != 'random' else ''}
+            ORDER BY {order_by}
         """, (playlist_id,))
 
         songs = [row['song_uuid'] for row in cur.fetchall()]

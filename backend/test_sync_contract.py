@@ -857,7 +857,7 @@ class QueueAnswersContractTest(unittest.TestCase):
     def test_an_index_follows_its_song(self):
         s = self.songs
         for what, uuid, index, want in (('it has moved up', s[3], 3, 3), ('its row holds it', s[2], 1, 2),
-                                        ('it is gone', 'gone', 1, 2), ('it is gone, and so is the row', 'gone', 9, 4),
+                                        ('it is gone', 'gone', 1, 1), ('it is gone, and so is the row', 'gone', 9, 1),
                                         ('no uuid', None, 1, 2)):
             for how in ('direct', 'sync'):
                 with self.subTest(what, how=how):
@@ -868,6 +868,60 @@ class QueueAnswersContractTest(unittest.TestCase):
                     else:
                         self._call('queue_set_index', index, 'dev-a', 2, **song)
                     self.assertEqual(self._seen(), ([1, 2, 3, 4], want))
+
+    def _change_once(self, op_id, op_type, **payload):
+        return sync_mod.sync_change(op_id, op_type, payload, details=DETAILS)
+
+    def test_a_numbered_change_is_made_once(self):
+        s = self.songs
+        self._seed([0, 1], 0)
+        first = self._change_once('op-1', 'queue.add', songUuids=[s[2]])
+        self.assertEqual((first['added'], first['order'], [r['uuid'] for r in first['rows']]), (1, s[:3], [s[2]]))
+        again = self._change_once('op-1', 'queue.add', songUuids=[s[2]])
+        self.assertEqual((again['added'], again['order']), (1, s[:3]))
+        # The app got no answer and sends it with the sync, in a batch that has grown since
+        self._push_and_commit([('queue.add', {'songUuids': [s[2]], 'opId': 'op-1'}), ('queue.add', {'songUuids': [s[3]], 'opId': 'op-2'})])
+        self.assertEqual(self._seen(), ([0, 1, 2, 3], 0))
+        # And the other way round
+        self._change_once('op-2', 'queue.add', songUuids=[s[3]])
+        self.assertEqual(self._seen(), ([0, 1, 2, 3], 0))
+
+    def test_a_history_entry_is_made_once(self):
+        a, b = (self._change_once('op-h', 'history.record', songUuid=self.songs[0], durationSeconds=5) for _ in range(2))
+        self.assertTrue(a['id'])
+        self.assertEqual(a['id'], b['id'])
+        self.assertNotIn('order', a)
+
+    def test_a_change_finds_its_song(self):
+        s = self.songs
+        # The app still shows 0 1 2 3; another device has removed 0
+        for what, op, payload, want in (
+                ('a move', 'queue.reorder', {'fromPos': 1, 'toPos': 0, 'uuid': s[2]}, [2, 1, 3]),
+                ('moves', 'queue.reorderBatch', {'fromPositions': [2, 3], 'toPosition': 0, 'uuids': [s[2], s[3]]}, [2, 3, 1]),
+                ('Play Next', 'queue.add', {'songUuids': [s[4]], 'position': 2, 'after': s[1]}, [1, 4, 2, 3]),
+                ('Play Next, its song gone', 'queue.add', {'songUuids': [s[4]], 'position': 1, 'after': s[0]}, [1, 4, 2, 3]),
+                ('a move of a song that is gone', 'queue.reorder', {'fromPos': 0, 'toPos': 2, 'uuid': s[0]}, [1, 2, 3])):
+            with self.subTest(what):
+                self._seed([1, 2, 3], 0)
+                r = self._change_once(what, op, **payload)
+                self.assertFalse(r.get('error'))
+                self.assertEqual(self._seen()[0], want)
+                self.assertEqual(r['order'], [s[n] for n in want])
+
+    def test_a_sort_turns_every_column_round(self):
+        for n, artist, track in ((0, 'A', 1), (1, 'A', 2), (2, 'Z', 1)):
+            self.conn.execute("UPDATE songs SET artist = ?, album = 'x', disc_number = 1, track_number = ? WHERE uuid = ?", (artist, track, self.songs[n]))
+        for order, want in (('asc', [0, 1, 2]), ('desc', [2, 1, 0])):
+            with self.subTest(order):
+                self._seed([1, 2, 0], 0)
+                self._call('queue_sort', 'track', order)
+                self.assertEqual(self._seen()[0], want)
+
+    def test_clear_counts_what_was_visible(self):
+        self._show(0)
+        self._seed([0, 1, 2], 0)
+        self._hide(0)
+        self.assertEqual(self._change_once('op-c', 'queue.clear')['cleared'], 2)
 
     def _order(self, numbers):
         self._push_and_commit([('queue.order', {'uuids': [self.songs[n] for n in numbers]})])

@@ -414,7 +414,7 @@ def queue_clear(details=None, _conn=None):
             cur.execute("BEGIN IMMEDIATE")
 
         # Get count before clearing
-        cur.execute("SELECT COUNT(*) FROM user_queue WHERE user_id = ?", (user_id,))
+        cur.execute("SELECT COUNT(*) FROM user_queue q JOIN songs s ON s.uuid = q.song_uuid WHERE q.user_id = ?", (user_id,))
         count = cur.fetchone()[0]
 
         cur.execute("DELETE FROM user_queue WHERE user_id = ?", (user_id,))
@@ -634,7 +634,7 @@ def queue_set_index(index, device_id=None, seq=None, uuid=None, details=None, _c
         device_id: Unique device identifier (for per-device sequence tracking)
         seq: Sequence number from this device (monotonically increasing per device)
         uuid: The song in that row as the client saw it. If the row has another song by now, its
-            nearest row counts; if the song is gone, the number does
+            nearest row counts; if the song is gone, the current row stays
     """
     own_conn = _conn is None
     conn = _conn if _conn else get_db()
@@ -664,8 +664,11 @@ def queue_set_index(index, device_id=None, seq=None, uuid=None, details=None, _c
         _close_gaps(cur, user_id)
         if uuid is not None:
             found, _skipped = _resolve_verified_queue_positions(cur, user_id, [{'position': index, 'uuid': uuid}])
-            cur.execute("SELECT COUNT(*) FROM user_queue WHERE user_id = ?", (user_id,))
-            index = found[0] if found else max(0, min(int(index), cur.fetchone()[0] - 1))
+            if found:
+                index = found[0]
+            else:
+                cur.execute("SELECT queue_index FROM user_playback_state WHERE user_id = ?", (user_id,))
+                index = cur.fetchone()['queue_index'] or 0
 
         if device_id is not None and seq is not None:
             # Update this device's seq
@@ -761,14 +764,15 @@ def _queue_sort_locked(cur, user_id, sort_by, order):
         'random': 'RANDOM()',
     }
     order_by = sort_map.get(sort_by, 's.artist, s.album, s.disc_number, s.track_number')
-    order_dir = 'DESC' if order.lower() == 'desc' else 'ASC'
+    if order.lower() == 'desc' and sort_by != 'random':
+        order_by = ', '.join(f'{column} DESC' for column in order_by.split(', '))
 
     cur.execute(f"""
         SELECT q.song_uuid
         FROM user_queue q
         JOIN songs s ON q.song_uuid = s.uuid
         WHERE q.user_id = ?
-        ORDER BY {order_by} {order_dir if sort_by != 'random' else ''}
+        ORDER BY {order_by}
     """, (user_id,))
 
     songs = [row['song_uuid'] for row in cur.fetchall()]
