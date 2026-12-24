@@ -94,6 +94,7 @@ export async function downloadSong(song, playlistId = null, abortSignal = null, 
     }
 
     try {
+        await api.playlists.renewSig(uuid);
         const url = getStreamUrl(uuid, type);
         const response = await fetch(url, { signal: abortSignal });
 
@@ -186,7 +187,7 @@ export async function refreshPlaylistMetadata(playlistId, onProgress = null) {
         }
 
         // Fetch fresh song data from server
-        const songs = await fetchAllPlaylistSongs(playlistId);
+        const songs = await fetchAllPlaylistSongs(playlistId, playlist.share);
         if (songs.length === 0) {
             return { success: true, updated: 0 };
         }
@@ -280,14 +281,16 @@ export async function refreshAllMetadata(onProgress = null) {
 
 /**
  * Fetch all songs from a playlist using batched requests (bypasses 1000 item limit)
+ * share: the link of a playlist that is somebody else's
  */
-async function fetchAllPlaylistSongs(playlistId) {
+async function fetchAllPlaylistSongs(playlistId, share) {
     const songs = [];
     let cursor = null;
     const batchSize = 500;
 
     do {
-        const result = await api.playlists.getSongs(playlistId, { cursor, limit: batchSize });
+        const page = { cursor, limit: batchSize };
+        const result = await (share ? api.playlists.getSongsByToken(share, page) : api.playlists.getSongs(playlistId, page));
         // Private returns inline {error} on rejection; without this the loop
         // treats it as an empty page and silently drops songs from the download.
         if (result?.error) throw new Error(result.error);
@@ -301,8 +304,9 @@ async function fetchAllPlaylistSongs(playlistId) {
 
 /**
  * Download an entire playlist for offline use (or update an existing one)
+ * shared: { share: the link, name } of a playlist that is somebody else's
  */
-export async function downloadPlaylist(playlistId, onProgress = null) {
+export async function downloadPlaylist(playlistId, onProgress = null, shared = null) {
     // Create abort controller for cancellation
     const abortController = new AbortController();
     let cancelled = false;
@@ -318,18 +322,18 @@ export async function downloadPlaylist(playlistId, onProgress = null) {
 
     try {
         // Fetch all playlist songs using batched requests
-        const songs = await fetchAllPlaylistSongs(playlistId);
+        const songs = await fetchAllPlaylistSongs(playlistId, shared?.share);
 
         if (songs.length === 0) {
             throw new Error('Playlist is empty');
         }
 
         // Get playlist metadata
-        const playlistListResult = await api.playlists.list();
+        const playlistListResult = shared ? [] : await api.playlists.list();
         // Handle different response formats
         const playlistList = Array.isArray(playlistListResult) ? playlistListResult :
             (playlistListResult.playlists || playlistListResult.items || []);
-        const playlist = playlistList.find(p => p.id === playlistId);
+        const playlist = shared || playlistList.find(p => p.id === playlistId);
         const playlistName = playlist?.name || `Playlist ${playlistId}`;
 
         // Filter out songs that can't be cached
@@ -372,6 +376,7 @@ export async function downloadPlaylist(playlistId, onProgress = null) {
             name: playlistName,
             description: playlist?.description || '',
             songUuids: downloadableSongs.map(s => s.uuid),
+            share: shared?.share,
             totalSize,
             downloadedCount: downloaded,
             totalCount: total,

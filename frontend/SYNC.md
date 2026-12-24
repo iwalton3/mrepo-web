@@ -30,18 +30,24 @@ vendored `cl-*` controls. Each `index.html` must link it and must not define tok
   the `theme.css` link and the inline script after it that applies the saved theme
 - `profile.js` - THE divergence seam: per-repo endpoints AND feature
   adapters. Now exposes: `endpoints` (apiBase/audioUrl/moduleUrl/basePath - the
-  RPC transport endpoint and stream URLs), `radio` (AI-radio capability
+  RPC transport endpoint and stream URLs - and `signedLinks`: streams need
+  a session or a signature - and `isFault(answer)`: the backend failed,
+  rather than refused; without it a play that waits for the sync is given up
+  after three such answers), `radio` (AI-radio capability
   gate; non-null on both - public via its embedding AI service, private
   via CLAP/`radio_algorithm`), `ai` (AI-SEARCH adapter - normalized
   surface wired to `ai_*` on public / `clap_*` on private, results
   normalized to `{ items }`; `status().available` gates the AI UI),
   `auth` (frontend auth metadata: `loginUrl`, `hasAdmin`,
-  `supportsLogout`, `supportsRegister`, `supportsChangePassword`, `register`/
+  `supportsLogout`, `supportsRegister`, `supportsChangePassword`,
+  `isSignedOut(answer)` - whether a refusal says that nobody is signed in;
+  without it only `check_user` tells -, `register`/
   `changePassword` methods or null, and `extraRoutes` - the lazy imports
   of the public-only login/admin page files live HERE so the shared
   `music-app` never references them), `vfs` (folder-mapping adapter;
   non-null on private, null on public - its truthiness also gates the
-  `include_vfs` song param that `music-api` forwards), and (public only)
+  `include_vfs` song param that `music-api` forwards), and `unshare(playlistId)` (without it the
+  share dialog has no Stop Sharing), and (public only)
   `admin`/`aiAdmin` (API objects for the public-only `admin-page.js`).
   `music-api.js` imports `apiCall` from itself into `profile` and the
   cycle is safe because both sides only USE the imported binding at call

@@ -10,6 +10,7 @@
 import * as api from '../api/music-api.js';
 import { profile } from '#profile';
 import * as offlineDb from './offline-db.js';
+import { isSignedIn } from '../api/session.js';
 import { oneCopy } from './album-copies.js';
 import offlineStore, {
     shouldUseOffline,
@@ -112,15 +113,16 @@ export async function keepHere(store) {
 }
 
 /**
- * Queue a write operation for later sync
+ * Queue a write operation for later sync. false: it is a visitor's, and not kept
  */
 async function queueWrite(type, operation, payload) {
-    await offlineDb.addPendingWrite({
+    const id = await offlineDb.addPendingWrite({
         type,
         operation,
         payload
     });
     await refreshPendingWriteCount();
+    return id !== null;
 }
 
 /**
@@ -596,6 +598,10 @@ export const queue = {
     // The add...By calls: `replace` puts the songs in place of the whole queue, or changes nothing.
     // They all answer {added} and, unless nothing was added, the queue as list() does.
 
+    /** Add songs by their uuids. */
+    addSongs: changing(async (songUuids, replace = false) =>
+        shouldUseOffline() ? addOrReplaceOffline(songUuids, null, replace) : withQueue(await api.queue.add(songUuids, null, replace))),
+
     /** Add a playlist's songs. */
     addByPlaylist: changing(async (playlistId, position = null, shuffle = false, replace = false) => {
         if (!shouldUseOffline()) return withQueue(await api.queue.addByPlaylist(playlistId, position, shuffle, replace));
@@ -673,7 +679,7 @@ export const queue = {
             }
 
             // Queue the creation for later sync (include song UUIDs for batch add)
-            await queueWrite('playlists', 'createFromQueue', {
+            const queued = await queueWrite('playlists', 'createFromQueue', {
                 name, description, isPublic, tempId, songUuids
             });
 
@@ -698,7 +704,7 @@ export const queue = {
             // Notify listeners that playlists changed
             notifyPlaylistsChanged();
 
-            return { success: true, queued: true, id: tempId, name, ...pendingPlaylist };
+            return { success: true, queued, id: tempId, name, ...pendingPlaylist };
         }
         // Online, temp-queue mode: the server queue still holds the synced
         // main queue (the temp queue is local-only), so queue_save_as_playlist
@@ -1780,9 +1786,11 @@ export const playlists = {
     // Pass through other playlist methods
     update: api.playlists.update,
     share: api.playlists.share,
+    shareToken: (id) => api.playlists.shareToken(id),
     byToken: api.playlists.byToken,
     // Share views are online-only, like byToken; no offline cache layer.
     getSongsByToken: api.playlists.getSongsByToken,
+    renewSig: api.playlists.renewSig,
     clone: api.playlists.clone
 };
 
@@ -1835,7 +1843,7 @@ export const playback = {
 export const history = {
     /**
      * Record play history. Returns { success, id } where id can be used for updates.
-     * When offline, id is a local pending write ID (prefixed with 'local:').
+     * When offline, id is a local pending write ID (prefixed with 'local:'), or null for a visitor's play.
      * @param {string} songUuid
      * @param {number} durationSeconds
      * @param {boolean} skipped
@@ -1855,7 +1863,7 @@ export const history = {
                 }
             });
             await refreshPendingWriteCount();
-            return { success: true, id: `local:${pendingId}` };
+            return { success: true, id: pendingId && `local:${pendingId}` };
         }
 
         return api.history.record(songUuid, durationSeconds, skipped, source);
@@ -1953,6 +1961,8 @@ export const auth = {
             throw error;
         }
     },
+
+    signedIn: async () => isSignedIn() ?? (await auth.checkUser()).authenticated,
 
     // These require network - not available offline
     login: api.auth.login,
@@ -2233,7 +2243,7 @@ export const songs = {
     count: api.songs.count,
     ftsRanked: api.songs.ftsRanked,
     getBulk: api.songs.getBulk,
-    link: api.songs.link,
+    permalink: api.songs.permalink,
     getByLink: api.songs.getByLink,
 
     // Get with optional include_vfs parameter

@@ -8,6 +8,7 @@
 
 import { defineComponent, html, when } from 'vdx/framework.js';
 import { auth } from '../offline/offline-api.js';
+import { heard } from '../api/session.js';
 import 'vdxui/button/button.js';
 
 export default defineComponent('login-page', {
@@ -44,6 +45,7 @@ export default defineComponent('login-page', {
                     await auth.login(this.state.username, this.state.password);
                 }
 
+                heard(true);  // written down now: after the reload the server may not answer
                 // Success - redirect to home and reload to get fresh auth state
                 window.location.hash = '/';
                 window.location.reload();

@@ -21,6 +21,7 @@ export class PlaylistDownloadBtn extends Component {
     static props = {
         playlistId: null,
         playlistName: '',
+        shareLink: null,    // of a playlist that is somebody else's
         variant: 'compact'  // 'compact' (icon) or 'full' (button with text)
     }
 
@@ -70,7 +71,7 @@ export class PlaylistDownloadBtn extends Component {
     async handleDownload() {
         this.state.downloadError = null;
 
-        const result = await downloadPlaylist(this.props.playlistId);
+        const result = await downloadPlaylist(this.props.playlistId, null, this.props.shareLink && { share: this.props.shareLink, name: this.props.playlistName });
 
         if (result.success) {
             this.state.isOffline = true;

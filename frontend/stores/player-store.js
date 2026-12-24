@@ -11,7 +11,7 @@
 
 import { createStore, versionedList } from 'vdx/framework.js';
 import { oneCopy } from '../offline/album-copies.js';
-import { rememberSigs } from '../api/song-links.js';
+import { isSignedSong, rememberSigs } from '../api/song-links.js';
 import { isSignedIn, justEnded } from '../api/session.js';
 import { notify } from './notify.js';
 import { withEngine, moduleFailed, setElements } from '../modules/engine.js';
@@ -1271,12 +1271,24 @@ class AudioController {
      * says why. An audio element does not tell: the server is asked.
      */
     async _refused() {
-        const op = this._advanceSeq;
-        if (!profile.endpoints.signedLinks || this.audio.src.startsWith('blob:')) return false;
-        await auth.checkUser().catch(() => {});
+        const op = this._advanceSeq, song = this.store.state.currentSong;
+        const at = this.audio.currentTime || this.store.state.currentTime;  // the element's: it may have been a seek
+        if (!profile.endpoints.signedLinks || !song || this.audio.src.startsWith('blob:')) return false;
+        const shared = isSignedSong(song.uuid) && !isSignedIn();
+        const renewed = shared ? await playlistsApi.renewSig(song.uuid) : null;
+        if (!shared) await auth.checkUser().catch(() => {});
         if (op !== this._advanceSeq || this._silent) return true;  // something newer was asked for
-        if (isSignedIn() !== false) return false;
-        this._stopWith('Sign in to play this song', justEnded());
+        if (renewed) {
+            // Its address had ended: on from where it was. A second time none is due
+            this.store.state.currentTime = at;
+            await (at > 0 ? this.resume() : this.play(song));
+        } else if (renewed === false) {
+            this._stopWith('This song is no longer shared');
+        } else if (!shared && isSignedIn() === false) {
+            this._stopWith('Sign in to play this song', justEnded());
+        } else {
+            return false;
+        }
         return true;
     }
 
@@ -1538,6 +1550,8 @@ class AudioController {
             audioUrl = await getAudioUrl(song.uuid);
             if (op !== this._advanceSeq) return; // superseded by a newer play/advance
             if (!audioUrl) {
+                await playlistsApi.renewSig(song.uuid);
+                if (op !== this._advanceSeq) return;
                 audioUrl = getStreamUrl(song.uuid, song.type);
             }
         }
@@ -1706,6 +1720,8 @@ class AudioController {
                     // Try to play next available song (automatic, not user-initiated)
                     return this.next({ userInitiated: false });
                 }
+                await playlistsApi.renewSig(song.uuid);
+                if (isOver()) return;
                 audioUrl = getStreamUrl(song.uuid, song.type);
                 // A song restored at page load may have come before the engine was ready
                 this.store.state.currentSong = withEngine(this.store.state.currentSong);
@@ -4535,6 +4551,7 @@ class AudioController {
         if (songsArray.length === 0) return 0;
         if (playNow && !canPlayAny(songUuids)) throw new Error(NONE_DOWNLOADED);
         const press = playNow && this._press();
+        if (songsArray.some(s => s.share)) await this._visitorsQueue(press);
 
         const state = this.store.state;
         const rows = state.tempQueueMode ? await this._fullSongs(songsArray) : songsArray;
@@ -4585,6 +4602,15 @@ class AudioController {
         return added;
     }
 
+    /**
+     * Somebody who is not signed in has no queue on the server: songs from a share link go into the temporary one,
+     * which begins here.
+     */
+    async _visitorsQueue(press) {
+        if (this.store.state.tempQueueMode || await auth.signedIn()) return;
+        await this.enterTempQueueMode(press);
+    }
+
     /** A Files row says 'file' where the format belongs, and lacks the gain: put the full songs in their place. */
     async _fullSongs(songs) {
         const partial = songs.filter(s => !s.type || s.type === 'file').map(s => s.uuid);
@@ -4610,18 +4636,22 @@ class AudioController {
      *
      * @param {Function} fetchSongs - () => the songs, for the temp queue
      * @param {Function} addOnServer - () => the server's answer to adding them
+     * @param {boolean} shared - they come from a share link
      */
-    async _addFrom(fetchSongs, addOnServer, replace) {
+    async _addFrom(fetchSongs, addOnServer, replace, shared = false) {
         const state = this.store.state;
         const wasEmpty = state.queue.length === 0;
         const press = (wasEmpty || replace) && this._press();
+        const visitor = shared && !await auth.signedIn();
         let added, top;
 
-        if (state.tempQueueMode) {
+        if (visitor || state.tempQueueMode) {
             const songs = await fetchSongs();
             added = songs.length;
             if (added === 0) return 0;
             if (replace && !canPlayAny(songs.map(s => s.uuid))) throw new Error(NONE_DOWNLOADED);
+            if (visitor) await this._visitorsQueue(press);  // only now: the link may not work any more
+            if (!state.tempQueueMode) throw new Error('There is no temporary queue');
             state.queue.replace(replace ? songs : [...state.queue, ...songs]);
             if (replace) state.queueIndex = 0;
             await this._saveTempQueueState();
@@ -4694,15 +4724,36 @@ class AudioController {
         }, () => queueApi.addByPlaylist(playlistId, null, shuffle, replace), replace);
     }
 
+    /** Add the songs of a share link, shuffled if asked. A user's go into the queue by their ids. See _addFrom. */
+    addByShare(token, shuffle = false, { replace = false } = {}) {
+        const fetchSongs = async () => {
+            const songs = await this._fetchAllPlaylistSongs(null, token);
+            return shuffle ? this._shuffleArray(songs) : songs;
+        };
+        return this._addFrom(fetchSongs, async () => queueApi.addSongs((await fetchSongs()).map(s => s.uuid), replace), replace, true);
+    }
+
+    /** The radio from the songs of a share link, for a user: they become the queue, and the radio starts from that. */
+    async startScaFromShare(token) {
+        const press = this._press();
+        await this._leaveTempQueueFor(press);
+        const uuids = (await this._fetchAllPlaylistSongs(null, token)).map(s => s.uuid);
+        if (press !== this._pressed) return;
+        const { added } = await this._change(async () => ({ ...await queueApi.addSongs(uuids, true), replaced: true }));
+        if (!added) throw new Error('Playlist is empty');  // the queue is still the user's own: no seed for this radio
+        if (press === this._pressed) await this.startScaFromQueue();
+    }
+
     /**
-     * Fetch all songs from a playlist (for temp queue mode).
+     * Fetch all songs from a playlist, or from a share link (for temp queue mode).
      */
-    async _fetchAllPlaylistSongs(playlistId) {
+    async _fetchAllPlaylistSongs(playlistId, token = null) {
         const allSongs = [];
         let cursor = null;
 
         do {
-            const result = await playlistsApi.getSongs(playlistId, { cursor, limit: 500 });
+            const page = { cursor, limit: 500 };
+            const result = await (token ? playlistsApi.getSongsByToken(token, page) : playlistsApi.getSongs(playlistId, page));
             if (result.error) throw new Error(result.error);
             // Handle both 'items' (offline-api) and 'songs' (direct api) response formats
             const songs = result.items || result.songs || [];
@@ -5328,7 +5379,7 @@ class AudioController {
      * Enter temp queue mode.
      * Saves current queue to IndexedDB and starts with an empty local-only queue.
      */
-    async enterTempQueueMode() {
+    async enterTempQueueMode(press) {
         if (this.store.state.tempQueueMode) return;
 
         try {
@@ -5358,7 +5409,9 @@ class AudioController {
             this.store.state.queue.replace([]);
             this.store.state.queueIndex = 0;
             this.store.state.scaEnabled = false;
+            const silent = this._silent;
             this.stop();
+            if (press === this._pressed) this._silent = silent;  // for a press that starts songs: only a real Pause counts
 
             console.log('[TempQueue] Entered temp queue mode');
         } catch (e) {
@@ -5662,6 +5715,7 @@ class AudioController {
             // Try offline audio first
             let audioUrl = await getAudioUrl(nextSong.uuid);
             if (!audioUrl && offlineStore.state.isOnline && !offlineStore.state.workOfflineMode) {
+                await playlistsApi.renewSig(nextSong.uuid);
                 audioUrl = getStreamUrl(nextSong.uuid, nextSong.type);
             }
             if (!audioUrl || token !== this._preloadSeq || this.preloadAudio !== el || this._out) return;
@@ -5787,6 +5841,7 @@ export const player = {
     addByPath: (path, options) => addFrom(() => audioController.addByPath(path, options), options),
     addByFilter: (filters, options) => addFrom(() => audioController.addByFilter(filters, options), options),
     addByPlaylist: (id, shuffle, options) => addFrom(() => audioController.addByPlaylist(id, shuffle, options), options),
+    addByShare: (token, shuffle, options) => addFrom(() => audioController.addByShare(token, shuffle, options), options),
     clearQueue: () => told(() => audioController.clearQueue(), 'Could not clear the queue'),
     playAtIndex: (i) => audioController.playAtIndex(i),
     removeFromQueue: (i) => player.removeFromQueueBatch([i]),
@@ -5805,6 +5860,8 @@ export const player = {
     // SCA methods
     startScaFromQueue: () => audioController.startScaFromQueue(),
     startScaFromPlaylist: (id) => audioController.startScaFromPlaylist(id),
+    songsOfShare: (token) => audioController._fetchAllPlaylistSongs(null, token),
+    startScaFromShare: (token) => told(() => audioController.startScaFromShare(token), 'Could not start the radio'),
     startRadio: (seed, filter) => told(() => audioController.startRadio(seed, filter), 'Could not start the radio'),
     stopSca: () => audioController.stopSca(),
     stopRadio: () => audioController.stopSca(),  // Alias for stopSca

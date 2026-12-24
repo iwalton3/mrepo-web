@@ -8,6 +8,7 @@
 import { defineComponent, html, when, each, Component } from 'vdx/framework.js';
 import { navigateToArtist, navigateToAlbum, navigateToCategory, navigateToGenre, navigateToFolder } from './song-context-menu.js';
 import { songs as songsApi } from '../offline/offline-api.js';
+import { notify } from '../stores/notify.js';
 
 // Singleton instance
 let modalInstance = null;
@@ -49,7 +50,7 @@ export class SongInfoModal extends Component {
             song: null,
             copiedField: null,
             isLoading: false,
-            sig: null  // for the permalink
+            permalink: null  // null: this visitor has none
         };
     }
 
@@ -75,10 +76,12 @@ export class SongInfoModal extends Component {
         // Prevent body scroll
         document.body.style.overflow = 'hidden';
 
-        this.state.sig = null;
-        songsApi.link(song.uuid).then(
-            sig => { if (this.state.song?.uuid === song.uuid) this.state.sig = sig; },
-            e => console.warn('A permalink for signed-in users only:', e));
+        this.state.permalink = '…';
+        this._permalink = songsApi.permalink(song.uuid);
+        this._permalink.catch(e => {
+            console.warn('No permalink:', e);
+            return 'Not available';
+        }).then(link => { if (this.state.song?.uuid === song.uuid) this.state.permalink = link; });
 
         // VFS items have type='file' or no type - fetch full metadata
         if (song.uuid && (!song.type || song.type === 'file')) {
@@ -111,7 +114,10 @@ export class SongInfoModal extends Component {
         if (!value) return;
 
         try {
-            await navigator.clipboard.writeText(String(value));
+            // A permalink may still be on its way
+            const text = field === 'permalink' ? await this._permalink : value;
+            if (!text) throw new Error('This visitor has no permalink');
+            await navigator.clipboard.writeText(String(text));
             this.state.copiedField = field;
             setTimeout(() => {
                 if (this.state.copiedField === field) {
@@ -120,6 +126,7 @@ export class SongInfoModal extends Component {
             }, 1500);
         } catch (err) {
             console.error('Failed to copy:', err);
+            notify('Could not copy that', 'error');
         }
     }
 
@@ -366,16 +373,16 @@ export class SongInfoModal extends Component {
             });
 
             // Permalink for loop mode
-            const baseUrl = window.location.origin + window.location.pathname;
-            const { sig } = this.state;
-            const permalink = `${baseUrl}#/loopsong/${song.uuid}/${sig ? `?s=${encodeURIComponent(sig)}` : ''}`;
-            fields.push({
-                key: 'permalink',
-                label: 'Permalink',
-                value: permalink,
-                copyable: true,
-                mono: true
-            });
+            const { permalink } = this.state;
+            if (permalink) {
+                fields.push({
+                    key: 'permalink',
+                    label: 'Permalink',
+                    value: permalink,
+                    copyable: true,
+                    mono: true
+                });
+            }
         }
 
         return fields;

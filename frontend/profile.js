@@ -67,7 +67,7 @@ export const profile = {
         isFault: (answer) => answer.error === 'InternalError',
 
         /**
-         * Whether a loop link needs a signature to play without signing in (songs.link()).
+         * Whether a stream, and so a loop link, needs a signature to play without signing in.
          */
         signedLinks: true
     },
@@ -165,6 +165,11 @@ export const profile = {
             }
         }
     },
+
+    /**
+     * End a playlist's share link. Without it the share dialog can not.
+     */
+    unshare: (playlistId) => apiCall('playlists_unshare', { playlist_id: playlistId }),
 
     /**
      * VFS (Virtual File System) folder-management adapter. Null on this

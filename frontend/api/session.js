@@ -5,14 +5,18 @@
  */
 let known = null;  // null: the server has not said yet
 let endedAt = 0;
+const HAD_USER = 'music-had-user';
 
 export const isSignedIn = () => known;
+/** Whether somebody is signed in, or was once, as far as this browser has written it down. Ask offlineDb.everSignedIn() */
+export const hadUser = () => known || localStorage.getItem(HAD_USER) === 'true';
 /** The user is being told about it at this moment */
 export const justEnded = () => Date.now() - endedAt < 5000;
 
 export function heard(signedIn) {
     const ended = known && !signedIn;
     known = signedIn;
+    if (known) try { localStorage.setItem(HAD_USER, 'true'); } catch (e) { /* no room: the stored playlists tell as well */ }
     if (!ended) return;
     endedAt = Date.now();
     window.dispatchEvent(new CustomEvent('session-ended'));

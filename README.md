@@ -223,7 +223,7 @@ tasks:
 | `MEDIA_PATH` | Music directory (single path) |
 | `MREPO_CONFIG` | Path to config.yaml |
 
-A new password signs the user out everywhere else. Permalinks of songs (Song Info) and the songs of a shared playlist play without an account: their addresses are signed with the secret key, so a new key ends them, and all sessions.
+A new password signs the user out everywhere else. Permalinks of songs (Song Info) and shared playlists play without an account. A permalink has no end; *Stop Sharing* ends a playlist's link, and whoever has its songs open can go on playing them for up to six hours. Their addresses are signed with the secret key, so a new key ends them, and all sessions.
 
 The session secret key is automatically generated and stored in `.secret_key` in the data directory. You can override this by setting `auth.secret_key` in config.yaml.
 

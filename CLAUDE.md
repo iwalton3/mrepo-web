@@ -40,7 +40,9 @@ Response   → { "success": true, "result": { "items": [...], "hasMore": true } 
 
 Add methods with `@api_method(name, require='user')` decorator in `backend/api/`. Capabilities: `'user'`, `'admin'`, `None` (public). Access current user via `details['user']`.
 
-**What a visitor can reach**: `backend/test_access.py` lists every public method and route; a new one has to be added there. A stream needs a session or the song's signature (`backend/signing.py`, `?s=`): loop links (`#/loopsong/<uuid>/?s=`) and the songs of a shared playlist carry one, and `frontend/api/song-links.js` puts it on the URL. A song's id is no secret, it is made from its path. `set_password()` in `backend/auth.py` ends the user's other sessions.
+**What a visitor can reach**: `backend/test_access.py` lists every public method and route; a new one has to be added there. A stream needs a session or the song's signature (`backend/signing.py`, `?s=`), and `frontend/api/song-links.js` puts it on the URL. A loop link's (`#/loopsong/<uuid>/?s=`) has no end. One from a shared playlist ends after `SHARED_SECONDS`; the page renews it by the playlist's link, which stops with *Stop Sharing*. A new caller of `getStreamUrl()` that may play a shared song calls `playlists.renewSig()` first; in the player `_refused()` catches what has ended all the same. A song's id is no secret, it is made from its path.
+
+**Sessions**: `set_password()` in `backend/auth.py` ends the user's other sessions. `frontend/api/session.js` is the one place in the page that knows whether somebody is signed in; do not work it out elsewhere from an error's text. A visitor's songs have `share` on the row and go into the temporary queue (`_visitorsQueue()` in `player-store.js`); a signed-in user gets a shared playlist's songs as from the library (`getSongsByToken()`). Known, and left: Flask sends the session cookie again with every answer, so a slow answer that arrives after a password change can sign out the browser that made it (0 of 60 tried; the user signs in again). Changes and plays that wait offline go to whoever signs in next in that browser. A visitor's wait for nobody and are not kept: `pendingRecord()` in `offline-db.js`, which every one of them goes through, asks `everSignedIn()`. That goes by what the server said; a stored playlist that is `pending` proves nothing, as a visitor can make one offline. What an older version kept for a visitor stays, and nothing is said: it can not be told from a user's.
 
 ## Required Reading (VERY IMPORTANT)
 
@@ -87,7 +89,7 @@ change it there, then `tools/sync-modviz.sh`. Its source is in `third_party/modv
 
 ## Database
 
-SQLite with WAL mode. Migrations run automatically on startup (`db.py:_run_migrations`).
+SQLite with WAL mode. Migrations run automatically on startup (`db.py:_run_migrations`), in several workers at once: first a look that may write nothing, then, only if something is missing, the change under a lock. So a new migration in `_make_tables()` must write nothing when there is nothing to do, and must not catch its errors.
 
 ## AI Music Similarity System
 

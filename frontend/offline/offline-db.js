@@ -4,6 +4,8 @@
  * Manages all offline data: audio files, playlists, metadata, queue, settings, favorites
  */
 
+import { hadUser } from '../api/session.js';
+
 const DB_NAME = 'music-player-offline';
 const DB_VERSION = 2;
 
@@ -503,6 +505,7 @@ export async function saveOfflinePlaylist(playlist) {
             name: playlist.name,
             description: playlist.description || '',
             songUuids: playlist.songUuids || [],
+            share: playlist.share,
             totalSize: playlist.totalSize || 0,
             downloadedCount: playlist.downloadedCount || 0,
             totalCount: playlist.totalCount || 0,
@@ -631,9 +634,15 @@ export async function saveSongMetadata(song, playlistIds = [], downloadSource = 
             record.downloadSource = downloadSource;
         }
 
-        const request = store.put(record);
-        request.onsuccess = () => resolve();
-        request.onerror = () => reject(request.error);
+        const old = store.get(song.uuid);
+        old.onsuccess = () => {
+            // Neither a visitor's row has the path, nor one that was read from here ('filepath'): it stays
+            record.filepath ||= old.result?.filepath || '';
+            const request = store.put(record);
+            request.onsuccess = () => resolve();
+            request.onerror = () => reject(request.error);
+        };
+        old.onerror = () => reject(old.error);
     });
 }
 
@@ -783,15 +792,16 @@ export async function saveQueueCache(queueData) {
  * @param {Object} [write] - As in addPendingWrite
  */
 export async function saveQueueChange(queueData, write = null) {
+    const record = write && await pendingRecord(write);
     const db = await getDb();
 
     return new Promise((resolve, reject) => {
-        const tx = db.transaction(write ? [STORES.QUEUE_CACHE, STORES.PENDING_WRITES] : [STORES.QUEUE_CACHE], 'readwrite');
+        const tx = db.transaction(record ? [STORES.QUEUE_CACHE, STORES.PENDING_WRITES] : [STORES.QUEUE_CACHE], 'readwrite');
         // A request that fails, or a handler that throws, aborts it
         tx.oncomplete = () => resolve();
         tx.onabort = () => reject(tx.error || new Error('The queue could not be stored'));
 
-        if (write) tx.objectStore(STORES.PENDING_WRITES).add(pendingRecord(write));
+        if (record) tx.objectStore(STORES.PENDING_WRITES).add(record);
 
         const store = tx.objectStore(STORES.QUEUE_CACHE);
         // Get existing record to preserve activeDevice fields if not explicitly provided
@@ -1132,19 +1142,29 @@ export async function isFavorite(uuid) {
 /** A number of its own for a change, so that it is made once, however often it is sent. (No crypto.randomUUID: http.) */
 export const newOpId = () => Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10)).join('-');
 
-const pendingRecord = ({ type, operation, payload, opId = newOpId() }) => ({ type, operation, payload, opId, createdAt: Date.now(), retryCount: 0 });
+/**
+ * Whether anybody was ever signed in in this browser. One that was before hadUser() was written down has playlists
+ * from the server: every start with a user stores them. One with `pending` was made here, as a visitor can do too.
+ */
+export const everSignedIn = async () => hadUser() || (await getSetting('playlists') || []).some(p => !p.pending);
+
+/** The record of a change that waits for the sync. null where nobody was ever signed in: a visitor's changes wait for nobody. */
+const pendingRecord = async ({ type, operation, payload, opId = newOpId() }) =>
+    await everSignedIn() ? { type, operation, payload, opId, createdAt: Date.now(), retryCount: 0 } : null;
 
 /**
- * Add a pending write to the queue
+ * Add a pending write to the queue. Returns its id, or null if it is not kept (see pendingRecord).
  */
 export async function addPendingWrite(write) {
+    const record = await pendingRecord(write);
+    if (!record) return null;
     const db = await getDb();
 
     return new Promise((resolve, reject) => {
         const tx = db.transaction(STORES.PENDING_WRITES, 'readwrite');
         const store = tx.objectStore(STORES.PENDING_WRITES);
 
-        const request = store.add(pendingRecord(write));
+        const request = store.add(record);
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
     });

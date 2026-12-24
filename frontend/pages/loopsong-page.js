@@ -9,10 +9,11 @@
  */
 
 import { defineComponent, html, when, Component } from 'vdx/framework.js';
-import { songs as songsApi, getStreamUrl } from '../offline/offline-api.js';
+import { auth, songs as songsApi, getStreamUrl } from '../offline/offline-api.js';
 import { moduleFailed } from '../modules/engine.js';
 import { getAudioUrl } from '../offline/offline-audio.js';
 import { player } from '../stores/player-store.js';
+import { notify } from '../stores/notify.js';
 
 /**
  * Format duration from seconds to MM:SS or HH:MM:SS
@@ -1158,15 +1159,15 @@ export class LoopsongPage extends Component {
         await this._loadSong(uuid);
     }
 
-    propsChanged(prop, newValue) {
+    propsChanged(prop) {
         // The router reuses this element for /loopsong/A/ → /loopsong/B/ and updates
         // params WITHOUT remounting, so we must react to uuid changes here or song A
-        // keeps playing under B's URL. Use newValue directly, not this.props (may be stale).
-        if (prop !== 'params') return;
+        // keeps playing under B's URL. Also to another signature for the same song, unless it plays already.
+        if (prop !== 'params' && prop !== 'query') return;
 
-        const uuid = /** @type {{uuid?: string}} */ (newValue)?.uuid;
-        // Skip if unchanged or already the song we're loading/playing
-        if (!uuid || uuid === this._currentUuid) return;
+        const uuid = this.props.params?.uuid;
+        const same = uuid === this._currentUuid;
+        if (!uuid || (same && (this.state.song || this.props.query?.s === this._askedSig))) return;
 
         // Tear down the previous song's playback/loop state before loading the new one
         this._teardownSong();
@@ -1223,8 +1224,11 @@ export class LoopsongPage extends Component {
 
         try {
             // Fetch song metadata
-            const sig = this.props.query?.s;
-            const song = sig ? await songsApi.getByLink(uuid, sig) : await songsApi.get(uuid);
+            const sig = this._askedSig = this.props.query?.s;
+            // A user needs no signature, and may have an old one
+            let song = !sig || await auth.signedIn()
+                ? await songsApi.get(uuid).catch(e => { if (!sig || !e.signedOut) throw e; }) : null;
+            if (!song && sig) song = await songsApi.getByLink(uuid, sig);
             if (this._loadRequestId !== requestId) return;  // Stale - newer load started
             if (!song || song.error) {
                 this.state.error = song?.error || 'Song not found';
@@ -1234,12 +1238,8 @@ export class LoopsongPage extends Component {
 
             this.state.song = song;
             this.state.duration = song.duration_seconds || 0;
-            this._sig = sig;
-            if (!sig) {
-                // Opened by a user from an unsigned link: the one to copy should work for others too
-                songsApi.link(uuid).then(s => { if (this._loadRequestId === requestId) this._sig = s; },
-                    e => console.warn('No signed link:', e));
-            }
+            this._permalink = songsApi.permalink(uuid);  // now, as some browsers let a click copy only at once
+            this._permalink.catch(e => console.warn('No permalink:', e));
 
             // Get audio URL (try offline first, then streaming)
             let audioUrl = await getAudioUrl(uuid);
@@ -1491,12 +1491,14 @@ export class LoopsongPage extends Component {
 
     async copyPermalink() {
         try {
-            const [page] = window.location.href.split('?');
-            await navigator.clipboard.writeText(this._sig ? `${page}?s=${encodeURIComponent(this._sig)}` : page);
+            const link = await this._permalink;
+            if (!link) throw new Error('This visitor has no permalink');
+            await navigator.clipboard.writeText(link);
             this.state.copied = true;
             setTimeout(() => { this.state.copied = false; }, 1500);
         } catch (e) {
             console.error('Failed to copy:', e);
+            notify('Could not copy the link', 'error');
         }
     }
 

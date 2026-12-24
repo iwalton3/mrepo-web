@@ -9,8 +9,8 @@
 
 import { profile } from '#profile';
 import { moduleStreamUrl } from '../modules/engine.js';
-import { heard, signingOut } from './session.js';
-import { rememberSigs } from './song-links.js';
+import { heard, isSignedIn, signingOut } from './session.js';
+import { lastingSig, rememberSigs, sharesToRenew } from './song-links.js';
 
 /**
  * Check if work offline mode is enabled.
@@ -90,9 +90,15 @@ export const songs = {
         return apiCall('songs_get', { uuid, ...(profile.vfs ? options : {}) });
     },
 
-    /** The signature for a loop link to this song; null where links are not signed. */
-    async link(uuid) {
-        return profile.endpoints.signedLinks ? (await apiCall('songs_link', { uuid })).sig : null;
+    /**
+     * The address of a song's loop page, to hand on: it plays for others too. null for a visitor, who has none to
+     * give but the one they opened. Throws if there was no answer.
+     */
+    async permalink(uuid) {
+        const page = `${window.location.origin}${window.location.pathname}#/loopsong/${uuid}/`;
+        if (!profile.endpoints.signedLinks) return page;
+        const sig = lastingSig(uuid) ?? (await auth.signedIn() ? (await apiCall('songs_link', { uuid })).sig : null);
+        return sig && `${page}?s=${encodeURIComponent(sig)}`;
     },
 
     /** The song of a signed link, for a visitor too. */
@@ -285,6 +291,15 @@ export const playlists = {
         return apiCall('playlists_list');
     },
 
+    /** The link of one's own playlist, null if it is not shared. Throws if there was no answer: a stored list could be wrong. */
+    async shareToken(id) {
+        const result = await this.list();
+        if (result.error) throw new Error(result.error);
+        const playlist = (Array.isArray(result) ? result : result.playlists || result.items || []).find(p => p.id == id);
+        if (!playlist) throw new Error('Playlist not found');
+        return playlist.share_token || null;
+    },
+
     /**
      * List public playlists.
      */
@@ -410,13 +425,46 @@ export const playlists = {
     /**
      * Get a shared playlist's songs by share token (no auth - the token is
      * the capability; same pagination shape as getSongs).
+     * A user gets them as from the library. A visitor's rows have `share`: what is done with them can not go to
+     * the server's queue, and their signatures are renewed by it.
      */
     async getSongsByToken(shareToken, { cursor, offset, limit = 100 } = {}) {
         const page = await apiCall('playlists_get_songs_by_token', {
             share_token: shareToken, cursor, offset, limit
         });
-        rememberSigs(page.items);
-        return page;
+        if (page.error) return page;
+        const full = await auth.signedIn() && await songs.getBulk(page.items.map(s => s.uuid), { include_vfs: true })
+            .catch(e => { if (!e.signedOut) throw e; });  // it has ended meanwhile: a visitor now
+        let items;
+        if (full) {
+            const byUuid = new Map((Array.isArray(full) ? full : []).map(s => [s.uuid, s]));
+            items = page.items.map(({ sig, ...s }) => ({ ...s, ...byUuid.get(s.uuid) }));
+        } else {
+            items = page.items.map(s => ({ ...s, share: shareToken }));
+            rememberSigs(items, Date.now());
+        }
+        return { ...page, items };
+    },
+
+    /**
+     * A new signature for a visitor's song, if it is due. To be called before its address is used.
+     * true: there is a new one. false: refused, as no playlist it came from is shared any more and still has it.
+     * null: none is due, or there was no answer.
+     */
+    async renewSig(uuid) {
+        const shares = sharesToRenew(uuid);
+        if (!shares || isSignedIn()) return null;
+        for (const share of shares) {
+            try {
+                const { sig } = await apiCall('playlists_song_address', { share_token: share, uuid });
+                rememberSigs([{ uuid, sig, share }], Date.now());
+                return true;
+            } catch (e) {
+                console.warn('No new address for the song:', e);
+                if (!e.refused) return null;
+            }
+        }
+        return false;
     },
 
     /**
@@ -900,6 +948,11 @@ export const auth = {
         const result = await apiCall('check_user');
         heard(result.authenticated);
         return result;
+    },
+
+    /** Whether somebody is signed in. Asks if the server has not said yet. */
+    async signedIn() {
+        return isSignedIn() ?? (await this.checkUser()).authenticated;
     },
 
     /**

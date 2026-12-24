@@ -674,12 +674,18 @@ export async function syncPendingWrites() {
     let result;
     try {
         result = await _doSyncPendingWrites();
+        await refreshPendingWriteCount();
+        if (result.success && offlineStore.state.pendingWriteCount === 0) clearSyncFailed();
     } catch (error) {
         console.error('[Sync] Unexpected error:', error);
         await refreshPendingWriteCount();
-        setSyncFailed(error.signedOut ? 'sign in to send your changes' : error.message);
-        if (error.signedOut) showSyncToast('Not synced yet', 'Sign in to send your changes.', 'warn');
-        else showSyncToast('Sync Failed', 'Go to Settings to retry or discard changes.', 'error');
+        if (!error.signedOut) {
+            setSyncFailed(error.message);
+            showSyncToast('Sync Failed', 'Go to Settings to retry or discard changes.', 'error');
+        } else if (await offlineDb.everSignedIn()) {
+            setSyncFailed('sign in to send your changes');
+            showSyncToast('Not synced yet', 'Sign in to send your changes.', 'warn');
+        }  // else from an older version, most likely a visitor's: nothing is said. They stay, as they may be a user's
         result = { success: false, error: error.message };
     } finally {
         releaseLock(result);

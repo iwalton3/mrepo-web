@@ -526,6 +526,7 @@ export class PlaylistsPage extends Component {
         // Dialogs that act on the playlist on show
         this.state.showRenameDialog = false;
         this.state.showExtendDialog = false;
+        this.state.showShareDialog = false;
         return this._detailRequestId = (this._detailRequestId || 0) + 1;
     }
 
@@ -765,12 +766,38 @@ export class PlaylistsPage extends Component {
         if (!this.state.currentPlaylist) return;
         const { id } = this.state.currentPlaylist;
         try {
-            await this._forThisPlaylist(() => playlistsApi.share(id), (result) => {
-                this.state.shareToken = result.share_token;
+            // Whether it is shared, as it is now: another device may have changed that
+            await this._forThisPlaylist(() => playlistsApi.shareToken(id), (token) => {
+                this.state.shareToken = token;
                 this.state.showShareDialog = true;
             });
         } catch (e) {
-            console.error('Failed to get share token:', e);
+            console.error('Failed to look for a share link:', e);
+            notify('Could not look whether it is shared', 'error');
+        }
+    }
+
+    async handleCreateShareLink() {
+        const { id } = this.state.currentPlaylist;
+        try {
+            await this._forThisPlaylist(() => playlistsApi.share(id), (result) => { this.state.shareToken = result.share_token; });
+        } catch (e) {
+            console.error('Failed to share:', e);
+            notify('Could not make a link', 'error');
+        }
+    }
+
+    async handleStopSharing() {
+        const { id } = this.state.currentPlaylist;
+        try {
+            // Its failure counts whatever is on show by then: the link works on
+            const stopped = profile.unshare(id);
+            await this._forThisPlaylist(() => stopped, () => { this.state.shareToken = null; });
+            await stopped;
+            notify('The link does not work any more', 'success');
+        } catch (e) {
+            console.error('Failed to stop sharing:', e);
+            notify('Could not stop sharing. The link still works.', 'error');
         }
     }
 
@@ -923,10 +950,18 @@ export class PlaylistsPage extends Component {
         });
     }
 
+    /** By its songs, as the server copies only a playlist that is one's own or public */
+    async _cloneShared(name) {
+        const songs = await player.songsOfShare(this._shareLink);
+        const result = await playlistsApi.create(`${name} (Copy)`);
+        if (!result.error) await playlistsApi.addSongsBatch(result.id, songs.map(s => s.uuid));
+        return { name: `${name} (Copy)`, ...result };
+    }
+
     async handleClone() {
         if (!this.state.currentPlaylist) return;
         try {
-            const result = await playlistsApi.clone(this.state.currentPlaylist.id);
+            const result = await this._cloneShared(this.state.currentPlaylist.name);
             if (!result.error) {
                 const toast = appToast();
                 if (toast) toast.show({ severity: 'success', summary: 'Cloned', detail: `Playlist cloned as "${result.name}"` });
@@ -934,6 +969,7 @@ export class PlaylistsPage extends Component {
             }
         } catch (e) {
             console.error('Failed to clone playlist:', e);
+            notify('Could not clone the playlist', 'error');
         }
     }
 
@@ -1020,19 +1056,29 @@ export class PlaylistsPage extends Component {
         showSongContextMenu(song, e.clientX, e.clientY);
     }
 
-    async handlePlayAll() {
+    /** The link of the shared playlist on show. It gives the songs; the playlist's id does not, unless it is one's own. */
+    get _shareLink() {
+        return this.state.view === 'shared' ? this.props.params?.token : null;
+    }
+
+    async _playAll(shuffle) {
         if (!this.state.currentPlaylist) return;
-        await player.addByPlaylist(this.state.currentPlaylist.id, false, { replace: true });
+        if (this._shareLink) await player.addByShare(this._shareLink, shuffle, { replace: true });
+        else await player.addByPlaylist(this.state.currentPlaylist.id, shuffle, { replace: true });
+    }
+
+    async handlePlayAll() {
+        await this._playAll(false);
     }
 
     async handleShuffleAll() {
-        if (!this.state.currentPlaylist) return;
-        await player.addByPlaylist(this.state.currentPlaylist.id, true, { replace: true });
+        await this._playAll(true);
     }
 
     async handleStartRadio() {
         if (!this.state.currentPlaylist) return;
-        await player.startScaFromPlaylist(this.state.currentPlaylist.id);
+        if (this._shareLink) await player.startScaFromShare(this._shareLink);
+        else await player.startScaFromPlaylist(this.state.currentPlaylist.id);
     }
 
     openRowMenu(song, index, x, y) {
@@ -1689,7 +1735,9 @@ export class PlaylistsPage extends Component {
                     <div class="playlist-actions detail-actions ${this.state.selectionMode ? 'selecting' : ''}">
                         <cl-button severity="primary" title="Play All" on-click="handlePlayAll"><i class="mi mi-play"></i><span class="act-label">Play All</span></cl-button>
                         <cl-button severity="secondary" title="Shuffle" on-click="handleShuffleAll"><i class="mi mi-shuffle"></i><span class="act-label">Shuffle</span></cl-button>
-                        <cl-button severity="secondary" class="radio-action" title="Start radio" on-click="handleStartRadio"><i class="mi mi-radio"></i><span class="act-label">Radio</span></cl-button>
+                        ${when(view !== 'shared' || isAuthenticated, () => html`
+                            <cl-button severity="secondary" class="radio-action" title="Start radio" on-click="handleStartRadio"><i class="mi mi-radio"></i><span class="act-label">Radio</span></cl-button>
+                        `)}
                         ${when(view !== 'shared' && isAuthenticated, () => html`
                             <cl-button severity="${showAddSongs ? 'primary' : 'secondary'}" title="Add songs" on-click="toggleAddSongs">
                                 <i class="mi ${showAddSongs ? 'mi-check' : 'mi-plus'}"></i><span class="act-label">${showAddSongs ? 'Done Adding' : 'Add Songs'}</span>
@@ -1738,6 +1786,7 @@ export class PlaylistsPage extends Component {
                         <playlist-download-btn
                             playlistId="${currentPlaylist.id}"
                             playlistName="${currentPlaylist.name}"
+                            shareLink="${this._shareLink}"
                             variant="full">
                         </playlist-download-btn>
                         ${when(view !== 'shared' && isAuthenticated, () => html`
@@ -1880,15 +1929,24 @@ export class PlaylistsPage extends Component {
                 `)}
 
                 <!-- Share Dialog -->
-                ${when(showShareDialog, html`
+                ${when(showShareDialog, () => html`
                     <cl-dialog visible="true" header="Share Playlist"
                         on-change="${(e, val) => { if (!val) this.closeShareDialog(); }}">
-                        <p>Share this link with others:</p>
-                        <div class="share-link">
-                            <input type="text" readonly
-                                   value="${window.location.origin}${window.location.pathname.replace(/\/$/, '')}/#/share/${shareToken}/">
-                            <cl-button severity="primary" on-click="copyShareLink">Copy</cl-button>
-                        </div>
+                        ${when(shareToken, () => html`
+                            <p class="share-text">Anyone with this link can play these songs without signing in:</p>
+                            <div class="share-link">
+                                <input type="text" readonly
+                                       value="${window.location.origin}${window.location.pathname.replace(/\/$/, '')}/#/share/${shareToken}/">
+                                <cl-button severity="primary" on-click="copyShareLink">Copy</cl-button>
+                            </div>
+                            ${when(profile.unshare, () => html`
+                                <p class="share-note">After you stop sharing, whoever has the songs open can go on playing them for some hours.</p>
+                                <cl-button severity="danger" class="stop-sharing" on-click="handleStopSharing">Stop Sharing</cl-button>
+                            `)}
+                        `, () => html`
+                            <p class="share-text">Nobody else can open this playlist by a link.</p>
+                            <cl-button severity="primary" class="create-link" on-click="handleCreateShareLink"><i class="mi mi-link"></i>Create Link</cl-button>
+                        `)}
                     </cl-dialog>
                 `)}
 
@@ -2589,6 +2647,16 @@ export class PlaylistsPage extends Component {
         .share-link {
             display: flex;
             gap: 0.5rem;
+        }
+
+        .share-text {
+            margin: 0 0 0.75rem;
+        }
+
+        .share-note {
+            margin: 1rem 0 0.75rem;
+            font-size: 0.875rem;
+            color: var(--text-secondary, #a0a0a0);
         }
 
         .share-link input {
