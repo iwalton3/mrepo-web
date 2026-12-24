@@ -12,7 +12,9 @@ from pathlib import Path
 
 from flask import Blueprint, Response, abort, request, current_app, send_file
 
+from .auth import get_current_user
 from .db import get_db
+from .signing import is_signed
 
 
 bp = Blueprint('stream', __name__)
@@ -80,6 +82,13 @@ def _song_path(song):
             if (Path(media_path) / path).exists():
                 return (Path(media_path) / path).absolute()
     return path.absolute()  # send_file would look in the package's own folder
+
+
+@bp.before_request
+def _need_session_or_signature():
+    """For every route here: a signed-in user, or the song's own signed link (signing.py)"""
+    if get_current_user() is None and not is_signed((request.view_args or {}).get('uuid'), request.args.get('s')):
+        abort(401)
 
 
 @bp.route('/stream/<uuid>')

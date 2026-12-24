@@ -2233,6 +2233,8 @@ export const songs = {
     count: api.songs.count,
     ftsRanked: api.songs.ftsRanked,
     getBulk: api.songs.getBulk,
+    link: api.songs.link,
+    getByLink: api.songs.getByLink,
 
     // Get with optional include_vfs parameter
     async get(uuid, options = {}) {

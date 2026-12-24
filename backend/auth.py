@@ -45,9 +45,10 @@ def get_current_user():
 
     db = get_db()
     cur = db.cursor()
-    cur.execute('SELECT id, username, capabilities FROM users WHERE id = ?', (user_id,))
+    cur.execute('SELECT id, username, capabilities, session_key FROM users WHERE id = ?', (user_id,))
     row = cur.fetchone()
-    if row:
+    # Both are None until the password is changed for the first time
+    if row and row['session_key'] == session.get('session_key'):
         return {
             'id': row['id'],
             'username': row['username'],
@@ -145,7 +146,7 @@ def authenticate_user(username, password):
     db = get_db()
     cur = db.cursor()
     cur.execute(
-        'SELECT id, username, password_hash, capabilities FROM users WHERE username = ?',
+        'SELECT id, username, password_hash, capabilities, session_key FROM users WHERE username = ?',
         (username,)
     )
     row = cur.fetchone()
@@ -163,13 +164,35 @@ def authenticate_user(username, password):
     return {
         'id': row['id'],
         'username': row['username'],
-        'capabilities': row['capabilities'].split(',') if row['capabilities'] else ['user']
+        'capabilities': row['capabilities'].split(',') if row['capabilities'] else ['user'],
+        'session_key': row['session_key']
     }
 
 
+def set_password(user_id, password, instead_of=None, **also):
+    """
+    Store a new password. It ends every session of the user, except the one that this request is in.
+    instead_of: the hash that has to be there still. False if it is not, and then nothing is changed.
+    also: other columns, changed with it or not at all.
+    """
+    if not password or len(password) < 8:
+        raise ValueError('Password must be at least 8 characters')
+    key = secrets.token_hex(16)
+    columns = {'password_hash': hash_password(password), 'session_key': key, **also}
+    done = get_db().execute(f'UPDATE users SET {", ".join(f"{c} = ?" for c in columns)} WHERE id = ? AND password_hash = coalesce(?, password_hash)',
+                            (*columns.values(), user_id, instead_of)).rowcount
+    if done and str(session.get('user_id')) == str(user_id):
+        session['session_key'] = key
+    return bool(done)
+
+
 def login_user(user):
-    """Log in a user by setting session data."""
+    """
+    Log in a user by setting session data. The session key has to be the one that was read with the password's
+    hash: read here, it could be the key of a newer password.
+    """
     session.permanent = True
+    session['session_key'] = user['session_key']
     session['user_id'] = user['id']
     session['username'] = user['username']
     session['capabilities'] = user['capabilities']
@@ -194,32 +217,22 @@ def update_user(user_id, username=None, password=None, capabilities=None):
     db = get_db()
     cur = db.cursor()
 
-    updates = []
-    params = []
+    columns = {}
 
     if username:
         # Check if new username is taken
         cur.execute('SELECT id FROM users WHERE username = ? AND id != ?', (username, user_id))
         if cur.fetchone():
             raise ValueError('Username already exists')
-        updates.append('username = ?')
-        params.append(username)
-
-    if password:
-        if len(password) < 8:
-            raise ValueError('Password must be at least 8 characters')
-        updates.append('password_hash = ?')
-        params.append(hash_password(password))
+        columns['username'] = username
 
     if capabilities is not None:
-        updates.append('capabilities = ?')
-        params.append(capabilities)
+        columns['capabilities'] = capabilities
 
-    if not updates:
-        return
-
-    params.append(user_id)
-    cur.execute(f'UPDATE users SET {", ".join(updates)} WHERE id = ?', params)
+    if password:
+        set_password(user_id, password, **columns)
+    elif columns:
+        cur.execute(f'UPDATE users SET {", ".join(f"{c} = ?" for c in columns)} WHERE id = ?', (*columns.values(), user_id))
 
 
 def delete_user(user_id):

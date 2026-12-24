@@ -2,7 +2,7 @@
  * Loop Song Page
  *
  * Standalone page that plays a single song on repeat.
- * - No authentication required (UUID contains enough info)
+ * - No sign-in required with a signed link (?s=, see api/song-links.js)
  * - No queue interaction (doesn't corrupt queue state)
  * - Beat-aware crossfade looping for seamless transitions
  * - Uses player's audio pipeline (EQ, crossfeed, etc.)
@@ -1124,7 +1124,8 @@ class CrossfadeLooper {
 
 export class LoopsongPage extends Component {
     static props = {
-        params: {}
+        params: {},
+        query: {}   // { s } the signature of a signed link
     }
 
     constructor(props) {
@@ -1222,7 +1223,8 @@ export class LoopsongPage extends Component {
 
         try {
             // Fetch song metadata
-            const song = await songsApi.get(uuid);
+            const sig = this.props.query?.s;
+            const song = sig ? await songsApi.getByLink(uuid, sig) : await songsApi.get(uuid);
             if (this._loadRequestId !== requestId) return;  // Stale - newer load started
             if (!song || song.error) {
                 this.state.error = song?.error || 'Song not found';
@@ -1232,6 +1234,12 @@ export class LoopsongPage extends Component {
 
             this.state.song = song;
             this.state.duration = song.duration_seconds || 0;
+            this._sig = sig;
+            if (!sig) {
+                // Opened by a user from an unsigned link: the one to copy should work for others too
+                songsApi.link(uuid).then(s => { if (this._loadRequestId === requestId) this._sig = s; },
+                    e => console.warn('No signed link:', e));
+            }
 
             // Get audio URL (try offline first, then streaming)
             let audioUrl = await getAudioUrl(uuid);
@@ -1483,7 +1491,8 @@ export class LoopsongPage extends Component {
 
     async copyPermalink() {
         try {
-            await navigator.clipboard.writeText(window.location.href);
+            const [page] = window.location.href.split('?');
+            await navigator.clipboard.writeText(this._sig ? `${page}?s=${encodeURIComponent(this._sig)}` : page);
             this.state.copied = true;
             setTimeout(() => { this.state.copied = false; }, 1500);
         } catch (e) {

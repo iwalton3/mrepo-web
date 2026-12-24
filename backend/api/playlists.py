@@ -9,6 +9,7 @@ from datetime import datetime
 
 from ..app import api_method
 from ..db import get_db, row_to_dict, rows_to_list
+from ..signing import for_a_visitor
 
 
 def _renumber_playlist(cur, playlist_id):
@@ -273,8 +274,8 @@ def playlists_get_songs_by_token(share_token, cursor=None, offset=None, limit=10
     Least-privilege by construction: the unguessable share token is the
     capability, and it grants read access to exactly the playlist it was
     minted for - no user context, no playlist_id parameter to confuse,
-    no other playlists, no writes. Playback needs no extra grant: the
-    /stream/<uuid> route is already public.
+    no other playlists, no writes. Each song comes with the signature that
+    lets it be played (signing.py), and without its path.
     """
     if not share_token:
         raise ValueError('Playlist not found')
@@ -290,7 +291,8 @@ def playlists_get_songs_by_token(share_token, cursor=None, offset=None, limit=10
     if not playlist:
         raise ValueError('Playlist not found')
 
-    return _playlist_songs_page(cur, playlist['id'], cursor, offset, limit)
+    page = _playlist_songs_page(cur, playlist['id'], cursor, offset, limit)
+    return {**page, 'items': [for_a_visitor(song) for song in page['items']]}
 
 
 @api_method('playlists_add_song', require='user')

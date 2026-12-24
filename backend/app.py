@@ -271,7 +271,8 @@ def _register_auth_methods():
         user = {
             'id': user_id,
             'username': username,
-            'capabilities': capabilities.split(',')
+            'capabilities': capabilities.split(','),
+            'session_key': None  # until the password is changed
         }
         login_user(user)
 
@@ -283,21 +284,17 @@ def _register_auth_methods():
     @api_method('auth_change_password', require='user')
     def auth_change_password(current_password, new_password, details=None):
         """Change the current user's password."""
-        from .auth import verify_password, hash_password
+        from .auth import set_password, verify_password
 
         db = get_db()
         cur = db.cursor()
         cur.execute('SELECT password_hash FROM users WHERE id = ?', (details['user_id'],))
         row = cur.fetchone()
 
-        if not row or not verify_password(current_password, row['password_hash']):
+        # The second: an admin may have set another one since it was read
+        if (not row or not verify_password(current_password, row['password_hash'])
+                or not set_password(details['user_id'], new_password, instead_of=row['password_hash'])):
             raise ValueError('Current password is incorrect')
-
-        if len(new_password) < 8:
-            raise ValueError('New password must be at least 8 characters')
-
-        cur.execute('UPDATE users SET password_hash = ? WHERE id = ?',
-                   (hash_password(new_password), details['user_id']))
 
         return {'success': True}
 
@@ -344,8 +341,3 @@ def _register_auth_methods():
 def create_app_wsgi():
     """Create app for WSGI server."""
     return create_app()
-
-
-if __name__ == '__main__':
-    app = create_app()
-    app.run(debug=True, host='0.0.0.0', port=8080)

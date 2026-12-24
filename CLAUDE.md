@@ -10,7 +10,7 @@
 source venv/bin/activate
 pip install -r requirements.txt
 cp config.example.yaml config.yaml  # Edit with your settings
-python run.py                        # http://localhost:8080 - first visit shows setup wizard
+python run.py --debug                # http://localhost:8080 - first visit shows setup wizard
 ```
 
 ## Key Locations
@@ -39,6 +39,8 @@ Response   → { "success": true, "result": { "items": [...], "hasMore": true } 
 ```
 
 Add methods with `@api_method(name, require='user')` decorator in `backend/api/`. Capabilities: `'user'`, `'admin'`, `None` (public). Access current user via `details['user']`.
+
+**What a visitor can reach**: `backend/test_access.py` lists every public method and route; a new one has to be added there. A stream needs a session or the song's signature (`backend/signing.py`, `?s=`): loop links (`#/loopsong/<uuid>/?s=`) and the songs of a shared playlist carry one, and `frontend/api/song-links.js` puts it on the URL. A song's id is no secret, it is made from its path. `set_password()` in `backend/auth.py` ends the user's other sessions.
 
 ## Required Reading (VERY IMPORTANT)
 

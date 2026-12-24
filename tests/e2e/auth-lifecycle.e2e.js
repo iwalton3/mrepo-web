@@ -5,8 +5,9 @@
  * Covers: fresh-DB setup/register wizard (on an isolated throwaway backend),
  * registration-disabled UI, wrong-password human message (ValueError pin),
  * logout button round-trip, session persistence across reload, non-admin has no
- * Admin menu entry (admin does), change-password -> re-login, and the Extend
- * button hidden when AI is disabled.
+ * Admin menu entry (admin does), change-password -> re-login, a new password
+ * ending the user's other browsers, and the Extend button hidden when AI is
+ * disabled.
  */
 
 const TestHelper = require('../test-helper');
@@ -25,6 +26,38 @@ async function adminApi(method, kwargs) {
     await env.apiCall(BASE, 'auth_login', { username: ADMIN.username, password: ADMIN.password }, jar);
     return env.apiCall(BASE, method, kwargs, jar);
 }
+
+/** Signs in through the login page, in a browser context of its own */
+async function otherBrowser(credentials) {
+    const context = await test.browser.createIncognitoBrowserContext();
+    const page = await context.newPage();
+    await page.goto(BASE + '/#/login/', { waitUntil: 'networkidle2' });
+    await page.waitForSelector('#username', { timeout: 8000 });
+    await page.type('#username', credentials.username);
+    await page.type('#password', credentials.password);
+    await Promise.all([
+        page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 15000 }).catch(() => {}),
+        page.click('form.login-form button[type="submit"]')
+    ]);
+    await page.waitForSelector('.user-badge', { timeout: 10000 });
+    return { page, close: () => context.close() };
+}
+
+/** What a page has of its session: as it is open now, and once it is loaded again */
+async function sessionOf(page, song) {
+    const now = await page.evaluate(async (song) => {
+        const stream = await fetch(`/stream/${song}`, { headers: { Range: 'bytes=0-99' } });
+        const body = JSON.stringify({ method: 'queue_list', kwargs: {}, version: 2 });
+        const queue = await (await fetch('/api/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })).json();
+        return `stream ${stream.status}, queue ${queue.success ? 'given' : 'refused'}`;
+    }, song);
+    await page.reload({ waitUntil: 'networkidle2' });
+    await page.waitForSelector('music-shell', { timeout: 10000 });
+    await test.wait(500);
+    return `${now}, ${await page.evaluate(() => (document.querySelector('.user-badge') ? 'signed in' : 'signed out'))} after a reload`;
+}
+const SIGNED_IN = 'stream 206, queue given, signed in after a reload';
+const SIGNED_OUT = 'stream 401, queue refused, signed out after a reload';
 
 async function navLabels() {
     return test.page.evaluate(() =>
@@ -200,6 +233,70 @@ async function navLabels() {
             await test.assert(oldTry.success === false, 'old password must be rejected after change');
         } finally {
             await adminApi('users_delete', { user_id: userId }); // cleanup, keep DB tidy
+        }
+    });
+
+    // ---- A new password ends the user's other browsers ---------------------
+    const song = (await adminApi('songs_list', { limit: 1 })).result.items[0].uuid;
+
+    await test.test('a password changed in Settings signs the other browser out, and not this one', async () => {
+        const user = { username: 'pwtwo_' + Date.now(), password: 'oldpass123' };
+        const { id } = (await adminApi('users_create', { ...user, capabilities: 'user' })).result;
+        let other, bystander;
+        try {
+            await test.logout();
+            await test.login(user);
+            other = await otherBrowser(user);
+            bystander = await otherBrowser(USER);
+            await test.assertEqual(await sessionOf(other.page, song), SIGNED_IN, 'the other browser before');
+
+            await test.goto('/settings/');
+            await test.page.waitForSelector('.password-form', { timeout: 8000 });
+            await test.page.type('#pw-current', user.password);
+            await test.page.type('#pw-new', 'newpass456');
+            await test.page.type('#pw-confirm', 'newpass456');
+            await test.page.click('.password-form button[type="submit"]');
+            await test.page.waitForSelector('.password-form .save-status', { timeout: 8000 });
+
+            await test.assertEqual(await sessionOf(other.page, song), SIGNED_OUT, 'the other browser after');
+            await test.assertEqual(await sessionOf(test.page, song), SIGNED_IN, 'the browser it was changed in');
+            await test.assertEqual(await sessionOf(bystander.page, song), SIGNED_IN, 'another user');
+        } finally {
+            await other?.close();
+            await bystander?.close();
+            await adminApi('users_delete', { user_id: id });
+        }
+    });
+
+    await test.test('a password set on the Admin page signs that user out, and not the admin', async () => {
+        const user = { username: 'pwadm_' + Date.now(), password: 'oldpass123' };
+        const { id } = (await adminApi('users_create', { ...user, capabilities: 'user' })).result;
+        let other;
+        /** Edit this user and save, with or without a new password */
+        const save = async (password) => {
+            await test.goto('/admin/');
+            await test.page.waitForSelector('.users-table', { timeout: 8000 });
+            await test.page.evaluate((name) => {
+                const row = [...document.querySelectorAll('.users-table tbody tr')].find((r) => r.textContent.includes(name));
+                [...row.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Edit').click();
+            }, user.username);
+            await test.page.waitForSelector('.dialog #password', { timeout: 5000 });
+            if (password) await test.page.type('.dialog #password', password);
+            await test.page.click('.dialog button[type="submit"]');
+            await test.page.waitForFunction(() => !document.querySelector('.dialog'), { timeout: 8000 });
+        };
+        try {
+            await test.logout();
+            await test.login(ADMIN);
+            other = await otherBrowser(user);
+            await save();
+            await test.assertEqual(await sessionOf(other.page, song), SIGNED_IN, 'the user, saved without a password');
+            await save('newpass456');
+            await test.assertEqual(await sessionOf(other.page, song), SIGNED_OUT, 'the user, with a new password');
+            await test.assertEqual(await sessionOf(test.page, song), SIGNED_IN, 'the admin');
+        } finally {
+            await other?.close();
+            await adminApi('users_delete', { user_id: id });
         }
     });
 

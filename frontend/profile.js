@@ -13,6 +13,7 @@
  */
 
 import { apiCall } from './api/music-api.js';
+import { signed } from './api/song-links.js';
 
 const config = window.MREPO_CONFIG || {};
 const STREAM_BASE = config.streamBase || '/stream/';
@@ -42,22 +43,27 @@ export const profile = {
         audioUrl(uuid, fileExt) {
             if (fileExt) {
                 const ext = fileExt.toLowerCase().replace(/^\./, '');
-                return `${STREAM_BASE}${uuid}.${ext}`;
+                return signed(`${STREAM_BASE}${uuid}.${ext}`, uuid);
             }
-            return `${STREAM_BASE}${uuid}`;
+            return signed(`${STREAM_BASE}${uuid}`, uuid);
         },
 
         /**
          * The tracker module itself, for modules/engine.js to play. Same origin.
          */
         moduleUrl(uuid) {
-            return `${STREAM_BASE}module/${uuid}`;
+            return signed(`${STREAM_BASE}module/${uuid}`, uuid);
         },
 
         /**
          * Base path for app-relative static assets (e.g. vendored libraries).
          */
-        basePath: BASE_PATH
+        basePath: BASE_PATH,
+
+        /**
+         * Whether a loop link needs a signature to play without signing in (songs.link()).
+         */
+        signedLinks: true
     },
 
     /**

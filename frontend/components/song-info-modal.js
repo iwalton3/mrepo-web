@@ -48,7 +48,8 @@ export class SongInfoModal extends Component {
             isVisible: false,
             song: null,
             copiedField: null,
-            isLoading: false
+            isLoading: false,
+            sig: null  // for the permalink
         };
     }
 
@@ -73,6 +74,11 @@ export class SongInfoModal extends Component {
         this.state.isLoading = false;
         // Prevent body scroll
         document.body.style.overflow = 'hidden';
+
+        this.state.sig = null;
+        songsApi.link(song.uuid).then(
+            sig => { if (this.state.song?.uuid === song.uuid) this.state.sig = sig; },
+            e => console.warn('A permalink for signed-in users only:', e));
 
         // VFS items have type='file' or no type - fetch full metadata
         if (song.uuid && (!song.type || song.type === 'file')) {
@@ -361,7 +367,8 @@ export class SongInfoModal extends Component {
 
             // Permalink for loop mode
             const baseUrl = window.location.origin + window.location.pathname;
-            const permalink = `${baseUrl}#/loopsong/${song.uuid}/`;
+            const { sig } = this.state;
+            const permalink = `${baseUrl}#/loopsong/${song.uuid}/${sig ? `?s=${encodeURIComponent(sig)}` : ''}`;
             fields.push({
                 key: 'permalink',
                 label: 'Permalink',

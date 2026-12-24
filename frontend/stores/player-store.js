@@ -11,6 +11,7 @@
 
 import { createStore, versionedList } from 'vdx/framework.js';
 import { oneCopy } from '../offline/album-copies.js';
+import { rememberSigs } from '../api/song-links.js';
 import { notify } from './notify.js';
 import { withEngine, moduleFailed, setElements } from '../modules/engine.js';
 import { queueChangeCount, getStreamUrl, history, queue as queueApi, playback, sca, radio, ai, auth, preferences, songs as songsApi, playlists as playlistsApi, getDeviceId, getCurrentQueueSeq, canPlayAny, sortSongs, NONE_DOWNLOADED, shouldUseOffline } from '../offline/offline-api.js';
@@ -488,6 +489,7 @@ class AudioController {
             if (tempQueue && savedQueue) {
                 // Restore temp queue mode
                 this.store.state.tempQueueMode = true;
+                rememberSigs(tempQueue.items);
                 this.store.state.queue.replace(tempQueue.items || []);
                 this.store.state.queueIndex = tempQueue.queueIndex || 0;
                 this.store.state.shuffle = tempQueue.shuffle || false;

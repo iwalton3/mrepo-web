@@ -97,10 +97,15 @@ def _run_migrations(db):
                 password_hash TEXT NOT NULL,
                 capabilities TEXT DEFAULT 'user',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                last_login TIMESTAMP
+                last_login TIMESTAMP,
+                session_key TEXT
             )
         ''')
         cur.execute('CREATE INDEX idx_users_username ON users(username)')
+    else:
+        cur.execute("PRAGMA table_info(users)")
+        if 'session_key' not in {row[1] for row in cur.fetchall()}:
+            cur.execute("ALTER TABLE users ADD COLUMN session_key TEXT")
 
     # App settings table
     if 'app_settings' not in existing_tables:

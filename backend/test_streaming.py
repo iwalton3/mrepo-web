@@ -19,6 +19,7 @@ _repo_root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_repo_root))
 
 from backend import streaming  # noqa: E402
+from backend.signing import sign_song  # noqa: E402
 
 
 class ModulePathTest(unittest.TestCase):
@@ -42,8 +43,11 @@ class ModulePathTest(unittest.TestCase):
         # As in the app: the package's folder is Flask's root path
         app = Flask('backend.app')
         app.config['MEDIA_PATHS'] = [str(root / 'media')]
+        app.config['SECRET_KEY'] = 'test'
         app.register_blueprint(streaming.bp)
         self.client = app.test_client()
+        with app.app_context():
+            self.sig = {uuid: sign_song(uuid) for uuid in 'mwx'}
 
     def tearDown(self):
         streaming.get_db = self._get_db
@@ -54,12 +58,12 @@ class ModulePathTest(unittest.TestCase):
     def test_relative_paths(self):
         for uuid, body in (('m', b'from the media path'), ('w', b'from the working directory')):
             with self.subTest(uuid):
-                r = self.client.get(f'/stream/module/{uuid}')
+                r = self.client.get(f'/stream/module/{uuid}?s={self.sig[uuid]}')
                 self.assertEqual((r.status_code, r.data), (200, body))
                 r.close()
 
     def test_missing_file(self):
-        self.assertEqual(self.client.get('/stream/module/x').status_code, 404)
+        self.assertEqual(self.client.get(f"/stream/module/x?s={self.sig['x']}").status_code, 404)
 
 
 if __name__ == '__main__':

@@ -9,6 +9,7 @@
 
 import { profile } from '#profile';
 import { moduleStreamUrl } from '../modules/engine.js';
+import { rememberSigs } from './song-links.js';
 
 /**
  * Check if work offline mode is enabled.
@@ -80,6 +81,18 @@ export const songs = {
         // include_vfs (and other VFS-only params) are accepted only where the
         // backend has VFS support; strip them elsewhere to avoid InvalidParameters.
         return apiCall('songs_get', { uuid, ...(profile.vfs ? options : {}) });
+    },
+
+    /** The signature for a loop link to this song; null where links are not signed. */
+    async link(uuid) {
+        return profile.endpoints.signedLinks ? (await apiCall('songs_link', { uuid })).sig : null;
+    },
+
+    /** The song of a signed link, for a visitor too. */
+    async getByLink(uuid, sig) {
+        const song = await apiCall('songs_get_by_link', { uuid, sig });
+        rememberSigs([song]);
+        return song;
     },
 
     /**
@@ -392,9 +405,11 @@ export const playlists = {
      * the capability; same pagination shape as getSongs).
      */
     async getSongsByToken(shareToken, { cursor, offset, limit = 100 } = {}) {
-        return apiCall('playlists_get_songs_by_token', {
+        const page = await apiCall('playlists_get_songs_by_token', {
             share_token: shareToken, cursor, offset, limit
         });
+        rememberSigs(page.items);
+        return page;
     },
 
     /**

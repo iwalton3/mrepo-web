@@ -7,6 +7,7 @@ Provides song listing, searching, and retrieval endpoints.
 from ..app import api_method
 from ..db import get_db, row_to_dict, rows_to_list
 from ..music_search import filter_conditions, filter_sql, fts_words, prefix_range, words_sql
+from ..signing import for_a_visitor, is_signed, sign_song
 
 
 @api_method('songs_list', require='user')
@@ -94,6 +95,23 @@ def songs_get(uuid, details=None):
     if row is None:
         return {'error': 'Song not found'}
     return row_to_dict(row)
+
+
+@api_method('songs_link', require='user')
+def songs_link(uuid):
+    """The signature for a link that plays this song without signing in."""
+    if not get_db().execute('SELECT 1 FROM songs WHERE uuid = ?', (uuid,)).fetchone():
+        raise ValueError('Song not found')
+    return {'sig': sign_song(uuid)}
+
+
+@api_method('songs_get_by_link', require=None, public=True)
+def songs_get_by_link(uuid, sig):
+    """A song for somebody who has its signed link (public access)."""
+    song = songs_get(uuid) if is_signed(uuid, sig) else None
+    if not song or song.get('error'):
+        raise ValueError('Song not found')
+    return for_a_visitor(song)
 
 
 @api_method('songs_get_bulk', require='user')

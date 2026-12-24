@@ -25,6 +25,8 @@ import unittest
 import uuid as uuid_mod
 from pathlib import Path
 
+from flask import Flask
+
 # Import the backend package (modules use relative imports, so they must be
 # loaded as backend.api.*). Project root == parent of the backend/ dir.
 _repo_root = Path(__file__).resolve().parents[1]
@@ -1318,8 +1320,14 @@ class ShareTokenContractTest(unittest.TestCase):
         self.playlist_id = created['id']
         playlists_mod.playlists_add_songs(self.playlist_id, self.songs, details=DETAILS)
         self.token = playlists_mod.playlists_share(self.playlist_id, details=DETAILS)['share_token']
+        # The songs of a share link are signed with the app's key
+        app = Flask('backend.app')
+        app.config['SECRET_KEY'] = 'test'
+        self._app = app.app_context()
+        self._app.push()
 
     def tearDown(self):
+        self._app.pop()
         self.conn.close()
         Path(self.db_path).unlink(missing_ok=True)
 

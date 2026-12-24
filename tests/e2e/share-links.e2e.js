@@ -119,6 +119,71 @@ const test = new TestHelper();
                 /invalid or has expired/i.test(document.body.textContent));
             await test.assert(!misleading, 'valid link must not show the invalid/expired message');
         });
+
+        // What the visitor's browser asks the stream for, and what it gets
+        const streams = [];
+        anonPage.on('response', (r) => { if (/\/stream\//.test(r.url())) streams.push(r.status()); });
+        const inPage = (fn, ...args) => anonPage.evaluate(fn, ...args);
+        const played = (page) => page.waitForFunction(async () => {
+            const { audioController: ac } = await import('/stores/player-store.js');
+            return ac.audio.currentTime > 0.2;
+        }, { timeout: 10000, polling: 200 }).then(() => true, () => false);
+
+        await test.test('a visitor can play a shared song in the temporary queue, also after a reload', async () => {
+            streams.length = 0;
+            await inPage(async () => (await import('/stores/player-store.js')).player.enterTempQueueMode());
+            await anonPage.click('playlists-page .song-item .song-info');
+            await test.assert(await played(anonPage), 'the song plays; stream answers: ' + streams.join());
+            await anonPage.goto(BASE + '/#/', { waitUntil: 'networkidle2' });
+            await anonPage.reload({ waitUntil: 'networkidle2' });
+            streams.length = 0;
+            const button = await anonPage.waitForFunction(() =>
+                [...document.querySelectorAll('.play-btn')].find((b) => b.getClientRects().length > 0), { timeout: 5000 });
+            await button.click();
+            await test.assert(await played(anonPage), 'it plays after a reload; stream answers: ' + streams.join());
+        });
+
+        await test.test('a visitor can download a shared song, and sees no paths', async () => {
+            const got = await inPage(async (token) => {
+                const { playlists } = await import('/offline/offline-api.js');
+                const { downloadSong } = await import('/offline/offline-audio.js');
+                const { items } = await playlists.getSongsByToken(token);
+                return { files: items.filter((s) => s.file).length, done: (await downloadSong(items[1])).success };
+            }, token);
+            await test.assertEqual(JSON.stringify(got), '{"files":0,"done":true}');
+        });
+
+        await test.test('a stream without a session or signature is refused', async () => {
+            const status = async (path) => (await fetch(BASE + path)).status;
+            await test.assertEqual([await status(`/stream/${uuids[0]}`), await status(`/stream/${uuids[0]}.mp3?s=x`)].join(), '401,401');
+        });
+
+        await test.test('the permalink of the song info plays for a visitor, the bare one does not', async () => {
+            const link = await test.page.evaluate(async (uuid) => {
+                const { showSongInfoModal } = await import('/components/song-info-modal.js');
+                const { songs } = await import('/offline/offline-api.js');
+                showSongInfoModal(await songs.get(uuid));
+                const modal = document.querySelector('song-info-modal');
+                const value = () => modal.getMetadataFields().find((f) => f.key === 'permalink').value;
+                for (let i = 0; i < 50 && !value().includes('?s='); i++) await new Promise((r) => setTimeout(r, 100));
+                const v = value();
+                modal.hide();
+                return v;
+            }, uuids[0]);
+            const open = async (url) => {
+                await anonPage.goto('about:blank');
+                await anonPage.goto(url, { waitUntil: 'networkidle2' });
+                await anonPage.waitForFunction(() => { const p = document.querySelector('loopsong-page'); return p && !p.state.loading; }, { timeout: 8000 });
+                return anonPage.evaluate(async () => {
+                    const p = document.querySelector('loopsong-page');
+                    if (p.state.error) return p.state.error;
+                    await p._decodeSong().then((s) => p._useSong(s));
+                    return p._audioBuffer.duration > 1;
+                });
+            };
+            await test.assertEqual(await open(link), true);
+            await test.assert(/NotAuthenticated/.test(await open(link.split('?')[0])), 'the unsigned link asks for a sign-in');
+        });
     } finally {
         await anonPage.close();
         await ctx.close();
