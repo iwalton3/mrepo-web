@@ -103,6 +103,20 @@ class InstantSearchTest(unittest.TestCase):
                     self.assertEqual(sorted(s['title'] for s in self.search(query)['songs']), ['-apple', 'Red -apple-'])
                     self.assertEqual(sorted(s['title'] for s in songs_mod.songs_search(query, details=DETAILS)['items']), ['-apple', 'Red -apple-'])
 
+    def test_a_title_with_marks_behind_hundreds_of_shorter_ones(self):
+        conn = self._library(*[(f'/x/{i}', 'Zest x') for i in range(400)], (f"/x/{'tokens-' * 80}", '!!! Zest !!!'))
+        self.assertEqual(instant_search(conn, 'zest')['songs'][0]['title'], '!!! Zest !!!')
+
+    def test_a_song_without_a_title_goes_by_its_files_name(self):
+        conn = self._library(('/x/Muse/009_Zest_-_Lemon.opus', None), ('/x/Zest/b.opus', ''), ('/x/c.opus', 'Lemon Zest'))
+        conn.execute("UPDATE songs SET artist = 'Quince' WHERE title IS NULL")
+        found = {q: [s['uuid'] for s in instant_search(conn, q)['songs']] for q in ('zest', 'quince lemon', 'muse zest', 'opus')}
+        self.assertEqual(found, {'zest': ['own-2', 'own-0'], 'quince lemon': ['own-0'], 'muse zest': [], 'opus': []})
+
+    def test_a_folder_has_all_its_songs(self):
+        conn = self._library(('/x/Straße/Album/Strasse.flac', 'One'), ('/x/Straße/Album/Other.flac', 'Two'))
+        self.assertEqual([(f['path'], f['song_count']) for f in instant_search(conn, 'strasse')['folders']], [('/x/Straße', 2)])
+
     def test_a_folder_above_with_the_name(self):
         found = {q: [(f['path'], f['song_count']) for f in self.search(q)['folders']] for q in ('marlo quay', 'pale ferry')}
         self.assertEqual(found['marlo quay'], [('/lib/pop/Marlo Quay', 6), ('/lib/pop2/Marlo Quay - Tidewater', 6),
@@ -129,6 +143,15 @@ class InstantSearchTest(unittest.TestCase):
         self.assertEqual(instant_search(conn, 'aqua')['artists'][0]['name'], 'Aqua')
         conn.execute("DELETE FROM songs WHERE artist = 'Aqua'")
         self.assertNotEqual(instant_search(conn, 'aqua')['artists'][0]['name'], 'Aqua')
+
+    def test_an_old_library_with_half_an_index(self):
+        conn = lib.build(count=0)
+        conn.execute('ALTER TABLE songs RENAME COLUMN duration_seconds TO duration')
+        for part in ('TABLE songs_fts', 'INDEX idx_songs_file'):
+            conn.execute(f'DROP {part}')
+        db_mod._run_migrations(conn)
+        self.assertEqual(instant_search(conn, 'aqua')['artists'][0]['name'], 'Aqua')
+        self.assertIn('idx_songs_file', [r['name'] for r in conn.execute("PRAGMA index_list('songs')")])
 
     def test_a_section_says_when_there_is_more(self):
         few, more = self.search('aqua', limit=1), self.search('aqua', limit=50)

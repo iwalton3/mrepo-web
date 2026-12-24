@@ -10,10 +10,12 @@ tests/harness/search-cases.json.
 """
 
 from collections import Counter
+from heapq import nsmallest
+from os.path import splitext
 
 from .music_search import album_copies, copy_folder, fold, prefix_range, song_name, words_of
 
-# How many songs are read to choose the best from; the full-text rank decides which
+# How many songs the best are chosen from; the full-text rank decides which, or how well the name fits
 SONG_CANDIDATES = 400
 FOLDER_CANDIDATES = 50000
 
@@ -77,6 +79,11 @@ def _albums(cur, q, limit):
     return albums
 
 
+def _shown_title(song) -> str:
+    """The title, or as on the page the file's name, without its ending: "opus" is no word of it"""
+    return song['title'] or splitext(song_name(song))[0]
+
+
 def _songs(cur, q, limit):
     fields = 's.uuid, s.title, s.artist, s.album, s.category, s.genre, s.file, s.duration_seconds, s.seekable'
     rows = cur.execute(f"""
@@ -85,14 +92,20 @@ def _songs(cur, q, limit):
               ORDER BY rank LIMIT ?) f
         JOIN songs s ON s.rowid = f.rowid ORDER BY f.rank
     """, (match(['title', 'artist', 'album'], q.words), SONG_CANDIDATES)).fetchall()
+
+    def read(query, where='1'):
+        return cur.execute(f"SELECT {fields} FROM songs_fts f JOIN songs s ON s.rowid = f.rowid WHERE songs_fts MATCH ? AND {where}",
+                           (query,)).fetchall()
+
     # The rank has no eye for the whole title: songs that are called just that can be below hundreds of others
-    rows += cur.execute(f"""
-        SELECT {fields} FROM songs_fts f JOIN songs s ON s.rowid = f.rowid
-        WHERE songs_fts MATCH ? ORDER BY length(s.title), s.rowid LIMIT ?
-    """, ('{title} : ^"' + ' '.join(q.words) + '"', SONG_CANDIDATES)).fetchall()
+    others = read('{title} : ^"' + ' '.join(q.words) + '"')
+    # Without a title the file's name counts as one; the index has it only with its whole path
+    others += [r for r in read(match(['file', 'artist', 'album'], q.words), "coalesce(s.title, '') = ''")
+               if q.closeness(' '.join((_shown_title(r), r['artist'] or '', r['album'] or ''))) != 9]
+    rows += nsmallest(SONG_CANDIDATES, others, key=lambda r: (q.closeness(_shown_title(r)), len(_shown_title(r))))
     songs, places = {}, {}
     for r in {r['uuid']: r for r in rows}.values():
-        key = (fold(song_name(r)), fold(r['artist']), fold(r['album']))
+        key = (fold(_shown_title(r)), fold(r['artist']), fold(r['album']))
         if not r['artist'] and not r['album']:
             key = r['uuid']
         else:
@@ -103,13 +116,13 @@ def _songs(cur, q, limit):
             songs[key]['copies'] += 1
         else:
             songs[key] = {**dict(r), 'copies': 1}
-    return sorted(songs.values(), key=lambda s: q.closeness(song_name(s)))[:limit + 1]
+    return sorted(songs.values(), key=lambda s: q.closeness(_shown_title(s)))[:limit + 1]
 
 
 def rank_folders(q, rows, limit, count=None):
     """The best of the folders in `rows`, which have a path and n, its number of songs, and of the folders above
     them, which have the songs of everything below. A folder inside one that fits as well is left out.
-    `count(path)` gives the exact number, for when `rows` is not everything."""
+    `count(path)` gives the exact number: `rows` are the songs that match, and not everything below a folder has to."""
     close = {}
 
     def closeness(path):
@@ -124,9 +137,7 @@ def rank_folders(q, rows, limit, count=None):
         return close[path]
 
     songs = Counter()
-    read = 0
     for r in rows:
-        read += r['n']
         path = r['path']
         while path:
             if closeness(path) != 9:
@@ -142,8 +153,7 @@ def rank_folders(q, rows, limit, count=None):
         return False
 
     best = sorted((close[p], -n, p) for p, n in songs.items() if not inside_a_better(p))[:limit + 1]
-    exact = count if read >= FOLDER_CANDIDATES else None
-    return [{'path': p, 'name': p.rpartition('/')[2], 'song_count': exact(p) if exact else -n} for _, n, p in best]
+    return [{'path': p, 'name': p.rpartition('/')[2], 'song_count': count(p) if count else -n} for _, n, p in best]
 
 
 def _folders(cur, q, limit):
