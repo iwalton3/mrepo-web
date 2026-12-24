@@ -19,9 +19,16 @@ import { quoteFilterValue as q } from '../api/music-api.js';
 import { player } from '../stores/player-store.js';
 import offlineStore from '../offline/offline-store.js';
 import { searchOfflineSongs } from '../offline/offline-db.js';
+import { oneCopy } from '../offline/album-copies.js';
 import { showSongContextMenu, navigateToArtist, navigateToAlbum, navigateToFolder } from '../components/song-context-menu.js';
 import 'vdxui/button/button.js';
 import 'vdxui/misc/spinner.js';
+
+// The query syntax, as FIELD_MAP in backend/music_search.py has it: only the song list understands it
+const SYNTAX = new RegExp('(^|[\\s(+-])(ai\\(|(ai|c|category|g|genre|a|artist|l|al|album|n|title|t|tag|in|playlist|p|path|file' +
+    '|f|filename|u|uuid|year|bpm|dur|duration|aa|albumartist|album_artist|track|track_number|disc|disc_number):\\S)', 'i');
+
+const count = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 export class QuickSearchPage extends Component {
     static props = {
@@ -137,14 +144,26 @@ export class QuickSearchPage extends Component {
     handleKeyDown(e) {
         if (e.key === 'Enter') {
             e.preventDefault();
-            this.performAdvancedSearch();
+            this._searchTyped();
+            // Enter is the keyboard's "done" on a touch screen
+            if (window.matchMedia('(pointer: coarse)').matches) e.target.blur();
         }
     }
 
-    /** Typing always asks for instant results, also when the song list is shown */
+    get hasSyntax() {
+        return SYNTAX.test(this.state.searchQuery);
+    }
+
+    /** What the text asks for: the song list for query syntax, otherwise instant results */
+    _searchTyped() {
+        if (this.hasSyntax || this.state.advancedMode) this.performAdvancedSearch();
+        else this.performSearch();
+    }
+
+    /** Typing asks for instant results, also when the song list is shown, unless it is query syntax */
     handleInput() {
         clearTimeout(this._searchTimeout);
-        if (this.state.advancedMode) {
+        if (this.state.advancedMode && !this.hasSyntax) {
             this._search.cancel();
             this.state.advancedMode = false;
             this.state.results = null;
@@ -155,7 +174,8 @@ export class QuickSearchPage extends Component {
             return;
         }
         this.state.isLoading = true;
-        this._searchTimeout = setTimeout(() => this.performSearch(), 300);
+        // Half a condition is a different query, and a slow one: wait longer for the rest
+        this._searchTimeout = setTimeout(this._searchTyped, this.hasSyntax ? 600 : 300);
     }
 
     // Every search goes through this one task, so the newest is the only one that can change the page.
@@ -208,24 +228,24 @@ export class QuickSearchPage extends Component {
 
     async _searchOffline(query) {
         const offlineSongs = await searchOfflineSongs(query);
-        const queryLower = query.toLowerCase();
+        const words = query.toLowerCase().split(/\s+/);
+        const hasWords = (text) => words.every(word => text.toLowerCase().includes(word));
+        // The name itself first, then the most songs
+        const byName = (a, b) => (b.name.toLowerCase() === query.toLowerCase()) - (a.name.toLowerCase() === query.toLowerCase())
+            || b.song_count - a.song_count;
 
-        // Compute matching artists from songs
         const artistMap = new Map();
+        const albumMap = new Map();
         for (const song of offlineSongs) {
-            if (song.artist && song.artist.toLowerCase().includes(queryLower)) {
+            if (song.artist && hasWords(song.artist)) {
                 if (!artistMap.has(song.artist)) {
                     artistMap.set(song.artist, { name: song.artist, song_count: 0 });
                 }
                 artistMap.get(song.artist).song_count++;
             }
         }
-        const artists = [...artistMap.values()].sort((a, b) => b.song_count - a.song_count);
-
-        // Compute matching albums from songs
-        const albumMap = new Map();
-        for (const song of offlineSongs) {
-            if (song.album && song.album.toLowerCase().includes(queryLower)) {
+        for (const song of oneCopy(offlineSongs)) {
+            if (song.album && hasWords(`${song.artist || ''} ${song.album}`)) {
                 const key = `${song.artist || ''}|${song.album}`;
                 if (!albumMap.has(key)) {
                     albumMap.set(key, { name: song.album, artist: song.artist || 'Unknown Artist', song_count: 0 });
@@ -233,7 +253,8 @@ export class QuickSearchPage extends Component {
                 albumMap.get(key).song_count++;
             }
         }
-        const albums = [...albumMap.values()].sort((a, b) => b.song_count - a.song_count);
+        const artists = [...artistMap.values()].sort(byName);
+        const albums = [...albumMap.values()].sort(byName);
 
         return {
             artists: artists.slice(0, 10),
@@ -566,20 +587,24 @@ export class QuickSearchPage extends Component {
                         ${when(isLoading, html`
                             <cl-spinner size="small" class="search-spinner"></cl-spinner>
                         `)}
-                        <cl-button severity="primary" on-click="performAdvancedSearch">
-                            Search
-                        </cl-button>
                     </div>
-                    <button class="help-toggle" on-click="toggleHelp">
-                        <i class="mi ${showHelp ? 'mi-x' : 'mi-help'}"></i> ${showHelp ? 'Close' : 'Syntax'}
-                    </button>
+                    <div class="search-links">
+                        <button class="help-toggle" on-click="toggleHelp">
+                            <i class="mi ${showHelp ? 'mi-x' : 'mi-help'}"></i> ${showHelp ? 'Close' : 'Syntax'}
+                        </button>
+                        ${when(searchQuery.trim() && !advancedMode, () => html`
+                            <button class="help-toggle all-songs" on-click="performAdvancedSearch">
+                                All songs <i class="mi mi-arrow-right"></i>
+                            </button>
+                        `)}
+                    </div>
                 </div>
 
                 <!-- Help Panel -->
                 ${when(showHelp, html`
                     <div class="help-panel">
                         <h4>Quick Search</h4>
-                        <p>Just type to search across artists, albums, songs, and folders. Press Enter or click Search for full results.</p>
+                        <p>Just type to search across artists, albums, songs, and folders. "All songs" lists every song that matches.</p>
                         <p class="help-note">All text searches are case-insensitive.</p>
 
                         <h4>Advanced Query Syntax</h4>
@@ -655,7 +680,7 @@ export class QuickSearchPage extends Component {
                         <div class="prompt-icon"><i class="mi mi-search"></i></div>
                         <h3>Search your library</h3>
                         <p>Results appear as you type.</p>
-                        <p class="hint">Press Enter for every match, or use the search syntax to filter by genre, year and more.</p>
+                        <p class="hint">Use the search syntax to filter by genre, year and more.</p>
                     </div>
                 `)}
 
@@ -693,9 +718,11 @@ export class QuickSearchPage extends Component {
                                             on-click="handleRadioFromSearch">
                                         <i class="mi mi-radio"></i> Radio
                                     </button>
-                                    <button class="back-to-quick" on-click="performSearch">
-                                        <i class="mi mi-arrow-left"></i> Back
-                                    </button>
+                                    ${when(!similarMode && !this.hasSyntax, () => html`
+                                        <button class="back-to-quick" on-click="performSearch">
+                                            <i class="mi mi-arrow-left"></i> Back
+                                        </button>
+                                    `)}
                                 </div>
                             </div>
                             <div class="songs-spacer" ref="songsSpacer"
@@ -786,7 +813,10 @@ export class QuickSearchPage extends Component {
                                             <div class="tile hued"><i class="mi mi-disc"></i></div>
                                             <div class="album-info">
                                                 <div class="album-name">${album.name}</div>
-                                                <div class="album-artist">${album.artist || 'Unknown Artist'} • ${album.song_count} ${album.song_count === 1 ? 'song' : 'songs'}</div>
+                                                <div class="album-artist">
+                                                    <span class="album-by">${album.artist || 'Unknown Artist'}</span>
+                                                    <span class="album-counts">• ${count(album.song_count, 'song')}${album.copies > 1 ? ` • ${album.copies} copies` : ''}</span>
+                                                </div>
                                             </div>
                                             <div class="card-actions">
                                                 <button class="action-btn" title="Queue All"
@@ -821,7 +851,7 @@ export class QuickSearchPage extends Component {
                                                 <div class="song-title">${this.getDisplayTitle(song)}</div>
                                                 <div class="song-meta">
                                                     ${song.artist || 'Unknown Artist'}
-                                                    ${when(song.album, () => html` • ${song.album}`)}
+                                                    ${when(song.album, () => html` • ${song.album}`)}${song.copies > 1 ? ` • ${song.copies} copies` : ''}
                                                 </div>
                                             </div>
                                             <button class="add-btn"
@@ -980,6 +1010,15 @@ export class QuickSearchPage extends Component {
             color: var(--text-secondary);
             cursor: pointer;
             font-size: 0.8125rem;
+        }
+
+        .search-links {
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .all-songs {
+            color: var(--primary-400);
         }
 
         .help-toggle:hover {
@@ -1305,11 +1344,25 @@ export class QuickSearchPage extends Component {
         }
 
         .album-artist {
+            display: flex;
+            gap: 0.25em;
             font-size: 0.75rem;
             color: var(--text-secondary, #a0a0a0);
             white-space: nowrap;
+        }
+
+        /* A long artist gives way to the counts */
+        .album-by {
             overflow: hidden;
             text-overflow: ellipsis;
+        }
+
+        .album-counts {
+            flex: none;
+        }
+
+        .albums-grid {
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
         }
 
         /* Songs List */
@@ -1491,11 +1544,6 @@ export class QuickSearchPage extends Component {
             .radio-btn {
                 width: 40px;
                 height: 44px;
-            }
-
-            /* Enter / the keyboard's search key does the same */
-            .search-box cl-button {
-                display: none;
             }
         }
 

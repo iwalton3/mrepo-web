@@ -113,7 +113,7 @@ The parser creates AST nodes: `AITextSearch` for `ai:` and `AISubquerySearch` fo
 
 ### Frontend AI Integration
 - Context menu "Find Similar" uses `ai(uuid:...)` syntax (`frontend/components/song-context-menu.js`)
-- Search page accepts all syntax (`frontend/pages/quick-search-page.js`)
+- Search page accepts all syntax (`frontend/pages/quick-search-page.js`): `SYNTAX` there decides that a text is a query for the song list, and has to know the fields of `FIELD_MAP`
 - AI status checked via `aiEnabled` state; controls conditionally rendered
 
 ## Radio Algorithms
@@ -197,6 +197,7 @@ Configure Web Audio API ReplayGain nodes BEFORE calling `play()` on secondary au
 ## Database Gotchas
 
 - **An album that is there more than once** goes into the queue once, its fullest folder (`one_copy()` in `backend/music_search.py`, `frontend/offline/album-copies.js`; cases in `tests/harness/album-copies.json`). Only for adding by filter: a folder is added as it is.
+- **The instant search** is `backend/instant_search.py`; what it should answer is in `tests/harness/search-cases.json` (run `backend/test_instant_search.py`).
 - **A library to try queries on**: `python tests/harness/synthetic_library.py /dev/shm/library.db --songs 2000000`, made up and the same every time.
 - **album_artist vs artist**: `artist` = track-level; `album_artist` = album-level. Group by `album_artist` to avoid fragmenting albums with featuring tracks.
 - **NULLIF for empty strings**: Use `COALESCE(NULLIF(album_artist, ''), 'Unknown')` to treat empty string as NULL.

@@ -31,8 +31,8 @@ const LONG = 'A very long name that goes on and on, as the titles of live record
                 await new Promise((r) => setTimeout(r, wait(kwargs.query)));
                 const n = nameOf(kwargs.query);
                 const result = {
-                    artists: [{ name: n, song_count: 12 }], albums: [{ name: n, artist: n, song_count: 12 }],
-                    songs: [{ uuid: 'none', title: n, artist: n, album: n }],
+                    artists: [{ name: n, song_count: 12 }], albums: [{ name: n, artist: n, song_count: 12, copies: 5 }],
+                    songs: [{ uuid: 'none', title: n, artist: n, album: n, copies: 1 }],
                     folders: [{ name: n, path: `/music/${n}`, song_count: 12 }],
                     artistsHasMore: true, albumsHasMore: true, songsHasMore: true, foldersHasMore: true,
                 };
@@ -85,12 +85,13 @@ const LONG = 'A very long name that goes on and on, as the titles of live record
 
     await test.test('typing after a full search shows instant results again', async () => {
         await open();
-        await type('a');
-        await test.page.keyboard.press('Enter');
+        await type('tennis');
+        await test.page.click('.all-songs');
         await test.page.waitForSelector('.advanced-results');
+        await test.page.focus('.search-input');
         await type('b');
-        const s = await settled('ab');
-        await test.assertEqual(`${s.text}|${s.shows}|${s.artist}`, 'ab|instant|ab');
+        const s = await settled('tennisb');
+        await test.assertEqual(`${s.text}|${s.shows}|${s.artist}`, 'tennisb|instant|tennisb');
     });
 
     await test.test('Back from an artist shows the instant results again, Back to a full search the songs', async () => {
@@ -103,8 +104,7 @@ const LONG = 'A very long name that goes on and on, as the titles of live record
         const s = await settled('tennis');
         await test.assertEqual(`${s.text}|${s.shows}`, 'tennis|instant');
 
-        await test.page.focus('.search-input');
-        await test.page.keyboard.press('Enter');
+        await test.page.click('.all-songs');
         await test.page.waitForSelector('.advanced-results');
         await test.goto('/history/');
         await test.page.goBack();
@@ -144,13 +144,47 @@ const LONG = 'A very long name that goes on and on, as the titles of live record
             };
         });
         await type('x');
-        await test.page.keyboard.press('Enter');
+        await test.page.click('.all-songs');
         await test.page.waitForSelector('.advanced-results .song-title');
         await test.goto('/search/?similar=source');
         await test.wait(1500);
         const titles = await test.page.evaluate(() =>
             [...document.querySelectorAll('.advanced-results .song-title')].map((e) => e.textContent).join());
         await test.assertEqual(titles, 's1,s2,s3');
+    });
+
+    await test.test('Enter searches at once and keeps the instant results; on a phone the keyboard goes', async () => {
+        for (const [viewport, focused] of [[DESKTOP, true], [PHONE, false]]) {
+            await test.page.setViewport(viewport);
+            await open();
+            await test.page.keyboard.type('tennis');
+            await test.page.keyboard.press('Enter');
+            const asked = await test.page.evaluate(() => window.asked.join());
+            const s = await settled('tennis');
+            const focus = await test.page.evaluate(() => document.activeElement.classList.contains('search-input'));
+            await test.assertEqual(`${asked}|${s.shows}|${focus}`, `tennis|instant|${focused}`);
+        }
+        await test.page.setViewport(DESKTOP);
+    });
+
+    await test.test('query syntax goes to the song list by itself, a title with a colon does not', async () => {
+        for (const [text, shows] of [['a:tennis', 'songs'], ['tennis year:gte:1950', 'songs'], ['tennis -l:nothing', 'songs'],
+            ['Re:Zero', 'instant'], ['ratio 4:3', 'instant'], ['data: one', 'instant']]) {
+            await open();
+            await type(text);
+            await test.wait(1500);
+            const s = await seen();
+            await test.assertEqual(`${text} ${s.text}|${s.shows}`, `${text} ${text}|${shows}`);
+        }
+    });
+
+    await test.test('copies are marked, one of a kind is not', async () => {
+        await open();
+        await type('ab');
+        await settled('ab');
+        const line = (sel) => test.page.evaluate((s) => document.querySelector(s).textContent.replace(/\s+/g, ' ').trim(), sel);
+        await test.assertEqual(await line('.album-card .album-artist'), 'ab • 12 songs • 5 copies');
+        await test.assertEqual(await line('.results-sections .song-item .song-meta'), 'ab • ab');
     });
 
     await test.test('emptying the box clears the results and the address', async () => {

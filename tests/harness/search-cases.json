@@ -1,0 +1,30 @@
+{
+  "about": "What the instant search answers on synthetic_library.py. `first` is the first entry of a section, `has` / `hasNot` names anywhere in it, `empty` sections without an entry. Albums are written \"artist / album\", songs \"artist / title\".",
+  "cases": [
+    { "query": "aqua", "first": { "artists": "Aqua", "albums": "Aqua / Fishbowl" }, "has": { "artists": ["Aquafresco", "Aqua Timers"], "albums": ["Paneway / Lost in a Dark Aquarium"] } },
+    { "query": "AQUA ", "first": { "artists": "Aqua" } },
+    { "query": "aqua fish", "first": { "albums": "Aqua / Fishbowl" }, "empty": ["artists"] },
+    { "query": "pale ferry dark side", "first": { "albums": "Pale Ferry / The Dark Side of the Hill" }, "hasNot": { "albums": ["Side Dish / Dark Matter", "Pale Ferry / Animal Farm"] } },
+    { "query": "dark side of the hill pale ferry", "first": { "albums": "Pale Ferry / The Dark Side of the Hill" } },
+    { "query": "ferry pale", "first": { "artists": "Pale Ferry" }, "has": { "albums": ["Pale Ferry / Animal Farm"] } },
+    { "query": "pale ferry", "first": { "artists": "Pale Ferry" }, "has": { "artists": ["Pale Ferry Tribute Band"], "albums": ["Pale Ferry / Animal Farm", "Pale Ferry / The Dark Side of the Hill"] } },
+    { "query": "coins", "has": { "songs": ["Pale Ferry / Coins", "Pale Ferry Tribute Band / Coins"] } },
+    { "query": "coins tribute", "first": { "songs": "Pale Ferry Tribute Band / Coins" }, "hasNot": { "songs": ["Pale Ferry / Coins"] } },
+    { "query": "eclip", "first": { "songs": "Pale Ferry / Eclipses" } },
+    { "query": "kick/drum", "first": { "artists": "Kick/Drum" } },
+    { "query": "t.n.t. live", "first": { "albums": "Kick/Drum / T.N.T. (Live)" } },
+    { "query": "don't stop", "first": { "songs": "Kick/Drum / Don't Stop" } },
+    { "query": "bjork", "first": { "artists": "Björk Ångström" } },
+    { "query": "いきもの", "first": { "artists": "いきものたち" } },
+    { "query": "zzqqxx", "empty": ["artists", "albums", "songs", "folders"] },
+    { "query": "\"*(", "empty": ["artists", "albums", "songs", "folders"] },
+    { "query": "tidewater", "first": { "albums": "Marlo Quay / Tidewater", "folders": "/lib/pop/Marlo Quay/1997 - Tidewater" } },
+    { "query": "quay harbour", "first": { "songs": "Marlo Quay / Harbour" } }
+  ],
+  "copies": [
+    { "about": "what + adds, and how often the album is there", "query": "tidewater", "album": "Marlo Quay / Tidewater", "song_count": 6, "copies": 2 },
+    { "query": "crossing lane", "album": "The Cardigan Set / Crossing Lane", "song_count": 4, "copies": 3 },
+    { "query": "bouquet", "album": "Chouka / Bouquet", "song_count": 5, "copies": 2 },
+    { "query": "garden ost", "album": "Iro Hayashi / Garden OST", "song_count": 5, "copies": 1 }
+  ]
+}

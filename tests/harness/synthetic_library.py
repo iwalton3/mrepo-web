@@ -137,7 +137,16 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('path')
     ap.add_argument('--songs', type=int, default=2000)
+    ap.add_argument('--into', action='store_true', help='add the songs to the library in PATH')
+    ap.add_argument('--remove', action='store_true', help='take them out of it again')
     args = ap.parse_args()
+    if args.into or args.remove:
+        conn = sqlite3.connect(args.path, timeout=30, isolation_level=None)
+        if args.into:
+            insert(conn, rows(args.songs))
+        else:
+            conn.execute("DELETE FROM songs WHERE file LIKE '/lib/%'")
+        sys.exit()
     if Path(args.path).exists():
         sys.exit(f'{args.path} exists already')
     began = time.time()

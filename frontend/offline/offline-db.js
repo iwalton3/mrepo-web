@@ -744,29 +744,16 @@ export async function searchOfflineSongs(query) {
 
         request.onsuccess = () => {
             const allSongs = request.result;
-            const queryLower = query.toLowerCase();
+            const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+            const has = (text, word) => (text || '').toLowerCase().includes(word);
 
-            // Text search on title, artist, album, filename, and filepath
-            const results = allSongs.filter(song => {
-                const title = (song.title || '').toLowerCase();
-                const artist = (song.artist || '').toLowerCase();
-                const album = (song.album || '').toLowerCase();
-                const filepath = (song.filepath || song.file || '').toLowerCase();
-                const filename = filepath.split('/').pop() || '';
-                return title.includes(queryLower) ||
-                       artist.includes(queryLower) ||
-                       album.includes(queryLower) ||
-                       filename.includes(queryLower) ||
-                       filepath.includes(queryLower);
-            });
+            // Every word somewhere: "floyd money" finds a title by its artist
+            const results = allSongs.filter(song => words.every(word =>
+                [song.title, song.artist, song.album, song.filepath || song.file].some(text => has(text, word))));
 
-            // Sort by relevance (title matches first, then artist, then album)
-            results.sort((a, b) => {
-                const aTitle = (a.title || '').toLowerCase().includes(queryLower);
-                const bTitle = (b.title || '').toLowerCase().includes(queryLower);
-                if (aTitle !== bTitle) return bTitle - aTitle;
-                return 0;
-            });
+            // The more words the title has, the better
+            const inTitle = new Map(results.map(song => [song, words.filter(word => has(song.title, word)).length]));
+            results.sort((a, b) => inTitle.get(b) - inTitle.get(a));
 
             resolve(results);
         };

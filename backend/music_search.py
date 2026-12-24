@@ -647,25 +647,33 @@ def _copy_folder(file: str) -> str:
     return f"{parent}/{_DISC.sub('', name, count=1)}"
 
 
+def album_copies(songs: List) -> Tuple[List, int]:
+    """Of the songs of one album: those to add, and how many copies of the album there are.
+
+    When a song is in two folders, only the fullest folder is added; the discs of one set count as one
+    folder. A folder with half of the album's titles or more counts as a copy of it."""
+    folders = {}
+    for s in songs:
+        title = (s['title'] or s['file'].rpartition('/')[2]).strip().casefold()
+        folders.setdefault(_copy_folder(s['file']), []).append(title)
+    titles = [t for folder in folders.values() for t in set(folder)]
+    if len(titles) == len(set(titles)):
+        return songs, 1
+    # Most titles; then nothing twice in it; then any, but always the same
+    best = min(folders, key=lambda f: (-len(set(folders[f])), len(folders[f]), f))
+    wanted = set(folders[best])
+    copies = sum(len(wanted & set(folder)) * 2 >= len(wanted) for folder in folders.values())
+    return [s for s in songs if _copy_folder(s['file']) == best], copies
+
+
 def one_copy(songs: Iterable) -> Iterator:
-    """The songs, without the further copies of an album: of an album that has a song in two folders,
-    only the fullest folder. `songs` need artist, album, title and file, and each album's together.
+    """The songs, without the further copies of an album (see album_copies). `songs` need artist, album,
+    title and file, and each album's together.
 
     The page has the same rule in frontend/offline/album-copies.js; both are tested with
     tests/harness/album-copies.json."""
     for (_, album), group in groupby(songs, key=lambda s: (s['artist'], s['album'])):
-        group = list(group)
-        folders = {}
-        if album:
-            for s in group:
-                title = (s['title'] or s['file'].rpartition('/')[2]).strip().casefold()
-                folders.setdefault(_copy_folder(s['file']), []).append(title)
-        titles = [t for folder in folders.values() for t in set(folder)]
-        if len(titles) > len(set(titles)):
-            # Most titles; then nothing twice in it; then any, but always the same
-            best = min(folders, key=lambda f: (-len(set(folders[f])), len(folders[f]), f))
-            group = [s for s in group if _copy_folder(s['file']) == best]
-        yield from group
+        yield from album_copies(list(group))[0] if album else group
 
 
 def prefix_range(column: str, text: str) -> Tuple[str, List]:
