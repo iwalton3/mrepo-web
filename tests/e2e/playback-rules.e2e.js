@@ -444,8 +444,9 @@ const cases = {
             heardAt.push([Math.round(performance.now() - begun), v.A ?? 0, v.B ?? 0]);
             await wait(100);
         }
-        const mute = heardAt.filter(([, a, b]) => !a && !b);
-        is(mute.length, 0, 'moments of silence');
+        // Its step from the end to the start takes under 20 ms, and a sample can fall on it
+        const mute = heardAt.map(([, a, b]) => !a && !b);
+        is(mute.filter(Boolean).length <= 1, true, 'moments of silence: ' + mute.filter(Boolean).length);
         const quiet = heardAt.filter(([, a, b]) => !b && a === 0.05).length, late = heardAt.filter(([, , b]) => !b).length;
         is(heardAt[0].slice(1), [1, 0], 'at first');
         is(quiet > 20 && heardAt.filter(([, a, b]) => !b && a !== 1 && a !== 0.05).length <= 1, true, 'then the old one at 0.05: ' + quiet + ' of ' + late);

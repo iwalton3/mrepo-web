@@ -264,7 +264,8 @@ const secondTab = async (route) => {
                 return request;
             };
             await player.addByFilter({ artist: s.artist, album: s.album }, { replace: true });
-            await new Promise((r) => setTimeout(r, 700));
+            const { state } = player;
+            for (let i = 0; i < 80 && !(state.isPlaying && state.currentSong?.uuid === state.queue[0]?.uuid); i++) await new Promise((r) => setTimeout(r, 100));
             IDBObjectStore.prototype.put = put;
         }, songs[0]);
         const now = await store();
