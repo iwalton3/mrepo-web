@@ -425,18 +425,13 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
 
-    // Only handle GET requests
+    // Only GET: the API's calls are POST. Its path is no test for them, /api/music-api.js is a file of the app
     if (event.request.method !== 'GET') {
         return;
     }
 
     // Answered by modules/xmp-stream.js
     if (url.pathname.endsWith('/xmp.wav')) {
-        return;
-    }
-
-    // Skip API calls - let the app handle offline logic
-    if (url.pathname.startsWith('/api/')) {
         return;
     }
 
