@@ -258,6 +258,7 @@ def queue_add_by_filter(category=None, genre=None, artist=None, album=None,
     """, params)
 
     uuids = [row['uuid'] for row in islice(one_copy(cur), limit)]
+    cur.close()  # a read that is not finished can refuse the write that follows
 
     return queue_add(uuids, position=position, replace=replace, details=details)
 

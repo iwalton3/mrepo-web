@@ -6,9 +6,12 @@ The cases are in tests/harness/album-copies.json, shared with the page's own cop
 Run: python3 backend/test_album_copies.py   (from the mrepo-web repo root)
 """
 
+import sqlite3
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _repo_root = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(_repo_root), str(_repo_root / 'tests' / 'harness')]
@@ -69,6 +72,26 @@ class AlbumCopiesTest(unittest.TestCase):
         queue_mod.queue_clear(details=DETAILS)
         got = queue_mod.queue_add_by_path('/lib/pop2', details=DETAILS)
         self.assertEqual(got['added'], 7)
+
+
+class BusyLibraryTest(unittest.TestCase):
+    def test_a_write_from_elsewhere_during_the_add(self):
+        """The songs are read to the end before the queue is written, also when there are more than the limit:
+        SQLite refuses a write at once if an unfinished read is older than somebody else's commit."""
+        with tempfile.TemporaryDirectory() as folder:
+            conn = lib.build(str(Path(folder) / 'library.db'), 500)
+            conn.execute('PRAGMA journal_mode=WAL')
+            other = sqlite3.connect(str(Path(folder) / 'library.db'), isolation_level=None)
+            add = queue_mod.queue_add
+
+            def after_a_commit(*args, **kwargs):
+                other.execute("UPDATE songs SET year = 2000 WHERE rowid = 1")
+                return add(*args, **kwargs)
+
+            with mock.patch.object(queue_mod, 'get_db', lambda: conn), mock.patch.object(queue_mod, 'queue_add', after_a_commit):
+                self.assertEqual(queue_mod.queue_add_by_filter(limit=10, details=DETAILS)['added'], 10)
+            other.close()
+            conn.close()
 
 
 class NoFileTest(unittest.TestCase):
