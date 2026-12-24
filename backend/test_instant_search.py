@@ -10,6 +10,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tracemalloc
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -106,6 +107,15 @@ class InstantSearchTest(unittest.TestCase):
     def test_a_title_with_marks_behind_hundreds_of_shorter_ones(self):
         conn = self._library(*[(f'/x/{i}', 'Zest x') for i in range(400)], (f"/x/{'tokens-' * 80}", '!!! Zest !!!'))
         self.assertEqual(instant_search(conn, 'zest')['songs'][0]['title'], '!!! Zest !!!')
+
+    def test_the_songs_are_judged_one_by_one(self):
+        conn = self._library(*[(f'/x/{i}', f'Zest {i}') for i in range(20000)])
+        tracemalloc.start()
+        try:
+            self.assertEqual(len(instant_search(conn, 'zest')['songs']), 10)
+            self.assertLess(tracemalloc.get_traced_memory()[1], 2 * 2**20)
+        finally:
+            tracemalloc.stop()
 
     def test_a_song_without_a_title_goes_by_its_files_name(self):
         conn = self._library(('/x/Muse/009_Zest_-_Lemon.opus', None), ('/x/Zest/b.opus', ''), ('/x/c.opus', 'Lemon Zest'))

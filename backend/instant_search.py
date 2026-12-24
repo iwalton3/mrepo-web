@@ -95,14 +95,18 @@ def _songs(cur, q, limit):
 
     def read(query, where='1'):
         return cur.execute(f"SELECT {fields} FROM songs_fts f JOIN songs s ON s.rowid = f.rowid WHERE songs_fts MATCH ? AND {where}",
-                           (query,)).fetchall()
+                           (query,))
 
-    # The rank has no eye for the whole title: songs that are called just that can be below hundreds of others
-    others = read('{title} : ^"' + ' '.join(q.words) + '"')
-    # Without a title the file's name counts as one; the index has it only with its whole path
-    others += [r for r in read(match(['file', 'artist', 'album'], q.words), "coalesce(s.title, '') = ''")
-               if q.closeness(' '.join((_shown_title(r), r['artist'] or '', r['album'] or ''))) != 9]
-    rows += nsmallest(SONG_CANDIDATES, others, key=lambda r: (q.closeness(_shown_title(r)), len(_shown_title(r))))
+    def others():
+        # The rank has no eye for the whole title: songs that are called just that can be below hundreds of others
+        yield from read('{title} : ^"' + ' '.join(q.words) + '"')
+        # Without a title the file's name counts as one; the index has it only with its whole path
+        for r in read(match(['file', 'artist', 'album'], q.words), "coalesce(s.title, '') = ''"):
+            if q.closeness(' '.join((_shown_title(r), r['artist'] or '', r['album'] or ''))) != 9:
+                yield r
+
+    # Row by row: of a common word there are tens of thousands
+    rows += nsmallest(SONG_CANDIDATES, others(), key=lambda r: (q.closeness(_shown_title(r)), len(_shown_title(r))))
     songs, places = {}, {}
     for r in {r['uuid']: r for r in rows}.values():
         key = (fold(_shown_title(r)), fold(r['artist']), fold(r['album']))
