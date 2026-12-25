@@ -1,8 +1,8 @@
 {
-  "version": "2643a449",
-  "timestamp": 1798155097065,
-  "generatedAt": "2026-12-24T23:31:37.065Z",
-  "fileCount": 81,
+  "version": "3ee3ea22",
+  "timestamp": 1798163427762,
+  "generatedAt": "2026-12-25T01:50:27.762Z",
+  "fileCount": 82,
   "files": [
     "/api/music-api.js",
     "/api/session.js",
@@ -30,6 +30,7 @@
     "/components/vfs-folder-manager.js",
     "/fonts/dot.woff",
     "/fonts/pixel.woff",
+    "/icon.svg",
     "/index.html",
     "/lib/framework.js",
     "/lib/gestures.js",

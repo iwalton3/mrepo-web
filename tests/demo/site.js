@@ -174,6 +174,16 @@ function serve(dir) {
             await api('playlists_unshare', { playlist_id: id });
             await go('/'); await go(at); await until('that the link has ended', async () => (await text()).includes('invalid or has expired'));
         });
+        await test.test('the icons of the installed app come from the site itself', async () => {
+            const icons = await page.evaluate(async () => {
+                const url = document.querySelector('link[rel=manifest]').href, { icons } = await (await fetch(url)).json();
+                return Promise.all([...icons.map((i) => new URL(i.src, url).href), document.querySelector('link[rel=icon]')?.href || 'no page icon'].map(async (u) => {
+                    const own = u.startsWith(new URL('./', location.href).href), res = own && await fetch(u);
+                    return own && res.ok && /svg/.test(await res.text()) ? 'ok' : u;
+                }));
+            });
+            await test.assertEqual(icons.join(), icons.map(() => 'ok').join());
+        });
         await test.test('credits name every song', async () => {
             const html = fs.readFileSync(path.join(out, 'credits.html'), 'utf8');
             for (const a of albums) for (const t of a.tracks) await test.assert(html.includes(t.title.replace(/&/g, '&amp;')), 'not in the credits: ' + t.title);
