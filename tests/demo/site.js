@@ -124,6 +124,25 @@ function serve(dir) {
             await test.assert((await api('queue_list')).items.map((s) => s.uuid).join() === queue, 'the queue changed');
             await go('/playlists/'); await test.assert((await text()).includes('Kept'), 'the playlist should show'); await shot('playlists');
         });
+        await test.test('the song that plays is computed before the next one, which gets its opening first and the rest later', async () => {
+            const r = await page.evaluate(async () => {
+                const base = window.MREPO_CONFIG, { result } = await (await fetch(base.apiBase, { method: 'POST', body: JSON.stringify({ method: 'songs_list', kwargs: { limit: 200 } }) })).json();
+                const [a, b] = result.items.filter((s) => s.duration_seconds > 150), stream = async (uuid) => { const r = (await fetch(`${base.streamBase}${uuid}.wav`, { headers: { Range: 'bytes=0-' } })).body.getReader(); return { got: 0, async some() { const { value, done } = await r.read(); if (!done) this.got += value.length / 176400; return !done; }, stop: () => r.cancel() }; };
+                navigator.serviceWorker.controller.postMessage({ type: 'DEMO_PLAYING', uuid: a.uuid });
+                const first = await stream(a.uuid), next = await stream(b.uuid), wait = (ms) => new Promise((r) => setTimeout(r, ms)); let reading = true;
+                (async () => { while (reading && await next.some()); })();
+                while (first.got < 60) await first.some();
+                const during = next.got;
+                await wait(2500);  // the first is not asked for any more
+                const after = next.got;
+                reading = false;
+                next.stop(); first.stop();
+                return { during, after };
+            });
+            await test.assert(r.during < 7, `${r.during.toFixed(1)} s of the next song while the first was wanted`);
+            await test.assert(r.after > r.during + 5, `only ${r.after.toFixed(1)} s of it after that`);
+        });
+
         await test.test('a whole song downloads, with exactly the promised bytes', async () => {
             const got = await page.evaluate(async (base) => {
                 const { items } = await (await fetch(window.MREPO_CONFIG.apiBase, { method: 'POST', body: JSON.stringify({ method: 'songs_list', kwargs: { limit: 200 } }) })).json().then((r) => r.result);

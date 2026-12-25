@@ -4,7 +4,7 @@ The app as static files, for GitHub Pages. There is no server: the service worke
 
 | File | What it does |
 |---|---|
-| `worker.js` | goes in front of the app's `sw.js`. Answers `POST api/` with `backend.js`, and `GET stream/<uuid>.wav` with a song that it computes while it is played |
+| `worker.js` | goes in front of the app's `sw.js`. Answers `POST api/` with `backend.js`, and `GET stream/<uuid>.wav` with a song that it computes while it is played. The song that is heard goes before the next one, or a slow phone has two to compute at once (`mayRun()`) |
 | `backend.js` | the API in JavaScript, for one visitor called `guest`. What the visitor changes is kept in their browser (IndexedDB) |
 | `note.html` | the note a first visitor sees |
 | `../tools/build-demo.mjs` | builds the site. The app's own files are not changed; four are adapted on the way |

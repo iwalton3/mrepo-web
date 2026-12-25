@@ -62,7 +62,14 @@ adapt('index.html', "import './music-app.js';", `
         }
         await sw.ready;
         if (!sw.controller) await new Promise((go) => sw.addEventListener('controllerchange', go, { once: true }));
-        await import('./music-app.js');`);
+        await import('./music-app.js');
+        // The worker computes the song that plays before any other, see mayRun() in demo/worker.js
+        const { playerStore } = await import('./stores/player-store.js');
+        let shown = null;
+        playerStore.subscribe((s) => {
+            const uuid = s.currentSong?.uuid ?? null;
+            if (uuid !== shown) sw.controller?.postMessage({ type: 'DEMO_PLAYING', uuid: shown = uuid });
+        });`);
 adapt('index.html', '</body>', fs.readFileSync(path.join(ROOT, 'demo/note.html'), 'utf8') + '</body>');
 
 // Who made the music. The licences of the borrowed pieces ask for this page
