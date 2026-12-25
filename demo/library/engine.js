@@ -1,7 +1,34 @@
 self.GM = (() => {
+// ---- kernels.js
+const { KERNELS } = (() => {
+// Made by tools/kernels.sh from kernels.c, do not edit.
+const KERNELS = 'AGFzbQEAAAABhAELYAx/f39/f398fH19fX0AYA1/f39/f39/f398fH19AGAJf39/fHx8fHx8AGAGf39/fH9/AGAKf39/f39/f39/fwBgDH9/f39/f39/f39/fwBgBX9/f3x8AGAHf39/f39/fwBgCH9/f3x8fHx8AGAEf39/fwF8YAt/f39/f39/f3x8fAACDwEDZW52Bm1lbW9yeQIAAgMNDAABAgMEBQYDBwgJCgQFAXABAQEGDwJ/AUGAiAQLfwBBgIgECwdwDQdwYXJ0aWFsAAADcGFkAAEEcmluZwACA2ZmdAADB3Rocm91Z2gABARyb29tAAUFc3BlYWsABgRzdGlyAAcFY2xvdWQACAZmaWx0ZXIACQdsb3VkZXN0AAoGYnJlYXRoAAsLX19oZWFwX2Jhc2UDAQrnZAzADAkDewJ/BnwBfwJ8AX8CewF/BXsCQCAEQQFIDQAgCyAJlP0TIQwgCiAJlP0TIQ0gCP0TIQ5BACEPA0AgAyAPIhBBAWoiD0ECdGoqAgAgAyAQQQJ0aioCACIJkyIKQwAAgDyUIQsCQAJAIAlDlb/WM2ANACALQwAAAABfDQELIAIgEEEDdGorAwAiESAGoiAHoCISIBJEAAAAAAAA4D+gnKEiEiASRAAAAAAAABBAokQAAAAAAADgP6CcIhNEAAAAAAAA0L+ioEQYLURU+yEZQKIiFCAUoiISRORE9WdF5lq+okQ0x1al4x3HPqAgEqJEGqABGqABKr+gIBKiRBEREREREYE/oCASokRVVVVVVVXFv6AgEqJEAAAAAAAA8D+gIRUgEkSY2Pjv2O4hPqJEXJ94t09+kr6gIBKiRBqgARqgAfo+oCASokQXbMEWbMFWv6AgEqJEVVVVVVVVpT+gIBKiRAAAAAAAAOC/oCASoiESIAIgD0EDdGorAwAgEaEgBqIhFgJAAkAgE5lEAAAAAAAA4EFjRQ0AIBOqIRcMAQtBgICAgHghFwsgEkQAAAAAAADwP6AhESAWRAAAAAAAAJA/oiESIBUgFKIiFCEVAkACQAJAAkAgF0EDcQ4EAwABAgMLIBEhFSAUmiERDAILIBGaIREgFJohFQwBCyARmiEVIBQhEQsgEiASRAAAAAAAAOA/oJyhIhIgEkQAAAAAAAAQQKJEAAAAAAAA4D+gnCIURAAAAAAAANC/oqBEGC1EVPshGUCiIhMgE6IiEkTkRPVnReZavqJENMdWpeMdxz6gIBKiRBqgARqgASq/oCASokQRERERERGBP6AgEqJEVVVVVVVVxb+gIBKiRAAAAAAAAPA/oCEYIBJEmNj479juIT6iRFyfeLdPfpK+oCASokQaoAEaoAH6PqAgEqJEF2zBFmzBVr+gIBKiRFVVVVVVVaU/oCASokQAAAAAAADgv6AgEqIhEgJAAkAgFJlEAAAAAAAA4EFjRQ0AIBSqIRcMAQtBgICAgHghFwsgEkQAAAAAAADwP6AhFCAYIBOiIhIhEwJAAkACQAJAIBdBA3EOBAMAAQIDCyAUIRMgEpohFAwCCyAUmiEUIBKaIRMMAQsgFJohEyASIRQLIBZEAAAAAAAAsD+iIhIgEkQAAAAAAADgP6CcoSISIBJEAAAAAAAAEECiRAAAAAAAAOA/oJwiGEQAAAAAAADQv6KgRBgtRFT7IRlAoiIWIBaiIhJE5ET1Z0XmWr6iRDTHVqXjHcc+oCASokQaoAEaoAEqv6AgEqJEERERERERgT+gIBKiRFVVVVVVVcW/oCASokQAAAAAAADwP6AhGSASRJjY+O/Y7iE+okRcn3i3T36SvqAgEqJEGqABGqAB+j6gIBKiRBdswRZswVa/oCASokRVVVVVVVWlP6AgEqJEAAAAAAAA4L+gIBKiIRICQAJAIBiZRAAAAAAAAOBBY0UNACAYqiEXDAELQYCAgIB4IRcLIBJEAAAAAAAA8D+gIRIgGSAWoiIYIRYCQAJAAkACQCAXQQNxDgQDAAECAwsgEiEWIBiaIRIMAgsgEpohEiAYmiEWDAELIBKaIRYgGCESCyAQQQZ0IhogBU4NACARtv0TIBEgFKIgFSAToqEiGLb9IAEgGCAUoiAVIBSiIBEgE6KgIhEgE6KhIhm2/SACIBkgFKIgESAUoiAYIBOioCIYIBOiobb9IAMhGyAVtv0TIBG2/SABIBi2/SACIBggFKIgGSAToqC2/SADIRwgGkHAAGoiECAFIBAgBUgbIR0gCf0TIAsgCZL9IAEgCkMAAAA9lCAJkv0gAiAKQwAAQD2UIAmS/SADIR4gCkMAAIA9lP0TIR8gFrb9EyEgIBK2/RMhISAAIRAgASEXA0AgECAQ/QAAACAcIB795gEiIiAO/eYB/eQB/QsAACAXICIgDf3mASAeIAz95gEgG/3mAf3kASAX/QAAAP3kAf0LAAAgGyAg/eYBISIgGyAh/eYBIBwgIP3mAf3lASEbIBBBEGohECAXQRBqIRcgHiAf/eQBIR4gIiAcICH95gH95AEhHCAaQQRqIhogHUgNAAsLIABBgAJqIQAgAUGAAmohASAPIARHDQALCwu9BQYMewJ/CXsBfAV9A3sCQCAGIAhODQAgBP0AALACIQ0gBP0AAKACIQ4gBP0AAJACIQ8gBP0AAIACIRAgBP0AAPABIREgBP0AAOABIRIgBP0AANABIRMgBP0AAMABIRQgBP0AALABIRUgBP0AAKABIRYgBP0AAJABIRcgBP0AAIABIRggBSAGQQJ0IhlqIRogACAZaiEFIAEgGWohASAE/QAAACEbIAT9AAAQIRwgBP0AACAhHSAE/QAAMCEeIAT9AABAIR8gBP0AAFAhICAE/QAAYCEhIAT9AABwISIDQAJAAkAgBrcgCqIgCaAgDyAc/fIBIBAgG/3yAf3wASAOIB398gH98AEiI/0hAKAgI/0hAaAiJCAknKFEAAAAAAAAoECiIiSZRAAAAAAAAOBBY0UNACAkqiEEDAELQYCAgIB4IQQLIAIgBEEBakECdCIAaioCACACIARBAnQiBGoqAgAiJZMgJCAknaG2IiaUICWSISUgDSAe/fIBIiP9IQBEAAAAAAAA8D+gICP9IQGgtiEnAkAgBiAHTg0AIBoqAgAiKCAolCAlIAMgAGoqAgAgAyAEaioCACIpkyAmlCApkiImk5QgJpIgKJQhJQsgFSAe/fIBISMgFSAi/fIBIBEgHv3yAf3wASEeIBYgHf3yASEqIBYgIf3yASASIB398gH98AEhHSAXIBz98gEhKyAXICD98gEgEyAc/fIB/fABIRwgGCAb/fIBISwgGCAf/fIBIBQgG/3yAf3wASEbIAUgJSAnlCIlIAuUIAUqAgCSOAIAIAEgASoCACAlIAyUkjgCACAaQQRqIRogBUEEaiEFIAFBBGohASAfIBT98gEgLP3xASEfICAgE/3yASAr/fEBISAgISAS/fIBICr98QEhISAiIBH98gEgI/3xASEiIAggBkEBaiIGRw0ACwsL/wUIAX8BfAF/AXwEewF/BXsEfyOAgICAAEEgayEJAkACQCAHROkLIef9/+8/ZkUNACAEIQoMAQsCQCABIAJIDQAgBCEKDAELIAAgAUECdGohCwNAIAsgBCAHoiALKgIAu6C2OAIAIAMgBqIgBCAFoqAhCiADIAWiIAQgBqKhIQMgAUEBaiEBRAAAAAAAAPA/IAehIAiiIAegIgdE6Qsh5/3/7z9mDQEgC0EEaiELIAohBCABIAJIDQALCyADIAWiIAogBqKhIgQgBqIgAyAGoiAKIAWioCIHIAWioCII/RQgBCAFoiAHIAaioSIMIAaiIAggBaKg/SIBIQ0gCv0UIAf9IgEhDgJAAkAgAUEEaiACTA0AIA4hDyANIRAgASERDAELIAUgBiAGoKIiCiAFIAWiIAYgBqKhIgcgB6Ci/RQhEiAHIAeiIAogCqKh/RQhEyAM/RQgDCAFoiAIIAaiof0iASEUIAAgAUECdGohCyAD/RQgBP0iASEVA0AgCyAL/QAAACAO/V4gDf1e/Q0AAQIDBAUGBxAREhMUFRYX/eQB/QsAACAUIBL98gEhDyAVIBL98gEhFiAUIBP98gEgDSAS/fIB/fEBIRQgFSAT/fIBIA4gEv3yAf3xASEVIAtBEGohCyABQQhqIRcgAUEEaiIRIQEgDyANIBP98gH98AEiECENIBYgDiAT/fIB/fABIg8hDiAXIAJMDQALCyAJIBD9CwQQIAkgD/0LBAACQCACIBFMDQBBACEYIBEhGQJAIAIgEWsiGkEBTQ0AIAAgEUECdGohASARIBpBfnEiGGohGSAJIQsgGCEXA0AgASAL/QAEACAB/V0CAP1f/fABIg39IQC2/RMgDf0hAbb9IAH9WwIAACALQRBqIQsgAUEIaiEBIBdBfmoiFw0ACyAaIBhGDQELIAAgGUECdGohASACIBhrIBFrIQIgCSAYQQN0aiELA0AgASALKwMAIAEqAgC7oLY4AgAgAUEEaiEBIAtBCGohCyACQX9qIgINAAsLC+4FDQV/AXwBfwJ8AX8BfAJ/A3wBfwN8AXsDfwd7AkAgAkECSA0AQQAhBkEBIQcDQCACIQggBiEJA0AgCSAIQQF2IghxIQogCSAIcyIGIQkgCg0ACwJAIAcgBk4NACAAIAdBA3QiCGoiCSsDACELIAkgACAGQQN0IgpqIgwrAwA5AwAgDCALOQMAIAEgCGoiCCsDACELIAggASAKaiIJKwMAOQMAIAkgCzkDAAsgB0EBaiIHIAJHDQALCwJAIAJBAUgNAEEAIQpBACEGA0AgASAKaiIIKwMAIQsgCEEIaiIHKwMAIQ0gCEEYaiIMKwMAIQ4gCEEQaiIPKwMAIRAgACAKaiIJQRBqIhEgCUEIaiISKwMAIhMgCSsDACIUoCIVIAlBGGoiFisDACIXIBErAwAiGKAiGaE5AwAgCSAZIBWgOQMAIA8gDSALoCIVIA4gEKAiGaE5AwAgCCAZIBWgOQMAIBYgECAOoSADoiIOIBQgE6EiEKA5AwAgEiAQIA6hOQMAIAwgCyANoSILIBggF6EgA6IiDaE5AwAgByALIA2gOQMAIApBIGohCiAGQQRqIgYgAkgNAAsgAkEFSA0AIAP9FCEaQQQhEQNAIBFBAXQhGwJAIBFBAUgNACARQQN0IQogEUEEdCEcQQAhHSAAIRIgASEWA0AgBCEGIAUhByASIQggFiEJQQAhDANAIAn9AAAAIR4gCCAKaiIPIAj9AAAAIh8gD/0AAAAiICAGIApq/QAAACIh/fIBIAkgCmoiD/0AAAAiIiAHIApq/QAAACAa/fIBIiP98gH98QEiJP3xAf0LAAAgDyAeICIgIf3yASAgICP98gH98AEiIP3xAf0LAAAgCCAkIB/98AH9CwAAIAkgHiAg/fAB/QsAACAGQRBqIQYgB0EQaiEHIAhBEGohCCAJQRBqIQkgDEECaiIMIBFIDQALIBIgHGohEiAWIBxqIRYgHSAbaiIdIAJIDQALCyAbIREgGyACSA0ACwsLrgcGAX8Bewx/AXsBfwN7AkAgAkEBSA0ARAAAAAAAAPA/IANBAXQiCrej/RQhCyAKQQJIIAYgB2tBEElyIQwgA0EDdCENIANBAnQhDiAKQQEgCkEBShsiD0H+////B3EhEEEAIREgAyESA0ACQAJAAkAgA0EBSCITDQBBACEUIBAhFSAGIRYgByEXAkACQCAMDQADQCAX/QwAAAAAAAAAAAAAAAAAAAAAIhj9CwMAIBYgGP0LAwAgFkEQaiEWIBdBEGohFyAVQX5qIhUNAAsgECEUIA8gEEYNAQsgFCEZAkAgDyAUa0EDcSIVRQ0AIBQgFWohGSAHIBRBA3QiF2ohFiAGIBdqIRcDQCAWQgA3AwAgF0IANwMAIBZBCGohFiAXQQhqIRcgFUF/aiIVDQALCyAUIA9rQXxLDQAgDyAZayEVIAYgGUEDdCIXaiEWIAcgF2ohFwNAIBdCADcDACAWQgA3AwAgF0EIakIANwMAIBZBCGpCADcDACAXQRBqQgA3AwAgFkEQakIANwMAIBdBGGpCADcDACAWQRhqQgA3AwAgFkEgaiEWIBdBIGohFyAVQXxqIhUNAAsLIBMNACADIBFqIRRBACEXIAAhFUEAIRYDQAJAIBEgFmogAk4NACAGIBdqIBUqAgC7OQMACwJAIBQgFmogAk4NACAHIBdqIBUgDmoqAgC7OQMACyAVQQRqIRUgF0EIaiEXIAMgFkEBaiIWRw0ACyAGIAcgCkQAAAAAAADwvyAIIAkQg4CAgAAgEw0BQQAhFkEAIRcDQCAGIBZqIhUgBCAWav0AAAAiGCAV/QAAACIa/fIBIAUgFmr9AAAAIhsgByAWaiIV/QAAACIc/fIB/fEBIAv98gH9CwAAIBUgGyAa/fIBIBggHP3yAf3wASAL/fIB/QsAACAWQRBqIRYgF0ECaiIXIApIDQALIAYgByAKRAAAAAAAAPA/IAggCRCDgICAACATDQJBACEWIAYhFSABIRcgByEUA0ACQCARIBZqIAJODQAgFyAVKwMAIBcqAgC7oLY4AgALAkAgEiAWaiACTg0AIBcgDmoiEyAUKwMAIBMqAgC7oLY4AgALIBVBCGohFSAXQQRqIRcgFEEIaiEUIA8gFkEBaiIWRw0ADAMLCyAGIAcgCkQAAAAAAADwvyAIIAkQg4CAgAALIAYgByAKRAAAAAAAAPA/IAggCRCDgICAAAsgEiAKaiESIAEgDWohASAAIA1qIQAgESAKaiIRIAJIDQALCwu+DgQEfwJ9DH8IeyAAIAEgAkQAAAAAAADwvyAKIAsQg4CAgAAgAkECdCEMAkACQAJAAkACQAJAAkAgAkEASg0AIAJBAXQhDSAHIAxqIQ4MAQsgAyAMIAZsQQJ0aiIPIAArAwC2IhA4AgAgDyAMaiABKwMAtiIROAIAIA8gAkEDdCISaiITIBA4AgAgDyACQQxsIg1qIhQgEYw4AgBBASEVAkACQAJAIAJBAUYNACACQX9qIhZBA00NASAMQQhJDQEgEkUNASANQQhJDQEgEkFwaiEXIBZBAXIhFSAGIAJsQQR0QQRyIRggAiAGQQR0Ig1BDHJsQQRqIRkgAiANQQhybEEEciEaIAIgDUEEcmxBBGohDiAWQX5xIhshHCADIQ1BCCEdA0AgDSAYaiAAIB1q/QADACIe/SEAtv0TIB79IQG2/SAB/VsCAAAgDSAOaiABIB1q/QADACIe/SEAtv0TIB79IQG2/SAB/VsCAAAgDSAaaiAAIBdq/QADACIe/SEBtv0TIB79IQC2/SAB/VsCAAAgDSAZaiABIBdq/QADACIe/SEBtv0TIB79IQC2/SAB/eEB/VsCAAAgDUEIaiENIB1BEGohHSAXQXBqIRcgHEF+aiIcDQALIBYgG0cNAQwCC0ECIQ0gByACQQJ0aiEODAMLIBVBAnQhDSACIBVrIRggEiAVQQN0IhdrIR0gAyACIAZBBHRBBHJsaiEcA0AgDyANaiAAIBdqKwMAtjgCACAcIA1qIAEgF2orAwC2OAIAIBMgDWogACAdaisDALY4AgAgFCANaiABIB1qKwMAtow4AgAgFEEEaiEUIBNBBGohEyAdQXhqIR0gD0EEaiEPIBxBBGohHCAXQQhqIRcgGEF/aiIYDQALCyACQQF0IQ0gByACQQJ0aiEOIAJBAEoNAQsgBUEATA0CIAJBAU4NAQwECyAHQQAgDUEBIA1BAUobQQJ0/AsAIAVBAEwNAgsgBCAMaiETIAJBBHQhFSAGIAVqIRIgBCANQQJ0IhZqIRQgBCACQQxsaiEcQQAhBiACQQNsQQJ0IRsDQCADIAwgEiAGayAFb2xBAnRqIg8gG2ohGCAPIBZqIRkgDyACQQJ0aiEaQQAhDUEAIRcDQCAHIA1qIh0gFCANav0AAAAiHiAZIA1q/QAAACIf/eYBIAQgDWr9AAAAIiAgDyANav0AAAAiIf3mAf3kASAd/QAAAP3kASAcIA1q/QAAACIiIBggDWr9AAAAIiP95gEgEyANav0AAAAiJCAaIA1q/QAAACIl/eYB/eQB/eUB/QsAACAOIA1qIh0gJCAh/eYBICAgJf3mAf3kASAeICP95gH95AEgIiAf/eYB/eQBIB39AAAA/eQB/QsAACANQRBqIQ0gF0EEaiIXIAJIDQALIAQgFWohBCATIBVqIRMgFCAVaiEUIBwgFWohHCAGQQFqIgYgBUcNAAsLIAJBAUgNAQtBACETAkACQCACQQJJDQAgASAAa0EPTQ0AIAJBfnEiEyEEIAEhDSAOIRcgACEdIAchDwNAIB0gD/1dAgD9X/0LAwAgDSAX/V0CAP1f/QsDACANQRBqIQ0gF0EIaiEXIB1BEGohHSAPQQhqIQ8gBEF+aiIEDQALIBMgAkYNAQsgEyENAkAgAkEBcUUNACAAIBNBA3QiDWogByATQQJ0IhdqKgIAuzkDACABIA1qIA4gF2oqAgC7OQMAIBNBAXIhDQsgEyACQX9qRg0AIA1BA3QhBCACIA1rIRMgByANQQJ0IhdqIQ0gDiAXaiEXIAAhHSABIQ8DQCAdIARqIhQgDSoCALs5AwAgDyAEaiIcIBcqAgC7OQMAIBRBCGogDUEEaioCALs5AwAgHEEIaiAXQQRqKgIAuzkDACANQQhqIQ0gHUEQaiEdIBdBCGohFyAPQRBqIQ8gE0F+aiITDQALCyAAIAEgAkQAAAAAAADwPyAKIAsQg4CAgAAgAkECbSETAkAgAkECSA0AQQAhFAJAIBNBA00NAAJAIAkgE0ECdCINaiAITQ0AIAggDWogCUsNAQsgACATQQN0Ig1qIR0gASANaiEPIBNB/v///wNxIhQhBCAJIQ0gCCEXA0AgFyAd/QADACAX/V0CAP1f/fABIh79IQC2/RMgHv0hAbb9IAH9WwIAACANIA/9AAMAIA39XQIA/V/98AEiHv0hALb9EyAe/SEBtv0gAf1bAgAAIA1BCGohDSAXQQhqIRcgHUEQaiEdIA9BEGohDyAEQX5qIgQNAAsgEyAURg0BCyATIBRrIQQgCCAUQQJ0IhdqIQ0gCSAXaiEXIAAgFCATakEDdCIPaiEdIAEgD2ohDwNAIA0gHSsDACANKgIAu6C2OAIAIBcgDysDACAXKgIAu6C2OAIAIB1BCGohHSAPQQhqIQ8gDUEEaiENIBdBBGohFyAEQX9qIgQNAAsLDwsgACABIAJEAAAAAAAA8D8gCiALEIOAgIAAC+sFBAF/BHsCfwF7AkAgAUF+cSIFIAJODQAgACABQQJ0QXhxaiEBIAT9FCEGIAP9FCEHA0AgBbf9FCAFQQFqt/0iASAH/fIBIAb98AH9DAAAAAAAAAAAAAAAAAAAAAD99wEiCP0MAAAAAAAAEMAAAAAAAAAQwP3yASAI/e8B/fIB/QwAAAAAAOCFwAAAAAAA4IXA/fcBIgn9DP6CK2VHFfc//oIrZUcV9z/98gH9lAEiCP0hASIERAAAAAAAAODBZiEAAkACQCAEmUQAAAAAAADgQWNFDQAgBKohCgwBC0GAgICAeCEKC0EAQf////8HIApBgICAgHggABsgBEQAAMD////fQWQbIAQgBGIbIQAgCP0hACIERAAAAAAAAODBZiEKAkACQCAEmUQAAAAAAADgQWNFDQAgBKohCwwBC0GAgICAeCELCyAB/QwAAAAAAADwPwAAAAAAAPA/IgxBAEH/////ByALQYCAgIB4IAobIAREAADA////30FkGyAEIARiG/0RIAD9HAJBNP3LASAMIAwgCSAI/QzvOfr+Qi7mv+85+v5CLua//fIB/fABIgj9DORE9WdF5lo+5ET1Z0XmWj798gH9DFyfeLdPfpI+XJ94t09+kj798AEgCP3yAf0MNMdWpeMdxz40x1al4x3HPv3wASAI/fIB/QwaoAEaoAH6PhqgARqgAfo+/fABIAj98gH9DBqgARqgASo/GqABGqABKj/98AEgCP3yAf0MF2zBFmzBVj8XbMEWbMFWP/3wASAI/fIB/QwRERERERGBPxEREREREYE//fABIAj98gH9DFVVVVVVVaU/VVVVVVVVpT/98AEgCP3yAf0MVVVVVVVVxT9VVVVVVVXFP/3wASAI/fIB/QwAAAAAAADgPwAAAAAAAOA//fABIAj98gH98AEgCP3yAf3wAf3OAf3xASII/SEAtv0TIAj9IQG2/SAB/VsAAAAgAUEIaiEBIAVBAmoiBSACSA0ACwsLsgwJAXwBfwJ8An8CfAJ/AnsDfw17AkAgAkEBSA0ARAAAAAAAAAAAIQZBASEHA0AgB7ggA6IiCCAInaEhCQJAAkAgCJlEAAAAAAAA4EFjRQ0AIAiqIQoMAQtBgICAgHghCgsgBSAKQQR0IgpBCHIiC2orAwAgCaIgBSAKaisDAKBEg8jJbTBfxD+iIQwgBiADoiIIIAidoSENAkACQCAImUQAAAAAAADgQWNFDQAgCKohDgwBC0GAgICAeCEOCyAFIA5BBHQiDkEIciIPaisDACANoiAFIA5qKwMAoESDyMltMF/EP6L9FCAM/SIBIhD9DAAAAAAAABBAAAAAAAAAEED98gH9lAEiEf0hASIIRAAAAAAAAODBZiESAkACQCAImUQAAAAAAADgQWNFDQAgCKohEwwBC0GAgICAeCETC0EAQf////8HIBNBgICAgHggEhsgCEQAAMD////fQWQbIAggCGIbIRIgEf0hACIIRAAAAAAAAODBZiETAkACQCAImUQAAAAAAADgQWNFDQAgCKohFAwBC0GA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';
+
+return { KERNELS };
+})();
+// ---- fast.js
+const { fast } = (() => {
+// The innermost loops as WebAssembly (kernels.c), 2 to 5 times faster than in JavaScript. Where it is missing `fast.on` stays false and the callers run their own loops, which sound the same.
+// Its memory never grows, because growing it would cut off every array that looks into it. Working space is a stack: const at = fast.enter(); ... fast.leave(at).
+
+const SIZE = 64 << 20, BIG = 1 << 16;
+const fast = (() => {
+  const off = { on: false, enter: () => 0, leave() {}, fits: () => false }; try {
+    const bytes = Uint8Array.from(atob(KERNELS), c => c.charCodeAt(0)), memory = new WebAssembly.Memory({ initial: SIZE >> 16, maximum: SIZE >> 16 }), run = new WebAssembly.Instance(new WebAssembly.Module(bytes), { env: { memory } }).exports, M = memory.buffer; let top = run.__heap_base.value + 15 & ~15, end = SIZE;
+    const f32 = n => { const a = new Float32Array(M, top, n); top += n * 4 + 31 & ~15; return a; }, f64 = n => { const a = new Float64Array(M, top, n); top += n * 8 + 31 & ~15; return a; };
+    // turns for the Fourier transform, the same for every size
+    const cs = f64(BIG), sn = f64(BIG); for (let h = 1; h < BIG; h <<= 1) for (let k = 0; k < h; k++) { cs[h + k] = Math.cos(Math.PI * k / h); sn[h + k] = Math.sin(Math.PI * k / h); }
+    return { on: true, sizes: BIG, memory: M, run, f32, f64, cs, sn, enter: () => top, leave: at => { top = at; }, /** Whether so many bytes are left. */ fits: bytes => fast.on && top + bytes + 4096 < end,
+      /** Space that is never given back, from the far end. */ keep32: n => { end = end - n * 4 & ~15; return new Float32Array(M, end, n); } };
+  } catch { return off; }
+})();
+
+return { fast };
+})();
 // ---- dsp.js
-const { SR, TAU, hz, clamp, lerp, dB, buf, rng, gauss, ring, biquad, noise, mix, wavetable, FFT, body, resound, loudness } = (() => {
+const { SR, TAU, hz, clamp, lerp, dB, buf, rng, gauss, ring, together, biquad, noise, mix, wavetable, FFT, filterPair, body, resound, loudness } = (() => {
 // Shared building blocks. Everything works on plain Float32Arrays, so it runs in a browser, a worker or Node.
+
 const SR = 44100, TAU = Math.PI * 2;
 const hz = key => 440 * 2 ** ((key - 69) / 12);
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
@@ -16,28 +43,41 @@ function rng(seed) {
 }
 const gauss = r => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(TAU * r());
 
+/** Sounds that are being put together in fast memory: out -> its place there. */
+const held = new Map();
+/** Runs fn, in which ring() may add to these buffers and nothing else may touch them. Going to and fro for every partial would cost more than the partial. */
+function together(outs, fn) {
+  if (!fast.fits(outs.length * (outs[0].length * 4 + 32))) return fn(); const at = fast.enter(); for (const o of outs) held.set(o, fast.f32(o.length).fill(0));
+  try { fn(); } finally { for (const o of outs) { const x = held.get(o); held.delete(o); for (let i = 0; i < o.length; i++) o[i] += x[i]; } fast.leave(at); }
+}
 /** Add one decaying sine. t60 = seconds to fall 60 dB; rise = seconds of soft start. Stops once inaudible. */
 function ring(out, f, amp, t60, { phase = 0, at = 0, rise = 0 } = {}) {
   if (f <= 0 || f > SR * .45 || Math.abs(amp) < 1e-6) return;
   const w = TAU * f / SR, g = 10 ** (-3 / (t60 * SR)), c = Math.cos(w) * g, s = Math.sin(w) * g, i0 = Math.round(at * SR);
   const n = Math.min(out.length, i0 + Math.ceil(t60 * SR * Math.max(.05, Math.log10(Math.abs(amp) / 3e-6) / 3)));
-  let x = Math.cos(phase) * amp, y = Math.sin(phase) * amp, k = rise ? 0 : 1; const dk = rise ? 1 - Math.exp(-1 / (rise * SR)) : 0;
+  let x = Math.cos(phase) * amp, y = Math.sin(phase) * amp, k = rise ? 0 : 1; const dk = rise ? 1 - Math.exp(-1 / (rise * SR)) : 0, there = held.size && held.get(out);
+  if (there) { fast.run.ring(there.byteOffset, i0, n, x, y, c, s, k, dk); return; }
   for (let i = i0; i < n; i++) { out[i] += y * k; const nx = x * c - y * s; y = x * s + y * c; x = nx; k += (1 - k) * dk; }
 }
 
-/** RBJ biquad, in place. type: lp hp bp peak */
-function biquad(x, type, f, q = .707, gain = 0) {
+function filterOf(type, f, q = .707, gain = 0) {
   const w = TAU * Math.min(f, SR * .48) / SR, cs = Math.cos(w), al = Math.sin(w) / (2 * q), A = 10 ** (gain / 40);
   let b0, b1, b2, a0 = 1 + al, a1 = -2 * cs, a2 = 1 - al;
   if (type === 'lp') { b1 = 1 - cs; b0 = b2 = b1 / 2; }
   else if (type === 'hp') { b1 = -1 - cs; b0 = b2 = -b1 / 2; }
   else if (type === 'bp') { b0 = al; b1 = 0; b2 = -al; }
   else { b0 = 1 + al * A; b1 = a1; b2 = 1 - al * A; a0 = 1 + al / A; a2 = 1 - al / A; }
-  b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0;
-  let p = 0, r = 0;
+  return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
+}
+/** RBJ biquad, in place. type: lp hp bp peak */
+function biquad(x, type, f, q, gain) {
+  const [b0, b1, b2, a1, a2] = filterOf(type, f, q, gain); let p = 0, r = 0;
   for (let i = 0; i < x.length; i++) { const v = x[i], y = b0 * v + p; p = b1 * v - a1 * y + r; r = b2 * v - a2 * y; x[i] = y; }
   return x;
 }
+
+/** The same filter over two arrays in fast memory. */
+const filterPair = (a, b, ...how) => fast.run.filter(a.byteOffset, b.byteOffset, a.length, ...filterOf(...how));
 
 /** White noise burst with an exponential decay. */
 function noise(r, secs, t60, { at = 0, rise = 0 } = {}) {
@@ -60,7 +100,8 @@ function wavetable(amps, r, size = 2048) {
 
 /** Peak of a rough loudness curve: RMS of the loudest quarter second after a gentle bass cut. */
 function loudness(l, r) {
-  let best = 0; const n = Math.round(.25 * SR), a = biquad(biquad(l.slice(), 'hp', 150, .6), 'peak', 3000, .7, 4), b = biquad(biquad(r.slice(), 'hp', 150, .6), 'peak', 3000, .7, 4);
+  const n = Math.round(.25 * SR), N = l.length; if (fast.fits(N * 8 + 64)) { const at = fast.enter(), a = fast.f32(N), b = fast.f32(N); a.set(l); b.set(r); filterPair(a, b, 'hp', 150, .6); filterPair(a, b, 'peak', 3000, .7, 4); const e = fast.run.loudest(a.byteOffset, b.byteOffset, N, n); fast.leave(at); return Math.sqrt(e / n / 2); }
+  let best = 0; const a = biquad(biquad(l.slice(), 'hp', 150, .6), 'peak', 3000, .7, 4), b = biquad(biquad(r.slice(), 'hp', 150, .6), 'peak', 3000, .7, 4);
   for (let s = 0; s === 0 || s + n <= l.length; s += n >> 1) { let e = 0; for (let i = s; i < Math.min(s + n, l.length); i++) e += a[i] * a[i] + b[i] * b[i]; best = Math.max(best, e / n / 2); }
   return Math.sqrt(best);
 }
@@ -69,6 +110,7 @@ function loudness(l, r) {
 class FFT {
   constructor(n) { this.n = n; this.c = new Float64Array(n / 2); this.s = new Float64Array(n / 2); for (let i = 0; i < n / 2; i++) { this.c[i] = Math.cos(TAU * i / n); this.s[i] = Math.sin(TAU * i / n); } this.rev = new Uint16Array(n); for (let i = 1; i < n; i++) this.rev[i] = this.rev[i >> 1] >> 1 | (i & 1 ? n >> 1 : 0); }
   forward(re, im, sign = -1) {
+    if (this.n > 4 && this.n <= fast.sizes && fast.fits(this.n * 16)) { const { n } = this; if (re.buffer === fast.memory) { fast.run.fft(re.byteOffset, im.byteOffset, n, sign, fast.cs.byteOffset, fast.sn.byteOffset); return; } const at = fast.enter(), a = fast.f64(n), b = fast.f64(n); a.set(re); b.set(im); fast.run.fft(a.byteOffset, b.byteOffset, n, sign, fast.cs.byteOffset, fast.sn.byteOffset); re.set(a); im.set(b); fast.leave(at); return; }
     const { n, c, s, rev } = this; for (let i = 0; i < n; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
     for (let h = 1, st = n >> 1; h < n; h <<= 1, st >>= 1) for (let k = 0; k < h; k++) { const wr = c[k * st], wi = sign * s[k * st]; for (let i = k; i < n; i += h << 1) { const j = i + h, a = re[j] * wr - im[j] * wi, b = re[j] * wi + im[j] * wr; re[j] = re[i] - a; im[j] = im[i] - b; re[i] += a; im[i] += b; } }
   }
@@ -88,17 +130,19 @@ function body(seed, bands, lo = 150, ears = 2) {
 }
 /** Play sounds through a body, in place: one channel per ear. Two blocks at a time, one in the real part and one in the imaginary part. */
 function resound(o, chans) {
+  if (fast.fits(chans[0].length * 8 + M * 64)) { const at = fast.enter(), n = chans[0].length, x = fast.f32(n), y = fast.f32(n), [hr, hi, re, im] = [0, 1, 2, 3].map(() => fast.f64(2 * M)); chans.forEach((c, e) => { x.set(c); y.fill(0); hr.set(o.ears[e][0]); hi.set(o.ears[e][1]); fast.run.through(x.byteOffset, y.byteOffset, n, M, hr.byteOffset, hi.byteOffset, re.byteOffset, im.byteOffset, fast.cs.byteOffset, fast.sn.byteOffset); c.set(y); }); fast.leave(at); return; }
   chans.forEach((x, c) => { const [hr, hi] = o.ears[c], out = new Float32Array(x.length), re = new Float64Array(2 * M), im = new Float64Array(2 * M);
     for (let a = 0; a < x.length; a += 2 * M) { re.fill(0); im.fill(0); for (let i = 0; i < M; i++) { re[i] = x[a + i] || 0; im[i] = x[a + M + i] || 0; } o.fft.forward(re, im); for (let k = 0; k < 2 * M; k++) { const u = re[k], v = im[k]; re[k] = (u * hr[k] - v * hi[k]) / 2 / M; im[k] = (u * hi[k] + v * hr[k]) / 2 / M; } o.fft.inverse(re, im); for (let i = 0; i < 2 * M; i++) { if (a + i < x.length) out[a + i] += re[i]; if (a + M + i < x.length) out[a + M + i] += im[i]; } }
     x.set(out); });
 }
 
-return { SR, TAU, hz, clamp, lerp, dB, buf, rng, gauss, ring, biquad, noise, mix, wavetable, FFT, body, resound, loudness };
+return { SR, TAU, hz, clamp, lerp, dB, buf, rng, gauss, ring, together, biquad, noise, mix, wavetable, FFT, filterPair, body, resound, loudness };
 })();
 // ---- instruments.js
 const { ensemble, harmonics, bump, piano, epiano, marimba, organ, guitar, strings, choir, synbass, square, supersaw } = (() => {
 // Each instrument: (key, vel) -> { l, r, loop?: [start, end], release }.
 // `vel` changes the TIMBRE only. The caller applies loudness, as a SoundFont player does.
+
 
 
 const seedOf = (id, key) => id * 1000 + key;
@@ -112,7 +156,7 @@ function piano(key, vel) {
   const secs = clamp(T2 * .7, 1.2, 9), l = buf(secs), R = buf(secs);
   const slope = lerp(21, 6.2, v ** .8), strings = key < 32 ? 1 : key < 44 ? 2 : 3, tail = dB(-13 - clamp((60 - key) * .1, -4, 4));
   const rise = clamp(.0035 * 2 ** (-(key - 48) / 24), .0008, .006);
-  for (let n = 1; n < 90; n++) {
+  together([l, R], () => { for (let n = 1; n < 90; n++) {
     const f = f0 * n * Math.sqrt((1 + B * n * n) / (1 + B)); if (f > 14000) break;
     const comb = .13 + .87 * Math.abs(Math.sin(Math.PI * n / 8.3));                  // hammer strikes ~1/8 along the string
     const board = 1 / Math.sqrt(1 + (120 / f) ** 4);                                // the soundboard barely moves at very low f
@@ -124,7 +168,7 @@ function piano(key, vel) {
       const g = a * (main ? 1 : tail * (.7 + .6 * r())), d = main ? t : t * T2 / T1, p = ph + (main ? 0 : (r() - .5) * 1.2);
       ring(l, f * det, g * Math.sqrt(1 - pan), d, { phase: p, rise }); ring(R, f * det, g * Math.sqrt(pan), d, { phase: p + (r() - .5) * .7, rise });
     }
-  }
+  } });
   // the knock: hammer, key bed and soundboard, much more obvious in the treble
   const k = noise(r, .25, .11, { rise: .001 }); biquad(k, 'lp', 700 + 1500 * v, .6); biquad(k, 'hp', 90, .7); biquad(k, 'peak', 135, 1.4, 9);
   const kg = .13 * (.5 + v) * clamp(2 ** ((key - 60) / 18), .5, 3); mix(l, k, kg); mix(R, k, kg * .92);
@@ -209,6 +253,7 @@ function organ(key, vel) {
 /** A section of players or singers. Every wobble completes whole cycles in L samples, which is what makes the loop seamless. */
 function ensemble(key, { seed, voices, spread, vibHz, vib, drift, amps, soft, attack, width, secs = 4, breath }) {
   const r = rng(seed), f = hz(key), L = Math.round(secs * SR), A = Math.round(Math.max(.9, attack * 3.2) * SR), n = A + L, l = new Float32Array(n), R = new Float32Array(n);
+  const room = fast.fits(n * 8 + A * 4 + 20000) && fast.enter(), F = room && { l: fast.f32(n).fill(0), r: fast.f32(n).fill(0), full: fast.f32(2049), dull: fast.f32(2049), rot: fast.f64(40), env: fast.f32(A + 2) };
   for (let k = 0; k < voices; k++) {
     const cyc = Math.round(f * 2 ** (gauss(r) * spread / 1200) * secs), full = wavetable(amps(r, k), r), dull = wavetable(soft(r, k), r), M = 2048;
     const wob = []; const add = (rate, cents) => { const m = Math.max(1, Math.round(rate * secs)); wob.push([TAU * m / L, f * secs * (2 ** (cents / 1200) - 1) / (TAU * m), r() * TAU]); };
@@ -217,6 +262,8 @@ function ensemble(key, { seed, voices, spread, vibHz, vib, drift, amps, soft, at
     const pan = clamp(.5 + ((k + .5) / voices - .5) * width, .04, .96), gl = Math.sqrt(1 - pan), gr = Math.sqrt(pan), t0 = r() * .05, at = attack * (.7 + .6 * r()), p0 = r();
     // eight slow sines, as pointers that turn a little with every sample: computing the sines themselves took most of the time of a whole song
     const N = 8, all = [...wob, [am[0], .13, am[2]], [am[1], .09, am[3]]], first = Math.floor(t0 * SR) + 1, si = new Float64Array(N), co = new Float64Array(N), sw = new Float64Array(N), cw = new Float64Array(N), deep = new Float64Array(N); all.forEach(([w, a, q], j) => { si[j] = Math.sin(w * first + q); co[j] = Math.cos(w * first + q); sw[j] = Math.sin(w); cw[j] = Math.cos(w); deep[j] = a; });
+    if (F) { F.full.set(full); F.dull.set(dull); for (let j = 0; j < 8; j++) { F.rot[j] = si[j]; F.rot[8 + j] = co[j]; F.rot[16 + j] = sw[j]; F.rot[24 + j] = cw[j]; F.rot[32 + j] = deep[j]; } fast.run.speak(F.env.byteOffset, first, A, 1 / SR / at, -t0 / at);
+      fast.run.pad(F.l.byteOffset, F.r.byteOffset, F.full.byteOffset, F.dull.byteOffset, F.rot.byteOffset, F.env.byteOffset, first, A, n, p0, cyc / L, gl, gr); continue; }
     for (let i = first; i < n; i++) {
       let e = 1; if (i < A) { const t = (i / SR - t0) / at; e = 1 - Math.exp(-4 * t * Math.sqrt(t)); } const b = e * e;
       let p = p0 + cyc * i / L; for (let j = 0; j < 6; j++) { const x = si[j], y = co[j]; p += deep[j] * x; si[j] = x * cw[j] + y * sw[j]; co[j] = y * cw[j] - x * sw[j]; } const x6 = si[6], x7 = si[7], m = 1 + deep[6] * x6 + deep[7] * x7; si[6] = x6 * cw[6] + co[6] * sw[6]; co[6] = co[6] * cw[6] - x6 * sw[6]; si[7] = x7 * cw[7] + co[7] * sw[7]; co[7] = co[7] * cw[7] - x7 * sw[7];
@@ -224,6 +271,7 @@ function ensemble(key, { seed, voices, spread, vibHz, vib, drift, amps, soft, at
       const y = s * e * m; l[i] += y * gl; R[i] += y * gr;
     }
   }
+  if (F) { l.set(F.l); R.set(F.r); fast.leave(room); }
   if (breath) for (const o of [l, R]) {                                                // looped noise: filter two copies and keep the second, so its ends meet
     const z = new Float32Array(2 * L); for (let i = 0; i < L; i++) z[i] = z[i + L] = r() * 2 - 1;
     for (const [t, fr, q] of breath.filters) biquad(z, t, fr, q);
@@ -265,12 +313,12 @@ function choir(key, vel) {
 function synbass(key, vel) {
   // A filter closing after each note, done by letting every harmonic fade at its own speed.
   const r = rng(seedOf(8, key)), f = hz(key), v = vel / 127, l = buf(2.4);
-  for (let h = 1; h * f < 9000 && h < 90; h++) { const fr = h * f, a = (h === 1 ? 1.25 : 1) / h ** .95 / (1 + (fr / lerp(1800, 4200, v)) ** 2) ** .5, t = clamp(3.2 / (1 + (fr / 420) ** 1.1), .09, 3); for (const d of [-3, 3]) ring(l, fr * 2 ** (d / 1200), a * .5, t, { phase: h % 2 ? 0 : Math.PI, rise: .0015 }); }
+  together([l], () => { for (let h = 1; h * f < 9000 && h < 90; h++) { const fr = h * f, a = (h === 1 ? 1.25 : 1) / h ** .95 / (1 + (fr / lerp(1800, 4200, v)) ** 2) ** .5, t = clamp(3.2 / (1 + (fr / 420) ** 1.1), .09, 3); for (const d of [-3, 3]) ring(l, fr * 2 ** (d / 1200), a * .5, t, { phase: h % 2 ? 0 : Math.PI, rise: .0015 }); } });
   const c = noise(r, .012, .005); biquad(c, 'bp', 2400, .7); mix(l, c, .15 * v); return { l, r: l.slice(), release: .07 };
 }
 function square(key, vel) {
   const r = rng(seedOf(9, key)), f = hz(key), v = vel / 127, l = buf(1.8), R = buf(1.8);
-  for (let h = 1; h * f < 12000 && h < 80; h++) { const w = Math.abs(Math.sin(Math.PI * h * .42)) / h; if (w < .004) continue; const fr = h * f, t = clamp(2.2 / (1 + fr / 2600), .16, 1.6), a = w / (1 + (fr / lerp(3500, 8000, v)) ** 2); ring(l, fr * 1.0012, a, t, { rise: .001 }); ring(R, fr * .9988, a, t, { rise: .001, phase: r() * .3 }); }
+  together([l, R], () => { for (let h = 1; h * f < 12000 && h < 80; h++) { const w = Math.abs(Math.sin(Math.PI * h * .42)) / h; if (w < .004) continue; const fr = h * f, t = clamp(2.2 / (1 + fr / 2600), .16, 1.6), a = w / (1 + (fr / lerp(3500, 8000, v)) ** 2); ring(l, fr * 1.0012, a, t, { rise: .001 }); ring(R, fr * .9988, a, t, { rise: .001, phase: r() * .3 }); } });
   return { l, r: R, release: .09 };
 }
 function supersaw(key, vel) {
@@ -361,10 +409,10 @@ function finish(x, key, v, len, r) {
   for (let i = 0; i < 9 * T; i++) x[i] += .09 * clamp(2 ** ((key - 60) / 18), .4, 2.4) * (.35 + .65 * v) * Math.sin(Math.PI * i / 9 / T) ** 2;
   const o = through(x);
   // other strings that share a partial with this note start to ring along: slowly, slightly out of tune, and from all over the instrument
-  for (const [up, h] of [[-12, 2], [0, 1], [7, 2], [12, 1], [12, 2], [19, 1], [24, 1], [28, 1], [31, 1], [36, 1]]) for (const b of [o.l, o.r]) {
+  together([o.l, o.r], () => { for (const [up, h] of [[-12, 2], [0, 1], [7, 2], [12, 1], [12, 2], [19, 1], [24, 1], [28, 1], [31, 1], [36, 1]]) for (const b of [o.l, o.r]) {
     const f = hz(key + up) * h; if (f > 6000 || key + up < 24) continue; const g = dB(-33 - 5 * Math.log2(Math.max(1, f / hz(key))) + gauss(r) * 2.5) * halo;
     for (const c of [-.9, 1.1]) ring(b, f * 2 ** ((c + gauss(r) * .5) / 1200), g, clamp(9 * 2 ** (-(key + up - 60) / 20), 1, 14), { rise: .12 + .25 * r(), phase: r() * TAU });
-  }
+  } });
   return { ...o, release: key > 88 ? 1.2 : lerp(.4, .2, clamp((key - 28) / 40, 0, 1)) };
 }
 
@@ -375,6 +423,7 @@ const { VIOLIN, CELLO, BASS, through, violin, cello, flute, oboe, clarinet, trum
 // Solo instruments of the orchestra. Every harmonic is drawn separately, so each can waver by itself and pass through the body's resonances
 // as the vibrato moves it. note() makes one looped note for a keyboard; line() plays a whole phrase in one breath or bow, sliding between notes.
 // The tone formulas are fitted by eye to tools/realsolo.py. d = how hard it is played: 0 very soft, 1 very loud.
+
 
 
 const oct = Math.log2, above = (f, at) => Math.max(0, (f - at) / 1000), hill = (f, c, w) => Math.exp(-(((f - c) / w) ** 2)), pow = x => 10 ** (x / 10), ease = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
@@ -420,18 +469,23 @@ function sound(P, key, n, at, r, period, maker = 0) {
   const K = Math.ceil(n / STEP), f = new Float64Array(K + 1), loud = new Float32Array(K + 1), d = new Float32Array(K + 1), ph = new Float64Array(K + 1), o = {}, l = new Float32Array(n), R = new Float32Array(n); let low = 1e9, top = 0;
   for (let k = 0; k <= K; k++) { at(k * STEP, o); f[k] = o.f; loud[k] = o.loud; d[k] = clamp(o.d, 0, 1); if (k) ph[k] = ph[k - 1] + (f[k - 1] + f[k]) / 2 * STEP / SR; low = Math.min(low, o.f); }
   const cyc = o.cycles; if (cyc) { const s = cyc / (ph[K] - ph[K - period / STEP]); for (let k = 0; k <= K; k++) ph[k] *= s; }   // land on a whole number of cycles, so the loop closes
-  const amp = new Float32Array(K + 1), slow = (lo, hi) => TAU * Math.max(1, Math.round(lerp(lo, hi, r()) * period / SR)) * STEP / period;
+  const room = fast.fits((n + 64) * 8 + K * 12 + 256) && fast.enter(), F = room && { l: fast.f32(n + 64).fill(0), r: fast.f32(n + 64).fill(0), ph: fast.f64(K + 1), amp: fast.f32(K + 1) }; if (F) F.ph.set(ph);
+  const amp = F ? F.amp : new Float32Array(K + 1), slow = (lo, hi) => TAU * Math.max(1, Math.round(lerp(lo, hi, r()) * period / SR)) * STEP / period;
   for (let h = 1; h * low < 14500 && h < 150; h++) {
     const w = lerp(P.waver[0], P.waver[1], Math.min(1, (h - 1) / 9)) * 1.41, m = [[slow(.5, 1.4), r() * TAU, w * .5], [slow(1.6, 3.6), r() * TAU, w * .62], [slow(4, 9), r() * TAU, w * .6]], start = r(), pan = (r() - .5) * .5 * Math.min(1, h / 5), turn = (r() - .5) * 1.7 * Math.min(1, h * low / 900), gl = 1 - pan, gr = 1 + pan, ct = Math.cos(turn), st = Math.sin(turn); let best = 0;
     for (let k = 0; k <= K; k++) { let q = 0; if (loud[k] > 1e-5 && h * f[k] < 15000) { q = P.tone(h, h * f[k], d[k], key); for (const [a, b, c] of m) q += c * Math.sin(a * k + b); q = dB(q) * loud[k]; } amp[k] = q; if (q > best) best = q; }
     top = Math.max(top, best); if (best < top * 3e-5) continue;
+    if (F) { fast.run.partial(F.l.byteOffset, F.r.byteOffset, F.ph.byteOffset, amp.byteOffset, K, n, h, start, gl, gr, ct, st); continue; }
     for (let k = 0; k < K; k++) {
       let a = amp[k]; const da = (amp[k + 1] - a) / STEP; if (a < 1e-7 && da <= 0) continue; const p = (ph[k] * h + start) % 1 * TAU, w = (ph[k + 1] - ph[k]) * h * TAU / STEP, cw = Math.cos(w), sw = Math.sin(w), end = Math.min(n, (k + 1) * STEP); let c = Math.cos(p), s = Math.sin(p);
       for (let i = k * STEP; i < end; i++) { l[i] += s * a * gl; R[i] += (s * ct + c * st) * a * gr; const t = c * cw - s * sw; s = s * cw + c * sw; c = t; a += da; }
     }
   }
+  if (F) { l.set(F.l.subarray(0, n)); R.set(F.r.subarray(0, n)); fast.leave(room); }
   // breath or bow: noise that repeats with the same period, shaped once and then following the loudness
   const [level, filters] = P.noise, N = Math.min(period, n), g = dB(level) * top * 3;
+  if (fast.fits(N * 16 + n * 8 + K * 4 + 512)) { const at = fast.enter(), Z = [0, 1].map(() => fast.f32(2 * N)), O = [l, R].map(o => { const x = fast.f32(n + 2); x.set(o); return x; }), E = fast.f32(K + 1); E.set(loud); for (const z of Z) for (let i = 0; i < N; i++) z[i] = z[i + N] = r() * 2 - 1;
+    for (const [t, fr, q, gain] of filters) filterPair(...Z, t, fr * clamp(2 ** ((key - 66) / 40), .7, 1.5), q, gain); fast.run.breath(O[0].byteOffset, O[1].byteOffset, Z[0].byteOffset + N * 4, Z[1].byteOffset + N * 4, N, n + 1 & ~1, E.byteOffset, K, g, P.chiff, Math.exp(-1 / SR / .035)); l.set(O[0].subarray(0, n)); R.set(O[1].subarray(0, n)); fast.leave(at); } else
   for (const out of [l, R]) { const z = new Float32Array(2 * N); for (let i = 0; i < N; i++) z[i] = z[i + N] = r() * 2 - 1; for (const [t, fr, q, gain] of filters) biquad(z, t, fr * clamp(2 ** ((key - 66) / 40), .7, 1.5), q, gain); for (let i = 0; i < n; i++) { const k = i / STEP, j = k | 0, u = k - j, e = loud[j] + (loud[Math.min(K, j + 1)] - loud[j]) * u; out[i] += z[N + i % N] * g * e ** .7 * (1 + P.chiff * Math.exp(-i / SR / .035)); } }
   if (P.box) { const id = P.id * 10 + maker; if (!bodies.has(id)) bodies.set(id, body(P.id * 77 + 5 + maker * 1009, P.box)); resound(bodies.get(id), [l, R]); }
   return { l, r: R };
@@ -483,8 +537,8 @@ function harp(key, vel, take = 0) {
   const h_ = hand(20000, key, take), place = .455 + h_(.012), flesh = 1 + h_(.09);
   // Plucked near the middle, so even harmonics are weak. No dampers: every other string is free to join in.
   const r = rng(20000 + key), f0 = hz(key), v = vel / 127, T = clamp(5.6 * 2 ** (-(key - 60) / 40), 2.4, 8.5), secs = clamp(T * .95, 2.4, 7), l = buf(secs), R = buf(secs), soft = flesh * lerp(300, 950, v ** 1.3) * clamp(2 ** ((key - 60) / 13), .75, 4), B = 5e-5 * 2 ** ((key - 60) / 12);
-  for (let h = 1; h < 60; h++) { const f = f0 * h * Math.sqrt(1 + B * h * h); if (f > 13000) break; const a = Math.max(.05, Math.abs(Math.sin(Math.PI * h * place))) / h / (1 + (f / soft) ** 2) * dB(HARP(f) + gauss(r) * 2 + h_(1)), t = 1 / (1 / T + 1.2 * (f / 2600) ** 2); pair(l, R, f, a, t, r, { split: f * .0003 * (1 + r()), pan: (r() - .5) * .3, phase: .2, rise: .0006 }); }
-  for (const [up, h] of [[12, 1], [19, 1], [24, 1], [28, 1], [-12, 2], [7, 2], [36, 1]]) { const f = hz(key + up) * h; if (f > 5000 || key + up < 24) continue; for (const b of [l, R]) ring(b, f * 2 ** (gauss(r) * 1.4 / 1200), dB(-30 - up * .12 + gauss(r) * 2) * (1 + .5 * v), 5, { rise: .1 + .2 * r(), phase: r() * 6.3 }); }
+  together([l, R], () => { for (let h = 1; h < 60; h++) { const f = f0 * h * Math.sqrt(1 + B * h * h); if (f > 13000) break; const a = Math.max(.05, Math.abs(Math.sin(Math.PI * h * place))) / h / (1 + (f / soft) ** 2) * dB(HARP(f) + gauss(r) * 2 + h_(1)), t = 1 / (1 / T + 1.2 * (f / 2600) ** 2); pair(l, R, f, a, t, r, { split: f * .0003 * (1 + r()), pan: (r() - .5) * .3, phase: .2, rise: .0006 }); } });
+  together([l, R], () => { for (const [up, h] of [[12, 1], [19, 1], [24, 1], [28, 1], [-12, 2], [7, 2], [36, 1]]) { const f = hz(key + up) * h; if (f > 5000 || key + up < 24) continue; for (const b of [l, R]) ring(b, f * 2 ** (gauss(r) * 1.4 / 1200), dB(-30 - up * .12 + gauss(r) * 2) * (1 + .5 * v), 5, { rise: .1 + .2 * r(), phase: r() * 6.3 }); } });
   const k = noise(r, .2, .07, { rise: .001 }); biquad(k, 'bp', 240, .8); const nail = noise(r, .03, .012); biquad(nail, 'bp', 2600, .6); mix(k, nail, .5 * v); const nk = .2 * (.4 + v) * clamp(2 ** ((key - 60) / 7), .6, 12); mix(l, k, nk); mix(R, k, nk * .9);
   return { l, r: R, release: 2.2 };
 }
@@ -492,20 +546,20 @@ function harp(key, vel, take = 0) {
 function pizz(key, vel, take = 0) {
   // Five players who almost pluck together, and never twice alike. The body swallows the string's energy within a tenth of a second.
   const r = rng(21000 + key + take * 131), v = vel / 127, T = clamp(1.6 * 2 ** (-(key - 60) / 14), .45, 4.5), secs = clamp(T * .9, .7, 3), l = buf(secs), R = buf(secs), low = clamp((60 - key) / 8, 0, 1), soft = lerp(700, 2600, v ** 1.2) * clamp(2 ** ((key - 60) / 13), .22, 2);
-  for (let p = 0; p < 5; p++) {
+  together([l, R], () => { for (let p = 0; p < 5; p++) {
     const f0 = hz(key) * 2 ** (gauss(r) * 3 / 1200), at = p ? r() * .016 : 0, pan = clamp((p - 2) * .3 + (r() - .5) * .2, -.8, .8), spot = .24 + .1 * r(), g = p ? .8 : 1;
     for (let h = 1; h < 45; h++) { const f = f0 * h; if (f > 11000) break; const body = lerp(VIOLIN(f), CELLO(f), low), a = g * Math.max(.06, Math.abs(Math.sin(Math.PI * h * spot))) / h / (1 + (f / soft) ** 1.6) * dB(body * .6 + gauss(r) * 2), t = 1 / (1 / T + (f / 1450) ** 1.9) * (.8 + .4 * r()); ring(l, f, a * (1 - pan * .7), t, { at, phase: .3 + r() * .3, rise: .0007 }); ring(R, f, a * (1 + pan * .7), t, { at, phase: .3 + r() * .6, rise: .0007 }); }
-  }
+  } });
   const k = noise(r, .2, .06, { rise: .001 }); biquad(k, 'bp', lerp(330, 170, low), .9); const nail = noise(r, .03, .01); biquad(nail, 'bp', 2800, .5); mix(k, nail, .35 * v); const nk = .7 * (.4 + v) * clamp(2 ** ((key - 66) / 14), .6, 2); mix(l, k, nk); mix(R, k, nk * .94); return { l, r: R, release: .25 };
 }
 
 function upright(key, vel, take = 0, held = Infinity) {
   // One bass player, two fingers. A string swings two ways: across the top, which hands its energy to the body at once, and along it, which rings on. So a note thumps, then sings.
   const r = rng(24000 + key), h_ = hand(24000, key, take), f0 = hz(key), v = vel / 127, long = clamp(6.4 * 2 ** (-(key - 36) / 48), 4, 8), secs = Math.min(clamp(long * .7, 2.5, 5), held + .5), l = buf(secs), soft = lerp(170, 860, v ** 1.2) * (1 + h_(.1)), spot = .27 + h_(.015);
-  for (let h = 1; h < 48; h++) {
+  together([l], () => { for (let h = 1; h < 48; h++) {
     const f = f0 * h * Math.sqrt(1 + 2.4e-4 * h * h); if (f > 7000) break; const a = Math.sqrt(Math.sin(Math.PI * h * spot) ** 2 + .1) / h / (1 + (f / soft) ** 1.4) * dB(BASS(f) + gauss(r) * 1.5 + h_(1)), p = .3 + r() * .5;
     ring(l, f, a, 1 / (1 / 1.2 + (f / 800) ** 1.5), { phase: p, rise: .004 + (h < 3 ? .012 : 0) }); ring(l, f * (1 + .0006 * r()), a * .27 * (1 + h_(.2)) / (1 + (f / 800) ** 1.5), 1 / (1 / long + .5 * (f / 900) ** 1.5), { phase: p + .5 * r(), rise: .04 });
-  }
+  } });
   const body = noise(r, .5, .45, { rise: .002 }); biquad(biquad(biquad(body, 'bp', 90, 1), 'lp', 400, .5), 'hp', 45, .7); mix(l, body, 1.3 * (.4 + v)); const flesh = noise(r, .3, .25, { rise: .002 }); biquad(biquad(flesh, 'bp', 330, .6), 'lp', lerp(500, 1100, v), .5); mix(l, flesh, .3 * (.3 + v)); return { l, r: l.slice(), release: .14 };
 }
 
@@ -556,7 +610,7 @@ function bed(o, r, table, gain = 1, opt = {}) {
 }
 const curve = (table, f, col) => { const T = table.map((t, i) => t && [Math.log(MID[i]), t[col]]).filter(Boolean), x = Math.log(f); if (x <= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (x < T[i][0]) return lerp(T[i - 1][1], T[i][1], (x - T[i - 1][0]) / (T[i][0] - T[i - 1][0])); return T.at(-1)[1]; };
 /** Hundreds of unrelated tones following the same table: the metallic part of a cymbal. */
-function plate(o, r, table, lo, count, amp, bloom) { for (let i = 0; i < count; i++) { const f = lo * (15000 / lo) ** r.fixed(), a = .2 + 1.6 * r.fixed() ** 2, t = .6 + .9 * r.fixed(); ring(o, f, amp * dB(curve(table, f, 0)) * a * dB((r() - .5) * 9 * r.loose) / Math.sqrt(count) * 3, curve(table, f, 1) * 2 * t, { phase: r() * TAU, rise: bloom ? Math.max(.001, curve(bloom.map(b => [b]), f, 0) * .5) : .001 }); } }
+function plate(o, r, table, lo, count, amp, bloom) { together([o], () => { for (let i = 0; i < count; i++) { const f = lo * (15000 / lo) ** r.fixed(), a = .2 + 1.6 * r.fixed() ** 2, t = .6 + .9 * r.fixed(); ring(o, f, amp * dB(curve(table, f, 0)) * a * dB((r() - .5) * 9 * r.loose) / Math.sqrt(count) * 3, curve(table, f, 1) * 2 * t, { phase: r() * TAU, rise: bloom ? Math.max(.001, curve(bloom.map(b => [b]), f, 0) * .5) : .001 }); } }); }
 /** A sine that starts sharp and settles: a drumhead tightening back up. */
 function thump(o, f0, f1, drop, t60, amp) { let p = 0, a = amp; const g = 10 ** (-3 / (t60 * SR)); for (let i = 0; i < o.length; i++) { p += TAU * (f1 + (f0 - f1) * Math.exp(-i / SR / drop)) / SR; o[i] += Math.sin(p) * a * Math.min(1, i / 40); a *= g; } }
 const click = (o, r, v, g, f = 3000) => mix(o, biquad(noise(r, .012, .004), 'hp', f, .7), g * (.3 + v));
@@ -728,7 +782,7 @@ function pluck(key, vel) {
 /** The strings of an electric guitar as its pickup hears them, thin and clean: fx.js makes the noise. Below strength 75 the palm rests on the strings. */
 function crunch(key, vel, take = 0) {
   const f = hz(key), v = vel / 127, r = rng(43000 + key + take * 977), mute = vel < 75, secs = mute ? .7 : clamp(7 * 2 ** (-(key - 40) / 30), 2.5, 7), l = buf(secs), T = mute ? .42 : secs * 1.3, hit = .13 + .035 * (r() - .5), B = 4e-5;
-  for (let h = 1; h * f < 7500; h++) { const fr = f * h * Math.sqrt(1 + B * h * h), a = Math.abs(Math.sin(Math.PI * h * hit)) * Math.abs(Math.sin(Math.PI * h * .19) + .15) / h ** .75 * 10 ** (gauss(r) * 1.6 / 20) / (1 + (fr / lerp(1800, 4200, v)) ** 2); ring(l, fr, a, T / (1 + (fr / (mute ? 420 : 1500)) ** 1.15), { rise: .0006, phase: h % 2 ? 0 : 1 }); ring(l, fr * 1.0006, a * .4, T * .8 / (1 + (fr / (mute ? 420 : 1500)) ** 1.15), { rise: .0006 }); }
+  together([l], () => { for (let h = 1; h * f < 7500; h++) { const fr = f * h * Math.sqrt(1 + B * h * h), a = Math.abs(Math.sin(Math.PI * h * hit)) * Math.abs(Math.sin(Math.PI * h * .19) + .15) / h ** .75 * 10 ** (gauss(r) * 1.6 / 20) / (1 + (fr / lerp(1800, 4200, v)) ** 2); ring(l, fr, a, T / (1 + (fr / (mute ? 420 : 1500)) ** 1.15), { rise: .0006, phase: h % 2 ? 0 : 1 }); ring(l, fr * 1.0006, a * .4, T * .8 / (1 + (fr / (mute ? 420 : 1500)) ** 1.15), { rise: .0006 }); } });
   const pick = noise(r, .03, .012); biquad(pick, 'bp', 2600, .6); mix(l, pick, .5); return { l, r: l.slice(), release: .06 };
 }
 
@@ -817,9 +871,9 @@ const { dulcimer, fantasy, halo, crystal, brass, hands, HAND_KEYS } = (() => {
 /** A hammered dulcimer: two light wooden hammers on courses of steel strings, with nothing to damp them. touch: how long the push on the string lasts, in seconds. A hammer rests there for 2 to 4 ms, most of it hardly pressing. The longer, the rounder the treble. */
 let board; function struck(key, vel, take, { touch, hit, sharp, fade, courses, knock }) {
   const r = rng(58000 + key), q = rng(58500 + key * 8 + take), hand = a => take ? gauss(q) * a : 0, f0 = hz(key), v = vel / 127, T = clamp(4.6 * 2 ** (-(key - 60) / 20), .9, 7.5) * fade, secs = clamp(T, 1.4, 6), l = buf(secs), R = buf(secs), B = 9e-5 * 2 ** ((key - 60) / 14), rest = touch * (1.35 - .6 * v) * 2 ** (-(key - 66) / 30), place = hit + hand(.006);
-  for (let h = 1; h < 50; h++) { const f = f0 * h * Math.sqrt((1 + B * h * h) / (1 + B)); if (f > 13000) break; const x = f * rest, push = (1 + (1.25 * x) ** 2) ** -.55;   // not the textbook half-sine push: its notch near 2 kHz makes every note say "all"
+  together([l, R], () => { for (let h = 1; h < 50; h++) { const f = f0 * h * Math.sqrt((1 + B * h * h) / (1 + B)); if (f > 13000) break; const x = f * rest, push = (1 + (1.25 * x) ** 2) ** -.55;   // not the textbook half-sine push: its notch near 2 kHz makes every note say "all"
     const a = Math.max(.06, Math.abs(Math.sin(Math.PI * h * place))) * push / h ** .35 / Math.sqrt(1 + (170 / f) ** 2) * dB(gauss(r) * 2.6 + hand(1.2)) * sharp ** Math.log2(h); if (a < 1e-4) continue; const t = 1 / (1 / T + 1.1 * (f / 3000) ** 1.4) * (.75 + .5 * r());
-    for (let s = 0; s < courses; s++) { const c = s ? gauss(r) * .55 + (s % 2 ? .5 : -.5) : 0, g = a * (s ? .55 : 1), pan = clamp(.5 + (key - 72) * .006 + (r() - .5) * .35, .12, .88), p = r() * .5; ring(l, f * 2 ** (c / 1200), g * Math.sqrt(1 - pan), s ? t * 1.5 : t, { phase: p, rise: rest * .3 }); ring(R, f * 2 ** (c / 1200), g * Math.sqrt(pan), s ? t * 1.5 : t, { phase: p + (r() - .5) * .8, rise: rest * .3 }); } }
+    for (let s = 0; s < courses; s++) { const c = s ? gauss(r) * .55 + (s % 2 ? .5 : -.5) : 0, g = a * (s ? .55 : 1), pan = clamp(.5 + (key - 72) * .006 + (r() - .5) * .35, .12, .88), p = r() * .5; ring(l, f * 2 ** (c / 1200), g * Math.sqrt(1 - pan), s ? t * 1.5 : t, { phase: p, rise: rest * .3 }); ring(R, f * 2 ** (c / 1200), g * Math.sqrt(pan), s ? t * 1.5 : t, { phase: p + (r() - .5) * .8, rise: rest * .3 }); } } });
   const k = noise(q, .16, .05, { rise: .0008 }); for (const [f, w, g] of [[205, 4, 8], [330, 5, 7], [610, 5, 5], [1080, 4, 4]]) biquad(k, 'peak', f, w, g); biquad(k, 'lp', 1500 + 2600 * v, .7); biquad(k, 'hp', 120, .7); mix(l, k, knock * (.4 + v)); mix(R, k, knock * .9 * (.4 + v));
   resound(board ||= body(233, [[700, .16, .5], [2500, .11, .7], [16000, .06, .6]], 180), [l, R]); return { l, r: R, release: 1.5 };
 }
@@ -828,7 +882,7 @@ function dulcimer(key, vel) { const root = Math.round((key - 2) / 5) * 5 + 2, fa
 
 /** One more turn of the loop in front of it, so that something can ring over the pad for as long as that. */
 function longer({ l, r, loop: [A, n] }) { const add = b => { const o = new Float32Array(2 * n - A); o.set(b); o.set(b.subarray(A), n); return o; }; return { l: add(l), r: add(r), loop: [n, 2 * n - A] }; }
-const glass = (l, R, f, g, t, r) => { for (const [q, a, k] of [[1, 1, 1], [2, .3, .7], [3.53, .55, .5], [5.93, .3, .3], [8.21, .2, .2], [11.4, .1, .12]]) for (const [o, c] of [[l, -2.5], [R, 2.5]]) ring(o, f * q * 2 ** (c / 1200), g * a, t * k, { phase: r() * TAU, rise: .0015 }); };
+const glass = (l, R, f, g, t, r) => together([l, R], () => { for (const [q, a, k] of [[1, 1, 1], [2, .3, .7], [3.53, .55, .5], [5.93, .3, .3], [8.21, .2, .2], [11.4, .1, .12]]) for (const [o, c] of [[l, -2.5], [R, 2.5]]) ring(o, f * q * 2 ** (c / 1200), g * a, t * k, { phase: r() * TAU, rise: .0015 }); });
 /** A bell on top, a warm pad underneath. */
 function fantasy(key, vel) {
   const f = hz(key), v = vel / 127, r = rng(52000 + key), warm = c => harmonics(f, (h, fr) => (h % 2 ? 1 : .6) / h ** 1.05 / (1 + (fr / c) ** 2), 9000);
@@ -838,7 +892,7 @@ function fantasy(key, vel) {
 function halo(key, vel) {
   const f = hz(key), v = vel / 127, open = (c, a) => harmonics(f, (h, fr) => h ** -.75 * (.4 + a * bump(fr, 780, 240) + .7 * a * bump(fr, 1180, 300) + .55 * bump(fr, 2900, 700) + .5 * bump(fr, 6200, 2200)) / (1 + (fr / c) ** 3), 14000);
   const p = ensemble(key, { seed: 53000 + key, voices: 14, spread: 9, vibHz: [.4, 5], vib: 7, drift: 5, attack: .55, width: 1.3, secs: 5, amps: (r, k) => open(lerp(3800, 7500, v), k % 2 ? 1.6 : .3), soft: (r, k) => open(1600, k % 2 ? 1.6 : .3), breath: { level: .035, filters: [['hp', 3500, .7], ['lp', 11000, .7]] } });
-  const L = p.loop[1] - p.loop[0]; for (const [b, z] of [[p.l, 0], [p.r, 1.9]]) for (let i = 0; i < b.length; i++) b[i] *= 1 + .16 * Math.sin(TAU * 2 * i / L + z) + .08 * Math.sin(TAU * 5 * i / L + z * 2); return { ...p, release: .9 };
+  const L = p.loop[1] - p.loop[0]; for (const [b, z] of [[p.l, 0], [p.r, 1.9]]) { const turn = (w, q) => [Math.sin(q), Math.cos(q), Math.sin(w), Math.cos(w)]; let [s, c, sw, cw] = turn(TAU * 2 / L, z), [u, v, uw, vw] = turn(TAU * 5 / L, z * 2); for (let i = 0; i < b.length; i++) { b[i] *= 1 + .16 * s + .08 * u; let t = s * cw + c * sw; c = c * cw - s * sw; s = t; t = u * vw + v * uw; v = v * vw - u * uw; u = t; } } return { ...p, release: .9 };
 }
 function crystal(key, vel) { const r = rng(54000 + key), v = vel / 127, l = buf(3.2), R = buf(3.2), f = hz(key); glass(l, R, f, .6 + .4 * v, clamp(3.4 * 2 ** (-(key - 72) / 20), .7, 4), r); for (const [o, s] of [[l, 1], [R, -1]]) ring(o, f * 4.01 * 2 ** (s * 4 / 1200), .3 * v, .5, { rise: .001 }); const t = noise(r, .02, .006); biquad(t, 'hp', 5000, .7); mix(l, t, .3 * v); mix(R, t, .3 * v); return { l, r: R, release: .8 }; }
 
@@ -977,6 +1031,9 @@ const { paintHiss, consonants, air, inhale } = (() => {
 // Breath and consonant noise, painted as smooth spectra that fade from one shape into the next.
 // Filtering white noise through sharp resonances, the obvious way, whistles and sounds harsh.
 
+
+/** Math.hypot is several times slower than this, and these loops run for every bin of every step. */
+const both = (a, b) => Math.sqrt(a * a + b * b);
 const N = 512, HOP = 128, BINS = N / 2 + 1, freq = Array.from({ length: BINS }, (_, k) => Math.max(20, k * SR / N));
 
 /** Centre in Hz and width in octaves of the six bands that consonants in plan.js are mixed from. */
@@ -987,12 +1044,12 @@ const level = a => { let e = 0; for (const x of a) e += x * x; const g = 1 / Mat
  *  open: 0 to 1, how far the noise spreads beyond its own band. Real hisses reach from 400 Hz to 16 kHz (tools/noise.py), and without that they sound like air from a thin tube. */
 function consonants(size, gain = .072, open = 0) {
   const shapes = BANDS.map(([c, w], b) => level(freq.map(f => { const x = Math.log2(f / (c * Math.sqrt(size))), g = Math.exp(-.5 * (x / (x > 0 && b > 3 ? w * (1 + 1.5 * open) : w * (1 + .35 * open))) ** 2); return open ? Math.hypot(g, open * .11 / (1 + (250 / f) ** 2) / (1 + (f / 15000) ** 6)) : g; })));
-  return (P, i, A) => { let any = false; P.hiss.forEach((tr, b) => { const a = P.at(tr, i) * gain; if (a < 1e-5) return; any = true; const s = shapes[b]; for (let k = 0; k < BINS; k++) A[k] = Math.hypot(A[k], s[k] * a); }); return any; };
+  return (P, i, A) => { let any = false; P.hiss.forEach((tr, b) => { const a = P.at(tr, i) * gain; if (a < 1e-5) return; any = true; const s = shapes[b]; for (let k = 0; k < BINS; k++) A[k] = both(A[k], s[k] * a); }); return any; };
 }
 /** A veil of breath over the vowels. Without it every S stands out against a voice that has no treble of its own. */
 function air(size, gain) {
   const s = level(freq.map(f => 1 / (1 + (3800 * size / f) ** 4) / (1 + (f / 11500) ** 4)));
-  return (P, i, A) => { const a = P.at(P.voiced, i) * gain; if (a < 1e-5) return false; for (let k = 0; k < BINS; k++) A[k] = Math.hypot(A[k], s[k] * a); return true; };
+  return (P, i, A) => { const a = P.at(P.voiced, i) * gain; if (a < 1e-5) return false; for (let k = 0; k < BINS; k++) A[k] = both(A[k], s[k] * a); return true; };
 }
 /** The breath a singer takes before a phrase, wherever there is room for one. Level, length and colour measured on nine singers (tools/phrases.py). */
 function inhale(size, gain, seed, open = 0, lips = 0) {
@@ -1000,16 +1057,17 @@ function inhale(size, gain, seed, open = 0, lips = 0) {
   /** A half-open mouth on its way to the vowel. Air rushing in is loudest low in the throat, and faint above 5 kHz. */
   const shaped = V => { const at = [[480, 620], [1450, V[1]], [2500, V[2]]].map(([a, b], j) => (a + (b - a) * lips * (j ? .6 : .4)) * size), w = [230, 420, 560]; return level(freq.map(f => { const g = [.8, 1, .75].reduce((s, a, j) => s + a * Math.exp(-(((f - at[j]) / w[j] / size) ** 2)), .3); return g / (1 + (260 / f) ** 2) / (1 + (f / (4100 * size)) ** 3); })); };
   return (P, i, A) => { list ||= P.notes.flatMap((n, k) => { if (!n.first) return []; const room = k ? n.on0 - P.notes[k - 1].end : Math.min(n.rest ?? .6, n.on0), a = .8 + .4 * r(), end = Math.min(.07, room * .15), d = Math.min(room - end * 2, .24 + .2 * r()); return room < .15 ? [] : [[n.on0 - end - d, d, a, lips ? shaped(n.vow[0]) : s]]; });   // in a hurry it is a short gasp
-    const t = i / SR; for (const [t0, d, a, c] of list) if (t > t0 && t < t0 + d) { const u = (t - t0) / d, e = gain * a * Math.sin(Math.PI * u ** .8) ** 1.4; for (let k = 0; k < BINS; k++) A[k] = Math.hypot(A[k], c[k] * e); return true; } return false; };
+    const t = i / SR; for (const [t0, d, a, c] of list) if (t > t0 && t < t0 + d) { const u = (t - t0) / d, e = gain * a * Math.sin(Math.PI * u ** .8) ** 1.4; for (let k = 0; k < BINS; k++) A[k] = both(A[k], c[k] * e); return true; } return false; };
 }
 function paintHiss(P, seed, layers) {
-  const r = rng(seed), out = new Float32Array(P.n), fft = new FFT(N), re = new Float64Array(N), im = new Float64Array(N), A = new Float64Array(BINS), win = Array.from({ length: N }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / N)), g = 1 / Math.sqrt(N * 1.5);
+  const at = fast.fits(N * 48) && fast.enter(), F = at && [N, N, BINS + 1, N].map(n => fast.f64(n)), r = rng(seed), out = new Float32Array(P.n), fft = new FFT(N), re = F ? F[0] : new Float64Array(N), im = F ? F[1] : new Float64Array(N), A = F ? F[2] : new Float64Array(BINS), win = Array.from({ length: N }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / N)), g = 1 / Math.sqrt(N * 1.5);
   for (let c = 0; c < P.n; c += HOP) {
-    A.fill(0); let any = false; for (const l of layers) any = l(P, c, A) || any; if (!any) continue; re.fill(0); im.fill(0);
+    A.fill(0); let any = false; for (const l of layers) any = l(P, c, A) || any; if (!any) continue;
+    if (F) { const u = F[3]; for (let k = 2; k < N; k++) u[k] = r(); u[0] = u[1] = .5; fast.run.cloud(re.byteOffset, im.byteOffset, A.byteOffset, u.byteOffset, N, fast.cs.byteOffset, fast.sn.byteOffset); } else { re.fill(0); im.fill(0);
     for (let k = 1; k < N / 2; k++) { const m = A[k] * Math.sqrt(-Math.log(r() + 1e-12)), p = 2 * Math.PI * r(); re[k] = re[N - k] = m * Math.cos(p); im[k] = m * Math.sin(p); im[N - k] = -im[k]; }
-    fft.inverse(re, im); const o = c - N / 2; for (let i = Math.max(0, -o); i < N && o + i < P.n; i++) out[o + i] += re[i] * win[i] * g;
+    fft.inverse(re, im); } const o = c - N / 2; for (let i = Math.max(0, -o); i < N && o + i < P.n; i++) out[o + i] += re[i] * win[i] * g;
   }
-  return out;
+  if (F) fast.leave(at); return out;
 }
 
 return { paintHiss, consonants, air, inhale };
@@ -1022,11 +1080,14 @@ const { pulseVoice, CHEST } = (() => {
 
 
 
+
 const N = 1024, HALF = N / 2, F = Array.from({ length: HALF + 1 }, (_, k) => Math.max(20, k * SR / N));
 // A pulse starts a little before its own zero, so the last PRE samples of the transform belong in front of it. Cutting them off leaves a click on
 // every cycle: hiss all the way up that no filter setting removes.
 const PRE = 64, EDGE = Float32Array.from({ length: N }, (_, j) => Math.min(1, j / (PRE / 2), (N - j) / 128));
 const res = (f, c, b) => { const x = f / c; return 1 / Math.sqrt((1 - x * x) ** 2 + (x * b / c) ** 2); };
+/** A resonance over all bins. The mouth moves in small steps, so the same few hundred come back all the time. */
+const curves = new Map(), curve = (c, b) => { const id = c * 4096 + b; let o = curves.get(id); if (!o) { if (curves.size > 1500) curves.clear(); curves.set(id, o = Float64Array.from(F, f => res(f, c, b))); } return o; };
 
 /** What scatters the treble of a voice, see body() in dsp.js. Without it the voice pulses above 3 kHz twice as deeply as real singers do (tools/buzz.py), which is what
  *  makes a computed voice buzz. Longer than about 60 ms and it starts to sound like a room. */
@@ -1041,7 +1102,9 @@ function stirred(seed, secs, amount) {
     PACE.forEach(([lo, hi], p) => { const g = lerp(a[col + p], b[col + p], u) * amount * Math.SQRT2 / 2; for (let k = 0; k < 4; k++) { const w = TAU * lerp(lo, hi, (k + r()) / 4) / RATE, z = r() * TAU, y = g * (.7 + .6 * r()); for (let j = 0; j < m; j++) o[j] += y * Math.sin(w * j + z); } }); return o; });
   const lev = make(1), pha = make(4), re = new Float32Array(HALF + 1), im = new Float32Array(HALF + 1);
   /** The drift at time t (seconds) as a complex factor for every bin. */
-  return t => { const p = Math.min(m - 2, t * RATE), j = p | 0, u = p - j; for (let q = 0, k = 0; q < nodes - 1 && k <= HALF; q++) { const at = (x, q) => x[q][j] + (x[q][j + 1] - x[q][j]) * u, a = at(lev, q), da = at(lev, q + 1) - a, b = at(pha, q), db = at(pha, q + 1) - b; for (; k <= HALF && k * SR / N < (q + 1) * APART; k++) { const v = k * SR / N / APART - q, g = Math.exp((a + da * v) * .11513), z = b + db * v; re[k] = g * Math.cos(z); im[k] = g * Math.sin(z); } } return [re, im]; };
+  return t => { const p = Math.min(m - 2, t * RATE), j = p | 0, u = p - j;
+    if (fast.fits(HALF * 8 + nodes * 32 + 256)) { const x = fast.enter(), a = fast.f64(2 * nodes), b = fast.f64(2 * nodes), R = fast.f32(HALF + 2), I = fast.f32(HALF + 2); for (const [o, z] of [[lev, a], [pha, b]]) for (let q = 0; q < nodes; q++) { z[2 * q] = o[q][j] + (o[q][j + 1] - o[q][j]) * u; if (q) z[2 * q - 1] = z[2 * q] - z[2 * q - 2]; } fast.run.stir(R.byteOffset, I.byteOffset, HALF + 1, SR / N / APART, a.byteOffset, b.byteOffset); fast.leave(x); return [R, I]; }   // read before the space is used again
+    for (let q = 0, k = 0; q < nodes - 1 && k <= HALF; q++) { const at = (x, q) => x[q][j] + (x[q][j + 1] - x[q][j]) * u, a = at(lev, q), da = at(lev, q + 1) - a, b = at(pha, q), db = at(pha, q + 1) - b; for (; k <= HALF && k * SR / N < (q + 1) * APART; k++) { const v = k * SR / N / APART - q, g = Math.exp((a + da * v) * .11513), z = b + db * v; re[k] = g * Math.cos(z); im[k] = g * Math.sin(z); } } return [re, im]; };
 }
 
 /** size: how small the throat is. light: dB lost per octave above the note, 0 = full voice, 6 = very light. crisp: treble. husky: breath. life: waver.
@@ -1054,7 +1117,7 @@ function stirred(seed, secs, amount) {
  *  swing: 0 to 1, folds that open slowly and snap shut, so the low harmonics swell before each snap. Without it every cycle is one spike, and low notes creak (vocal fry).
  *  spread: the same widening for the hisses alone. By ear the vowels are better without `open`, although it measures closer to a real singer. */
 function pulseVoice(P, { size = 1.2, breath = .4, bright = 1, seed = 3, tune = TUNE_POP, husky = 1, veiled = .006, ring = 0, life = 0, crisp = 0, full = false, light = 0, sheen = 0, push = 0, gasp = 0, stir = 0, hollow = 0, hum = false, open = 0, hush = 1, spread = open, swing = 0, lips = 0, chest = CHEST } = {}) {
-  const { n, at, segs } = P, r = rng(seed), out = new Float32Array(n), phase = new Float32Array(n), fft = new FFT(N), re = new Float64Array(N), im = new Float64Array(N);
+  const { n, at, segs } = P, r = rng(seed), out = new Float32Array(n), phase = new Float32Array(n), fft = new FFT(N), space = fast.fits(N * 16 + 64) && fast.enter(), re = space ? fast.f64(N) : new Float64Array(N), im = space ? fast.f64(N) : new Float64Array(N);
   const upper = [[3300, 190], [3850, 260], [4900, 480], [5900, 640], [7000, 850], [8300, 1050], [9900, 1300]].map(([c, b]) => [c * size, b / tune.upper]); if (full) for (let c = upper.at(-1)[0] + 1150 * size; c < 90000; c += 1150 * size) upper.push([c, c * .13]);
   // How the folds sound before the mouth shapes them, and the part of the mouth that never moves.
   // A throat has endlessly many resonances and each one props up the treble below it. Leave out those above the audible range and
@@ -1072,12 +1135,13 @@ function pulseVoice(P, { size = 1.2, breath = .4, bright = 1, seed = 3, tune = T
   const calm = smooth(P.pitch, 420); let level = 0;
 
   /** The mouth at sample i: magnitude, and the matching phase of a real resonating tube (via the cepstrum). Steady vowels hit the cache. */
-  const cache = new Map(); function shape(i) {
+  const cache = new Map(), lights = new Map(), sung = ring && Float64Array.from(F, f => ring * Math.exp(-(((f - 2800 * size) / (520 * size)) ** 2))); function shape(i) {
     const f0 = 440 * 2 ** ((at(P.pitch, i) - 69) / 12), fn = 440 * 2 ** ((at(calm, i) - 69) / 12), nn = Math.round(at(P.nasal, i) * 16) / 16, q = (x, s) => Math.round(x / s) * s, f1 = q(Math.max(at(P.F[0], i) * size, fn * 1.03), 10), f2 = q(at(P.F[1], i) * size, 15), f3 = q(at(P.F[2], i) * size * .985, 25), zf = q(lerp(270, at(P.zero, i), nn) * size, 20), fl = light ? 2 ** (Math.round(Math.log2(fn) * 24) / 24) : 0, id = f1 + '|' + f2 + '|' + f3 + '|' + nn + '|' + zf + '|' + fl;
     let s = cache.get(id); if (!s) {
-      const mag = new Float64Array(HALF + 1), tube = new Float64Array(HALF + 1), oral = hum && nn ? new Float64Array(HALF + 1) : mag; for (let k = 0; k <= HALF; k++) { const f = F[k]; tube[k] = res(f, f1, lerp(85, 150, nn)) * res(f, f2, lerp(115, 190, nn)) * res(f, f3, lerp(160, 230, nn)) * mouth[k] * res(f, 270 * size, 110) / res(f, zf, lerp(110, 280, nn)); mag[k] = tube[k] * source[k] * lift[k]; if (oral !== mag) oral[k] = res(f, f1, 85) * res(f, f2, 115) * res(f, f3, 160) * mouth[k] * source[k] * lift[k]; }
-      if (light) for (let k = 0; k <= HALF; k++) { const g = 10 ** (-light * clamp(Math.log2(F[k] / fl), 0, 2.3) / 20); mag[k] *= g; if (oral !== mag) oral[k] *= g; }   // light folds: the 2nd, 3rd and 4th harmonics fall away from the fundamental
-      if (ring) { let top = 0; for (const x of mag) top = Math.max(top, x); for (let k = 0; k <= HALF; k++) mag[k] = Math.hypot(mag[k], top * ring * Math.exp(-(((F[k] - 2800 * size) / (520 * size)) ** 2))); }   // the ring near 3 kHz that trained voices keep on every vowel
+      const mag = new Float64Array(HALF + 1), tube = new Float64Array(HALF + 1), oral = hum && nn ? new Float64Array(HALF + 1) : mag; const [r1, r2, r3, rn, rz, o1, o2, o3] = [curve(f1, lerp(85, 150, nn)), curve(f2, lerp(115, 190, nn)), curve(f3, lerp(160, 230, nn)), curve(270 * size, 110), curve(zf, lerp(110, 280, nn)), curve(f1, 85), curve(f2, 115), curve(f3, 160)];
+      for (let k = 0; k <= HALF; k++) { tube[k] = r1[k] * r2[k] * r3[k] * mouth[k] * rn[k] / rz[k]; mag[k] = tube[k] * source[k] * lift[k]; if (oral !== mag) oral[k] = o1[k] * o2[k] * o3[k] * mouth[k] * source[k] * lift[k]; }
+      if (light) { let g = lights.get(fl); if (!g) lights.set(fl, g = Float64Array.from(F, f => 10 ** (-light * clamp(Math.log2(f / fl), 0, 2.3) / 20))); for (let k = 0; k <= HALF; k++) { mag[k] *= g[k]; if (oral !== mag) oral[k] *= g[k]; } }   // light folds: the 2nd, 3rd and 4th harmonics fall away from the fundamental
+      if (ring) { let top = 0; for (const x of mag) top = Math.max(top, x); for (let k = 0; k <= HALF; k++) { const x = top * sung[k]; mag[k] = Math.sqrt(mag[k] * mag[k] + x * x); } }   // the ring near 3 kHz that trained voices keep on every vowel
       re.fill(0); im.fill(0); for (let k = 0; k <= HALF; k++) re[k] = re[(N - k) % N] = Math.log(mag[k] + 1e-9); fft.inverse(re, im); for (let k = 0; k < N; k++) { re[k] *= (k === 0 || k === HALF ? 1 : k < HALF ? 2 : 0) / N; im[k] = 0; } fft.forward(re, im);
       const a = new Float64Array(HALF + 1), b = new Float64Array(HALF + 1); const fg = fn * 1.25, bg = fn * 1.1;   // the opening phase is a resonance that runs backwards in time
       for (let k = 1; k < HALF; k++) { const p = im[k] + smear[k] + (swing ? swing * 2 * Math.atan2(F[k] * bg, fg * fg - F[k] * F[k]) * (F[k] > 0 ? 1 : 0) : 0); a[k] = mag[k] * tidy[k] * thin[k] * Math.cos(p); b[k] = mag[k] * tidy[k] * thin[k] * Math.sin(p); } let e = 0; for (const x of tube) e += x * x;
@@ -1106,10 +1170,11 @@ function pulseVoice(P, { size = 1.2, breath = .4, bright = 1, seed = 3, tune = T
   if (chest) resound(body(217, chest, 1200, 1), [out]);                                  // only the voice goes through it: the consonants stay crisp
   const veil = (_, i, A) => {                                                            // breath inside the vowels, and H and the puff after P, T, K: the same mouth, driven by noise
     const v = at(P.voiced, i), h = at(P.puff, i); if (v < 1e-3 && h < 1e-3) return false; const { s, lev, f0 } = shape(Math.min(n - 1, i)), vg = v * lev * Math.sqrt(SR / (4 * f0)), hg = h * .045 * s.hush;
-    for (let k = 0; k <= N / 4; k++) A[k] = Math.hypot(A[k], s.airy[2 * k] / lift[2 * k] * husk[2 * k] * vg, s.breathy[2 * k] * hg); return true;
+    for (let k = 0; k <= N / 4; k++) { const x = s.airy[2 * k] / lift[2 * k] * husk[2 * k] * vg, y = s.breathy[2 * k] * hg; A[k] = Math.sqrt(A[k] * A[k] + x * x + y * y); }; return true;
   };
   const z = paintHiss(P, seed + 7, [consonants(size, .072 * hush, spread), veil, air(size, veiled)]); for (let i = 0; i < n; i++) out[i] += z[i] * at(P.gain, i) * (1 + (.45 + .2 * open) * at(P.voiced, i) * Math.cos(TAU * phase[i]));   // breath pulses with the folds
   if (gasp) { const g = paintHiss(P, seed + 19, [inhale(size, .03 * gasp, seed + 23, open, lips)]); for (let i = 0; i < n; i++) out[i] += g[i]; }
+  if (space) fast.leave(space);
   let pk = 0; for (const x of out) pk = Math.max(pk, Math.abs(x)); if (pk > .95) for (let i = 0; i < n; i++) out[i] *= .95 / pk;
   return { x: out, segs };
 }
@@ -1321,6 +1386,7 @@ const { Stream } = (() => {
 
 
 
+
 const B = 4096, N = 2 * B, TAIL = 3, REVERB = .28, LOUD = 1.8;
 
 /** The page's reverb, a decaying noise that darkens, cut into blocks and kept as spectra. Left in the real part and right in the imaginary one:
@@ -1332,10 +1398,17 @@ function reverb() {
   for (let at = 0; at < n; at += B) { const [a, b] = ear.map(x => { const re = new Float64Array(N), im = new Float64Array(N); for (let i = 0; i < B && at + i < n; i++) re[i] = x[at + i] * g; fft.forward(re, im); return [re, im]; }), P = [0, 1, 2, 3].map(() => new Float64Array(N)); for (let k = 0; k < N; k++) { P[0][k] = (a[0][k] + b[0][k]) / 2; P[1][k] = (a[1][k] + b[1][k]) / 2; P[2][k] = (a[0][k] - b[0][k]) / 2; P[3][k] = (a[1][k] - b[1][k]) / 2; } parts.push(P); }
   return hall = { fft, parts };
 }
+/** The reverb in fast memory: the hall once, and what the last seconds sounded like for a few songs at a time. A song that comes back after losing its place brings its past along. */
+let quick; const places = []; function placed(room) {
+  const parts = room.h.parts, size = parts.length * 4 * N; if (quick === undefined) { quick = null; if (fast.fits(size * 4 * 5 + (40 << 20))) { quick = fast.keep32(size); parts.forEach((p, i) => p.forEach((x, j) => quick.set(x, (i * 4 + j) * N))); for (let i = 0; i < 4; i++) places.push({ past: fast.keep32(size), room: null }); } } if (!quick) return null;
+  let i = places.findIndex(p => p.room === room); if (i < 0) { i = places.length - 1; const p = places[i]; if (p.room) p.room.left = p.past.slice(); if (room.left) p.past.set(room.left); else p.past.fill(0); room.left = null; p.room = room; } const [p] = places.splice(i, 1); places.unshift(p); return p.past;
+}
 class Room {
   constructor() { this.h = reverb(); this.past = this.h.parts.map(() => [new Float64Array(N), new Float64Array(N)]); this.at = 0; this.pl = new Float32Array(B); this.pr = new Float32Array(B); this.re = new Float64Array(N); this.im = new Float64Array(N); }
   /** Adds the room's answer to the block (sl, sr) onto (l, r). */
   add(sl, sr, l, r) {
+    const past = fast.on && placed(this); if (past) { const at = fast.enter(), re = fast.f64(N), im = fast.f64(N), sum = fast.f32(2 * N), L = fast.f32(B).fill(0), R = fast.f32(B).fill(0), M = this.h.parts.length; re.set(this.pl); im.set(this.pr); re.set(sl, B); im.set(sr, B); this.pl.set(sl); this.pr.set(sr);
+      fast.run.room(re.byteOffset, im.byteOffset, N, past.byteOffset, quick.byteOffset, M, this.at, sum.byteOffset, L.byteOffset, R.byteOffset, fast.cs.byteOffset, fast.sn.byteOffset); for (let i = 0; i < B; i++) { l[i] += L[i]; r[i] += R[i]; } this.at = (this.at + 1) % M; fast.leave(at); return; }
     const { fft, parts } = this.h, M = parts.length, { re, im } = this, X = this.past[this.at]; for (let i = 0; i < B; i++) { X[0][i] = this.pl[i]; X[1][i] = this.pr[i]; X[0][B + i] = this.pl[i] = sl[i]; X[1][B + i] = this.pr[i] = sr[i]; } fft.forward(X[0], X[1]); re.fill(0); im.fill(0);
     for (let p = 0; p < M; p++) { const [xr, xi] = this.past[(this.at - p + M) % M], [ar, ai, br, bi] = parts[p]; for (let k = 0; k < N; k++) { const m = k ? N - k : 0, a = xr[k], b = xi[k], c = xr[m], d = -xi[m]; re[k] += a * ar[k] - b * ai[k] + c * br[k] - d * bi[k]; im[k] += a * ai[k] + b * ar[k] + c * bi[k] + d * br[k]; } }
     fft.inverse(re, im); for (let i = 0; i < B; i++) { l[i] += re[B + i]; r[i] += im[B + i]; } this.at = (this.at + 1) % M;

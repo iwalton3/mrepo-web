@@ -59,6 +59,27 @@ async function answerApi(request) {
     return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 }
 
+// ---- which song goes first
+
+let playing = null;  // the song on show in the page, see build-demo.mjs
+self.addEventListener('message', ({ data }) => { if (data?.type === 'DEMO_PLAYING') playing = data.uuid; });
+
+const streams = new Set();  // { uuid, sent, begun, busy, last }: seconds of music given so far, and when it was asked for the last time
+const CUSHION = 8, OPENING = 6;  // seconds
+
+/**
+ * The player asks for the next song as soon as one is heard. A slow phone can compute one song in time, but not two.
+ * So the song that is heard goes first. The next one gets its opening when there is a cushion, which makes Next quick,
+ * and the rest of it when the browser wants no more of the first.
+ */
+function mayRun(me) {
+    const all = [...streams], first = all.find((s) => s.uuid === playing) ?? all[0];
+    if (!first || first === me || first.uuid === me.uuid) return true;
+    const now = performance.now();
+    if (!first.busy && now - first.last > 400) return true;
+    return me.sent < OPENING && first.sent - (now - first.begun) / 1000 > CUSHION;
+}
+
 // ---- songs
 
 let last = null;  // { path, song }: seeks and range requests ask for the same song again
@@ -97,22 +118,33 @@ async function answerStream(uuid, range) {
     // A sample is 4 bytes: start at the one that holds `from`, and drop the bytes before it
     const first = Math.max(0, from - 44) >> 2;
     let pos = from < 44 ? 0 : 44 + first * 4, stream = null;
+    const me = { uuid, sent: 0, begun: performance.now(), busy: true, last: 0 }, over = () => streams.delete(me);
+    streams.add(me);
     const body = new ReadableStream({
         async pull(ctl) {
+            me.busy = true;
             // One piece per turn. Between pieces the worker gets to answer the API and other requests.
             await new Promise((next) => setTimeout(next));
             let chunk;
             if (pos < 44) chunk = header(size - 44);
             else {
-                stream ??= new GM.Stream(song, { from: first / RATE });
-                const got = stream.read(CHUNK);
+                while (streams.has(me) && !mayRun(me)) await new Promise((next) => setTimeout(next, 60));
+                if (!streams.has(me)) return;  // cancelled meanwhile
+                if (!stream) me.begun = performance.now();
+                try { stream ??= new GM.Stream(song, { from: first / RATE }); } catch (e) { over(); throw e; }
+                let got;
+                try { got = stream.read(CHUNK); } catch (e) { over(); throw e; }  // or it would keep the others waiting
                 chunk = got ? toPcm(got) : new Uint8Array(Math.min(CHUNK * 4, size - pos));
+                me.sent += CHUNK / RATE;
             }
             const a = Math.max(from - pos, 0), b = Math.min(to + 1 - pos, chunk.length);
             pos += chunk.length;
             if (a < b) ctl.enqueue(chunk.subarray(a, b));
-            if (pos > to) ctl.close();
-        }
+            if (pos > to) { over(); ctl.close(); }
+            me.busy = false;
+            me.last = performance.now();
+        },
+        cancel: over
     }, { highWaterMark: 1 });
     return new Response(body, { status: m ? 206 : 200, headers });
 }
