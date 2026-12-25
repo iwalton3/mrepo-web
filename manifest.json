@@ -8,7 +8,7 @@
     "theme_color": "#0e1114",
     "icons": [
         {
-            "src": "https://iwalton.com/theme/audio.svg",
+            "src": "icon.svg",
             "sizes": "any",
             "type": "image/svg+xml",
             "purpose": "any"
