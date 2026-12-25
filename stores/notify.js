@@ -1,0 +1,2 @@
+export function appToast(){const bar=[...document.querySelectorAll('.player-bar')].find((e)=>e.getClientRects().length>0);document.documentElement.style.setProperty('--toast-bottom',bar?`${Math.max(0,Math.round(window.innerHeight-bar.getBoundingClientRect().top))}px`:'var(--dock-h)');return document.querySelector('cl-toast');}
+export function notify(text,severity='info'){appToast()?.show({severity,summary:text});}

@@ -1,0 +1,1 @@
+export function setBiquadQ(filter,q){filter.Q.value=filter.type==='lowpass'||filter.type==='highpass'?20*Math.log10(Math.max(q,1e-4)):q;}

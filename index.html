@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#0e1114">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="manifest.json">
+    <title>mrepo - Music Player</title>
+    <link rel="stylesheet" href="theme.css">
+    <!-- The saved theme, before first paint. Key, attribute and id are theme-store.js's. -->
+    <script>
+        try {
+            var theme = localStorage.getItem('mrepo-theme');
+            if (theme && theme !== 'default' && /^[a-z]+$/.test(theme)) {
+                document.documentElement.dataset.theme = theme;
+                document.write('<link id="theme-link" rel="stylesheet" href="themes/' + theme + '.css">');
+            }
+        } catch (e) { /* no storage: the default */ }
+    </script>
+
+    <!-- Runtime configuration -->
+    <script src="config.js"></script>
+
+    <!-- Preserve persisted localStorage (theme/settings) across the VDX v1 upgrade:
+         the framework's default localStore prefix changed from 'swapi' to 'vdx'.
+         Pin the old prefix BEFORE any module loads (darkTheme's key is fixed at
+         import time) so existing users keep their data. -->
+    <script>window.__VDX_LS_PREFIX = 'swapi';</script>
+
+    <script type="importmap">{"imports": {"vdx/": "./lib/", "vdxui/": "./componentlib/", "#profile": "./profile.js"}}</script>
+
+    <style>
+        /* Reset and base styles */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+            overflow: hidden;
+        }
+
+        /* App-specific loading styles */
+        .app-loading {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            color: var(--text-secondary);
+        }
+
+        .app-loading-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+            color: var(--primary-400);
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.1); opacity: 0.8; }
+        }
+
+        /* Hide loading once app loads */
+        music-app ~ .app-loading {
+            display: none;
+        }
+
+        /* Full height app */
+        music-app {
+            display: block;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+    <!-- Loading state shown before JS loads -->
+    <div class="app-loading">
+        <div class="app-loading-icon"><i class="mi mi-disc"></i></div>
+        <p>Loading Music Player...</p>
+    </div>
+
+    <!-- Main app component -->
+    <music-app></music-app>
+
+    <!-- Service Worker Registration -->
+    <script>
+        // Register service worker for offline support
+        if ('serviceWorker' in navigator) {
+            // Use updateViaCache: 'none' to ensure sw.js is always fetched fresh
+            navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+                .then(reg => {
+                    console.log('[App] Service Worker registered:', reg.scope);
+
+                    // Check for updates when user returns to app
+                    document.addEventListener('visibilitychange', () => {
+                        if (document.visibilityState === 'visible') {
+                            reg.update();
+                        }
+                    });
+
+                    // Listen for updates
+                    reg.addEventListener('updatefound', () => {
+                        console.log('[App] Service Worker update found');
+                    });
+                })
+                .catch(err => {
+                    console.error('[App] Service Worker registration failed:', err);
+                });
+
+            // Listen for cache status messages from service worker
+            navigator.serviceWorker.addEventListener('message', (event) => {
+                const { type, status, progress, version, error, previousVersion, updated } = event.data || {};
+
+                if (type === 'cache-status') {
+                    // Dispatch custom event for offline-store to handle
+                    window.dispatchEvent(new CustomEvent('sw-cache-status', {
+                        detail: { status, progress, version, error, updated, previousVersion }
+                    }));
+
+                    // Show caching progress in console
+                    if (status === 'caching' && progress) {
+                        console.log(`[App] Caching: ${progress.current}/${progress.total}`);
+                    } else if (status === 'ready') {
+                        console.log(`[App] Cache ready (version ${version})`);
+                    } else if (status === 'error') {
+                        console.error('[App] Cache error:', error);
+                    }
+                } else if (type === 'update-available') {
+                    // New version available - dispatch for offline-store to handle
+                    console.log(`[App] Update available: v${previousVersion} → v${version}`);
+                    window.dispatchEvent(new CustomEvent('sw-update-available', {
+                        detail: { version, previousVersion }
+                    }));
+                }
+            });
+        }
+    </script>
+
+    <!-- Load the app -->
+    <script type="module">
+        
+        // The service worker is the server here, so nothing can start without it
+        const sw = navigator.serviceWorker;
+        if (!sw) {
+            document.querySelector('.app-loading p').textContent = 'This demo needs a service worker, which this browser does not offer here. A private window is a common reason.';
+            await new Promise(() => {});
+        }
+        await sw.ready;
+        if (!sw.controller) await new Promise((go) => sw.addEventListener('controllerchange', go, { once: true }));
+        await import('./music-app.js');
+
+        // Remove loading state once component is defined
+        customElements.whenDefined('music-app').then(() => {
+            const loading = document.querySelector('.app-loading');
+            if (loading) loading.remove();
+        });
+
+        // Set initial hash if none
+        if (!window.location.hash) {
+            window.location.hash = '/';
+        }
+    </script>
+<!-- Shown once to a visitor of the demo. Put into index.html by tools/build-demo.mjs -->
+<aside id="demo-note" hidden>
+    <p><strong>This is mrepo running without a server.</strong> Everything happens in your browser, and what you change stays on this device.
+    The music is not recorded: instruments and voices are computed from formulas while they play.</p>
+    <p><a href="credits.html" target="_blank" rel="noopener">About the music</a> <button type="button">Got it</button></p>
+</aside>
+<style>
+    #demo-note { position: fixed; z-index: 900; right: 1rem; bottom: calc(var(--dock-h, 5rem) + 1rem); width: min(24rem, calc(100vw - 2rem)); padding: 1rem 1.1rem; box-sizing: border-box;
+        background: var(--surface-elevated, #1c2126); color: var(--text-primary, #e6e9ec); border: 1px solid var(--input-border, #333b43); border-radius: 10px; box-shadow: 0 8px 30px rgb(0 0 0 / .45); font-size: .92rem; line-height: 1.5; }
+    #demo-note[hidden] { display: none; }
+    #demo-note p + p { margin-top: .7rem; display: flex; align-items: center; justify-content: space-between; }
+    #demo-note a { color: inherit; }
+    #demo-note button { min-height: 2.5rem; padding: 0 1.1rem; border: 0; border-radius: 8px; background: var(--primary-500, #3b82f6); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+</style>
+<script>
+    {
+        const note = document.getElementById('demo-note'), KEY = 'mrepo-demo-note';
+        let seen = false;
+        try { seen = localStorage.getItem(KEY) === '1'; } catch { /* no storage: show it */ }
+        note.hidden = seen;
+        note.querySelector('button').onclick = () => { note.hidden = true; try { localStorage.setItem(KEY, '1'); } catch { /* shown again next time */ } };
+    }
+</script>
+</body>
+</html>

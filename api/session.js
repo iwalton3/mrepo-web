@@ -1,0 +1,3 @@
+let known=null;let endedAt=0;const HAD_USER='music-had-user';export const isSignedIn=()=>known;export const hadUser=()=>known||localStorage.getItem(HAD_USER)==='true';export const justEnded=()=>Date.now()-endedAt<5000;export function heard(signedIn){const ended=known&&!signedIn;known=signedIn;if (known) try{localStorage.setItem(HAD_USER,'true');}catch (e){}
+if (!ended) return;endedAt=Date.now();window.dispatchEvent(new CustomEvent('session-ended'));}
+export function signingOut(){known=false;}

@@ -1,0 +1,17 @@
+{
+    "name": "Music Player",
+    "short_name": "Music",
+    "description": "A web-based music player",
+    "start_url": "./index.html",
+    "display": "standalone",
+    "background_color": "#0e1114",
+    "theme_color": "#0e1114",
+    "icons": [
+        {
+            "src": "https://iwalton.com/theme/audio.svg",
+            "sizes": "any",
+            "type": "image/svg+xml",
+            "purpose": "any"
+        }
+    ]
+}

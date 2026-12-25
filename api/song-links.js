@@ -1,0 +1,4 @@
+const sigs=new Map();const RENEW_AFTER=3600*1000;export function rememberSigs(songs,at=0){for (const{uuid,sig,share}of songs||[]){const old=sigs.get(uuid);if (!sig||(old&&!old.shares)) continue;if (!share) sigs.set(uuid,{sig,shares:null,at});else if (old?.at>at) old.shares=[...new Set([...old.shares,share])];else sigs.set(uuid,{sig,shares:[...new Set([share,...old?.shares||[]])],at});}}
+export function signed(url,uuid){const known=sigs.get(uuid);return known?`${url}?s=${encodeURIComponent(known.sig)}`:url;}
+export const isSignedSong=(uuid)=>sigs.has(uuid);export function lastingSig(uuid){const known=sigs.get(uuid);return known&&!known.shares?known.sig:null;}
+export function sharesToRenew(uuid){const known=sigs.get(uuid);return known?.shares&&Date.now()-known.at>RENEW_AFTER?known.shares:null;}

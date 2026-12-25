@@ -1,0 +1,32 @@
+{
+  "version": "3fd167a9",
+  "timestamp": 1798158760847,
+  "generatedAt": "2026-12-25T00:32:40.847Z",
+  "fileCount": 24,
+  "files": [
+    "/mrepo-web/config.js",
+    "/mrepo-web/fonts/dot.woff",
+    "/mrepo-web/fonts/pixel.woff",
+    "/mrepo-web/index.html",
+    "/mrepo-web/manifest.json",
+    "/mrepo-web/modules/engine.js",
+    "/mrepo-web/modules/modviz.wasm",
+    "/mrepo-web/modules/stamp.js",
+    "/mrepo-web/modules/xmp-stream.js",
+    "/mrepo-web/modules/xmp.js",
+    "/mrepo-web/theme.css",
+    "/mrepo-web/themes/alloy.css",
+    "/mrepo-web/themes/gel.css",
+    "/mrepo-web/themes/hifi.css",
+    "/mrepo-web/themes/llama.css",
+    "/mrepo-web/themes/obsidian.css",
+    "/mrepo-web/themes/pocket.css",
+    "/mrepo-web/vendor/butterchurn/butterchurn.min.js",
+    "/mrepo-web/vendor/butterchurn/butterchurnPresets.min.js",
+    "/mrepo-web/vendor/butterchurn/presetPackMeta.min.js",
+    "/mrepo-web/demo/worker.js",
+    "/mrepo-web/demo/backend.js",
+    "/mrepo-web/demo/library/engine.js",
+    "/mrepo-web/demo/library/songs.json"
+  ]
+}

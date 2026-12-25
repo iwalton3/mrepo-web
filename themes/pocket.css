@@ -1,0 +1,125 @@
+:root[data-theme="pocket"] {
+color-scheme: light;
+--chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2320281f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E");
+--ink: #1b221a;
+--lcd: #c4cdc1;
+--plastic: linear-gradient(#ffffff, #f1f3f1 45%, #dfe3e0);
+--primary-100: #1b221a;
+--primary-200: #1b221a;
+--primary-300: #1b221a;
+--primary-400: #1b221a;
+--primary-500: #2a332a;
+--primary-600: #1b221a;
+--primary-800: #98a595;
+--primary-900: #a6b2a3;
+--shell-bg: var(--lcd);
+--surface-50: #b9c3b6;
+--surface-100: #b2bdaf;
+--surface-200: #a6b2a3;
+--surface-300: #8d9a8a;
+--surface-400: #6b7869;
+--sidebar-bg: #f1f3f1;
+--bar-bg: #f1f3f1;
+--selected-bg: #2a332a;
+--border-color: #98a595;
+--text-primary: #1b221a;
+--text-secondary: #2f3a2e;
+--text-tertiary: #3a4639;
+--text-muted: #3a4639;
+--success-100: #a6b2a3; --success-400: #1b221a; --success-500: #1b221a; --success-900: #a6b2a3;
+--danger-100: #a6b2a3; --danger-300: #1b221a; --danger-400: #1b221a; --danger-500: #2a332a; --danger-600: #1b221a; --danger-900: #a6b2a3;
+--warning-100: #a6b2a3; --warning-400: #1b221a; --warning-500: #1b221a;
+--c-blue: var(--ink); --c-teal: var(--ink); --c-green: var(--ink); --c-amber: var(--ink);
+--c-orange: var(--ink); --c-pink: var(--ink); --c-violet: var(--ink);
+--radius-sm: 2px;
+--radius: 3px;
+--radius-lg: 4px;
+--shadow-pop: 0 0 0 2px var(--ink), 4px 4px 0 rgba(27, 34, 26, 0.35);
+}
+:root[data-theme="pocket"] :is(.queue-title, .song-title, .item-name, .playlist-name, .artist-name, .album-name, .folder-name, .nav-label, .brand-name, .queue-header h3, .section-title, .setting-row > label),
+:root[data-theme="pocket"] :is(.mini-player .title, .player-bar .np-title) {
+font: 16px/1.2 'mrepo Pixel', 'Helvetica Neue', Arial, sans-serif;
+}
+:root[data-theme="pocket"] :is(.page-title, .playlist-header h1) { font: 24px/1.3 'mrepo Pixel', 'Helvetica Neue', Arial, sans-serif; letter-spacing: 0; }
+:root[data-theme="pocket"] body { font-family: 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif; font-synthesis: none; }
+:root[data-theme="pocket"] .router-wrapper {
+background:
+repeating-linear-gradient(rgba(27, 34, 26, 0.045) 0 1px, transparent 1px 4px),
+var(--lcd);
+}
+:root[data-theme="pocket"] .main-content { box-shadow: inset 0 0 0 1px #8d968b, inset 2px 3px 6px rgba(27, 34, 26, 0.35); }
+:root[data-theme="pocket"] .queue-header { background: var(--lcd); border-bottom: 2px solid var(--ink); }
+:root[data-theme="pocket"] :is(.queue-item, .song-item, .item, .history-item, .playlist-item, .artist-card, .album-card, .folder-item) { border-radius: 0; }
+:root[data-theme="pocket"] :is(.queue-item, .song-item, .item, .history-item, .playlist-item):hover { background: var(--surface-100); }
+:root[data-theme="pocket"] :is(.queue-item.current, .queue-item.selected, .song-item.selected, .item.selected, .mode-item.active) {
+background: var(--ink);
+--text-primary: #dfe6dc;
+--text-secondary: #c4cdc1;
+--text-muted: #c4cdc1;
+--primary-200: #dfe6dc;
+--c-violet: #dfe6dc;
+color: #dfe6dc;
+}
+:root[data-theme="pocket"] .playing-bars i { background: #dfe6dc !important; }
+:root[data-theme="pocket"] .tile { background: none; color: var(--ink); }
+:root[data-theme="pocket"] :is(.tab, .view-toggle button, .eq-tab, .noise-mode-btn).active { background: var(--ink); color: #dfe6dc; }
+:root[data-theme="pocket"] :is(.settings-section, .admin-section, .filter-section, .eq-enable-row, .stereo-image-section, .loudness-section, .noise-section) { background: none; box-shadow: 0 0 0 1px var(--ink); }
+:root[data-theme="pocket"] .cl-button.secondary:not(.outlined):not(.text) { background: none !important; border-color: var(--ink) !important; }
+:root[data-theme="pocket"] .cl-button.secondary:hover:not(:disabled):not(.text) { background: var(--surface-200) !important; }
+:root[data-theme="pocket"] .toggle-slider { background: var(--surface-300); }
+:root[data-theme="pocket"] .theme-card { --text-secondary: #2f3a2e; }
+:root[data-theme="pocket"] :is(.sidebar, .player-bar:not(.plain), .tabbar, .sheet) {
+--text-primary: #2c312d;
+--text-secondary: #4c534d;
+--text-muted: #5d655e;
+--surface-50: #f1f3f1;
+--surface-100: #e6e9e6;
+--surface-200: #dadfdb;
+--surface-300: #c2c9c3;
+--border-color: #cdd3ce;
+--c-blue: #6a726b; --c-teal: #6a726b; --c-green: #6a726b; --c-amber: #6a726b;
+--c-orange: #6a726b; --c-pink: #6a726b; --c-violet: #6a726b;
+color: var(--text-primary);
+}
+:root[data-theme="pocket"] .sidebar { background: linear-gradient(100deg, #fff, #f4f6f4 40%, #e3e7e4); }
+:root[data-theme="pocket"] .brand .mi { color: #6a726b; }
+:root[data-theme="pocket"] .nav-item { border-radius: 4px; }
+:root[data-theme="pocket"] .nav-item.active { background: #2c312d; color: #fff; }
+:root[data-theme="pocket"] .nav-item.active .mi, :root[data-theme="pocket"] .sidebar .nav-item.active .mi { color: #fff; }
+:root[data-theme="pocket"] .tabbar, :root[data-theme="pocket"] .player-bar:not(.plain) { background: var(--plastic); }
+:root[data-theme="pocket"] .player-bar { --pa1: #2c312d; }
+:root[data-theme="pocket"] .player-bar:not(.plain) { border-top: 1px solid #aab1ab; box-shadow: inset 0 1px 0 #fff; }
+:root[data-theme="pocket"] :is(.mini-player .song-info, .np-song) {
+--text-primary: var(--ink);
+--text-secondary: #2f3a2e;
+align-self: stretch;
+padding: 6px 12px;
+border-radius: 5px;
+background: repeating-linear-gradient(rgba(27, 34, 26, 0.045) 0 1px, transparent 1px 4px), var(--lcd);
+box-shadow: 0 0 0 1px #8d968b, inset 1px 2px 4px rgba(27, 34, 26, 0.4), 0 1px 0 2px #fff;
+color: var(--ink);
+}
+:root[data-theme="pocket"] .np-text { flex: 1; }
+:root[data-theme="pocket"] .np-song .ctrl-btn.fav-btn, :root[data-theme="pocket"] .np-song .ctrl-btn.fav-btn.active, :root[data-theme="pocket"] .np-song .ctrl-btn.fav-btn.active:hover { background: none; color: var(--ink); }
+:root[data-theme="pocket"] :is(.controls, .controls-center) {
+justify-self: center;
+gap: 0.25rem;
+padding: 0 6px;
+border-radius: 24px;
+background: linear-gradient(#dfe3e0, #eef0ee);
+box-shadow: inset 0 1px 3px rgba(44, 49, 45, 0.35), 0 1px 0 #fff;
+}
+:root[data-theme="pocket"] .player-bar .ctrl-btn { color: #7d857e; }
+:root[data-theme="pocket"] .player-bar .ctrl-btn:hover { background: none; color: #2c312d; }
+:root[data-theme="pocket"] .player-bar .ctrl-btn.active { background: #2c312d; color: #fff; }
+:root[data-theme="pocket"] .player-bar .play-btn, :root[data-theme="pocket"] .player-bar .play-btn:hover { background: radial-gradient(circle at 50% 30%, #fff, #e8ebe8); color: #59615a; box-shadow: 0 1px 3px rgba(44, 49, 45, 0.45), inset 0 1px 0 #fff; }
+:root[data-theme="pocket"] :is(.progress-track, .seek-slider) { height: 10px; border-radius: 5px; background-color: #fff; box-shadow: 0 0 0 1px #7d857e; }
+:root[data-theme="pocket"] .seek-slider::-webkit-slider-thumb { width: 10px; height: 10px; border-radius: 1px; background: #2c312d; transform: rotate(45deg); }
+:root[data-theme="pocket"] .seek-slider:hover::-webkit-slider-thumb { transform: rotate(45deg); }
+:root[data-theme="pocket"] .seek-slider { background-size: calc(var(--fill, 0%) + 5px) 100%, auto; }
+@media (max-width: 767px) {
+:root[data-theme="pocket"] .mini-player .progress-track { height: 3px; background-color: transparent; box-shadow: none; }
+:root[data-theme="pocket"] .mini-player .controls { padding: 0 2px; }
+:root[data-theme="pocket"] .tab-item.active { color: #000; font-weight: 700; }
+:root[data-theme="pocket"] .tab-item.active .mi { color: #000; }
+}
